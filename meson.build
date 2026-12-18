@@ -87,3 +87,11 @@ spellcheck_test = executable('spellcheck-test', 'tests/spellcheck-test.cpp', 'sr
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('spellcheck', spellcheck_test)
+
+# Moving bookmarks and folders (qml/Store.qml), in a throwaway database.
+store_test = executable('store-test', 'tests/store-test.cpp',
+  dependencies: dependency('qt6', modules: ['Core', 'Gui', 'Qml']),
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('store', store_test, args: [meson.current_source_dir() / 'tests/store-test.qml', meson.current_source_dir() / 'qml/Store.qml'],
+  env: ['QT_QPA_PLATFORM=offscreen'])

@@ -40,6 +40,7 @@
         <file>qml/PermissionsView.qml</file>
         <file>qml/TabSearch.qml</file>
         <file>qml/BookmarkEditor.qml</file>
+        <file>qml/BookmarkDragArea.qml</file>
         <file>qml/ReadingListView.qml</file>
         <file>qml/ReaderView.qml</file>
         <file>qml/ScreenshotOverlay.qml</file>

@@ -13,12 +13,13 @@ Popup {
     property string mode: "bookmark"   // "bookmark" or "folder"
     property bool isNew: false
     property bool fromStar: false
+    property bool justMade: false      // a folder a drop has just made (BrowserWindow.dropBookmarkOn)
     property string url: ""            // the bookmark being changed
     property int folderId: 0           // the folder being changed (mode "folder")
     property int parentFolder: 0       // the folder it's in, or goes in
     property bool choosing: false      // the folder list is open
     property string problem: ""
-    readonly property string heading: mode === "folder" ? (isNew ? "New folder" : "Rename folder")
+    readonly property string heading: mode === "folder" ? (isNew ? "New folder" : justMade ? "Name the new folder" : "Rename folder")
                                     : fromStar && isNew ? "Bookmark added" : "Edit bookmark"
     // Folders it can go in: all, but a folder not into itself or one inside it.
     readonly property var choices: {
@@ -41,6 +42,7 @@ Popup {
         const b = Store.bookmark(bookmarkUrl)
         if (!b)
             return
+        justMade = false
         mode = "bookmark"
         url = b.url
         fromStar = star
@@ -51,6 +53,7 @@ Popup {
         show(px, py)
     }
     function newFolder(parent, px, py) {
+        justMade = false
         mode = "folder"
         isNew = true
         fromStar = false
@@ -59,10 +62,11 @@ Popup {
         nameField.text = "New folder"
         show(px, py)
     }
-    function editFolder(id, px, py) {
+    function editFolder(id, px, py, made) {
         const f = Store.allFolders().find(x => x.id === id)
         if (!f)
             return
+        justMade = !!made
         mode = "folder"
         isNew = false
         fromStar = false

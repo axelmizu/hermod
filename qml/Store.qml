@@ -246,12 +246,14 @@ QtObject {
     // { kind: "bookmark", url, title }, in order.
     function folderItems(folder) {
         let rows = []
-        db().readTransaction(function (tx) {
-            rows = _rows(tx.executeSql(
-                "SELECT 'folder' AS kind, id, name, NULL AS url, NULL AS title, COALESCE(pos, 0) AS p FROM folders WHERE parent = ? "
-                + "UNION ALL SELECT 'bookmark', NULL, NULL, url, title, COALESCE(pos, added) FROM bookmarks WHERE folder = ? "
-                + "ORDER BY p", [folder, folder]))
-        })
+        db().readTransaction(function (tx) { rows = _itemsIn(tx, folder) })
+        return rows
+    }
+    function _itemsIn(tx, folder) {
+        const rows = _rows(tx.executeSql(
+            "SELECT 'folder' AS kind, id, name, NULL AS url, NULL AS title, COALESCE(pos, 0) AS p FROM folders WHERE parent = ? "
+            + "UNION ALL SELECT 'bookmark', NULL, NULL, url, title, COALESCE(pos, added) FROM bookmarks WHERE folder = ? "
+            + "ORDER BY p", [folder, folder]))
         return rows.map(r => r.kind === "folder" ? { kind: "folder", id: r.id, name: r.name }
                                                   : { kind: "bookmark", url: r.url, title: r.title })
     }
@@ -296,6 +298,9 @@ QtObject {
         return out
     }
     // id and every folder inside it.
+    function folderTree(id) {
+        return _folderTree(id)
+    }
     function _folderTree(id) {
         const folders = allFolders()
         const out = [id]
@@ -407,6 +412,94 @@ QtObject {
         })
         bookmarksVersion++
     }
+
+    // ---- moving (dragging in the bookmarks bar and panel). An item is a
+    // folder ({ kind: "folder", id }) or a bookmark ({ kind: "bookmark", url }).
+
+    function sameItem(a, b) {
+        return !!a && !!b && a.kind === b.kind && (a.kind === "folder" ? a.id === b.id : a.url === b.url)
+    }
+    // Can item go into folder: not a folder into itself or one inside it.
+    function canGoInto(item, folder) {
+        return !!item && (item.kind !== "folder" || _folderTree(item.id).indexOf(folder) < 0)
+    }
+    // The folder item is in, or null if it's gone.
+    function _folderOf(tx, item) {
+        const rs = item.kind === "folder" ? tx.executeSql("SELECT parent AS f FROM folders WHERE id = ?", [item.id])
+                                          : tx.executeSql("SELECT folder AS f FROM bookmarks WHERE url = ?", [item.url])
+        return rs.rows.length > 0 ? (rs.rows.item(0).f || 0) : null
+    }
+    // These items are what's in folder, in this order: 1, 2, 3...
+    function _writeOrder(tx, folder, items) {
+        items.forEach((x, n) => {
+            if (x.kind === "folder")
+                tx.executeSql("UPDATE folders SET parent = ?, pos = ? WHERE id = ?", [folder, n + 1, x.id])
+            else
+                tx.executeSql("UPDATE bookmarks SET folder = ?, pos = ? WHERE url = ?", [folder, n + 1, x.url])
+        })
+    }
+    // Moves item just before target (after: just after it), into target's
+    // folder if it's in another. False if it can't go there.
+    function moveBeside(item, target, after) {
+        if (!item || !target || sameItem(item, target))
+            return false
+        const inside = item.kind === "folder" ? _folderTree(item.id) : []
+        let ok = false
+        db().transaction(function (tx) {
+            const folder = _folderOf(tx, target)
+            if (folder === null || inside.indexOf(folder) >= 0 || _folderOf(tx, item) === null)
+                return
+            const items = _itemsIn(tx, folder).filter(x => !sameItem(x, item))
+            const i = items.findIndex(x => sameItem(x, target))
+            if (i < 0)
+                return
+            items.splice(after ? i + 1 : i, 0, item)
+            _writeOrder(tx, folder, items)
+            ok = true
+        })
+        if (ok)
+            bookmarksVersion++
+        return ok
+    }
+    // Moves item into folder, last. False if it can't go there.
+    function moveInto(item, folder) {
+        if (!canGoInto(item, folder))
+            return false
+        let ok = false
+        db().transaction(function (tx) {
+            if (_folderOf(tx, item) === null || (folder !== 0 && tx.executeSql("SELECT 1 FROM folders WHERE id = ?", [folder]).rows.length === 0))
+                return
+            const items = _itemsIn(tx, folder).filter(x => !sameItem(x, item))
+            items.push(item)
+            _writeOrder(tx, folder, items)
+            ok = true
+        })
+        if (ok)
+            bookmarksVersion++
+        return ok
+    }
+    // A bookmark dropped on another: a new folder takes the other's place,
+    // with the other and then this one in it. Its id, or 0.
+    function groupInFolder(item, target, name) {
+        if (!item || !target || item.kind !== "bookmark" || target.kind !== "bookmark" || sameItem(item, target))
+            return 0
+        let id = 0
+        db().transaction(function (tx) {
+            const folder = _folderOf(tx, target)
+            if (folder === null || _folderOf(tx, item) === null)
+                return
+            const items = _itemsIn(tx, folder).filter(x => !sameItem(x, item))
+            const i = items.findIndex(x => sameItem(x, target))
+            id = Number(tx.executeSql("INSERT INTO folders (name, parent, pos) VALUES (?, ?, ?)", [name, folder, i + 1]).insertId)
+            items[i] = { kind: "folder", id: id }
+            _writeOrder(tx, folder, items)
+            _writeOrder(tx, id, [target, item])
+        })
+        if (id)
+            bookmarksVersion++
+        return id
+    }
+
     // Moves a folder ({ kind: "folder", id }) or bookmark ({ kind:
     // "bookmark", url }) one place up (step -1) or down (1) in its folder.
     function shiftItem(item, step) {
