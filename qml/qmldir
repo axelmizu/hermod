@@ -31,3 +31,5 @@ AdBlockView 1.0 AdBlockView.qml
 StoreBar 1.0 StoreBar.qml
 DevTools 1.0 DevTools.qml
 ImportView 1.0 ImportView.qml
+HttpsWarning 1.0 HttpsWarning.qml
+PermissionsView 1.0 PermissionsView.qml

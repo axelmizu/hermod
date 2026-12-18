@@ -41,8 +41,8 @@ No changes to the engine.
   find in page; zoom; themed context menu; fullscreen; private window
   (off-the-record profile); settings in QtCore Settings (search engine,
   default DuckDuckGo; startup page).
-- Safety: permission prompts denied by default and remembered in memory
-  only; certificate errors rejected, with "continue" only behind
+- Safety: permission prompts denied by default (answers remembered since
+  0.1.3, see below); certificate errors rejected, with "continue" only behind
   Advanced. There is no Safe Browsing, so tell the user to keep Firefox
   for banking.
 - Installs bin/valkyrie-browser, the bin/hermod alias,
@@ -203,7 +203,7 @@ same origin and tag replaces the earlier one (replaces_id). A click
 (ActionInvoked "default") tells the page and shows a tab of that site; closing
 it on the desktop tells the page; a page that closes its notification takes
 it off the desktop (CloseNotification). Permission is asked per site as
-before and still forgotten when Hermod closes.
+before (remembered since 0.1.3).
 
 **Sleeping tabs** (Tab.rest, every minute): a tab out of sight for 5 minutes
 is frozen (its scripts pause), and after an hour unloaded (Discarded; it
@@ -250,3 +250,88 @@ HERMOD_IMPORT=<browser name>, and HERMOD_DEBUG_CONSOLE=1 logs [sleep] and
 [devtools] lines. Offscreen screenshots don't capture web content (only
 Hermod's own QML), so pages are checked through their console. Notifications
 were tested on a private bus (dbus-run-session) against a stand-in server.
+
+## Site permissions, tab dragging, zoom per site, printing, HTTPS-only, download notifications (0.1.3)
+
+**Site permissions** (PermissionsView.qml; Settings → Privacy → Site
+permissions): the normal profile's persistentPermissionsPolicy is
+StoreOnDisk, so answers to the permission bar outlive Hermod
+(~/.local/share/valkyrieos/hermod/QtWebEngine/hermod/permissions.json);
+private windows keep StoreInMemory. Qt only stores some kinds
+(QWebEnginePermission::isPersistent): notifications, location, the
+clipboard and local fonts. The camera, microphone, screen sharing and
+mouse lock are asked for every time, as before. The page lists
+profile.listAllPermissions() by site, with a switch (grant/deny) and a
+button to forget (reset: the site asks again). A WebEnginePermission held
+in QML doesn't follow later changes, so its state is read again with
+profile.queryPermission whenever the page refreshes.
+
+**Tab dragging** (TabChip.qml, BrowserWindow.tabDropped): a chip dragged
+along the strip moves by whole tabs; dragged more than 60 px above or below
+the strip, the tab moves to a new window of the same kind
+(app.moveTabToNewWindow: detachTab then adoptTab), keeping its page, history
+and state without a reload. The window's last tab can't be dragged out.
+Ctrl+Shift+Page Up/Down moves the current tab. The drag distance is measured
+from the press point in scene coordinates, and copied as plain numbers
+before the offset is reset: a point read from a QML property is a live
+reference to it.
+
+**Zoom per site** (Store.zoomFor/setZoom, table zoom(host, factor)): the zoom
+of a site (host) is saved and every tab of that site follows a change;
+Ctrl+0 deletes the row. It's applied when the address changes and when the
+page has loaded, not when loading starts (that redraws the old page at the
+new size). Private windows start from the saved level and share their own
+changes in memory, never saved.
+
+**Printing** (src/printer.cpp; Ctrl+P, the menu, the page menu, or a page's
+window.print()): through the desktop's print portal
+(org.freedesktop.portal.Print), which on ValkyrieOS shows the GTK print
+dialog. PreparePrint opens the dialog; its page setup chooses the paper
+(by size in mm, then by PPD name; "B5" is the Japanese size, ISO B5 is
+"ISOB5"; else A4) and orientation; the page is printed to a PDF in
+~/.cache/valkyrieos/hermod/print (emptied at start and exit) with that paper,
+and the PDF goes to Print as a file descriptor with the dialog's token.
+Hermod remembers the printer and settings for the next dialog while it runs.
+Without a print service it says printing isn't available. "Save page as PDF"
+is still in the menu.
+
+**HTTPS-only mode** (Settings → Privacy → Always use secure connections, on by
+default; Tab.qml onNavigationRequested, HttpsWarning.qml): a main-frame
+http:// navigation without form data is held back and asked for over https://
+instead (port 80 becomes 443; other ports are kept). If the https:// load
+fails, has a bad certificate or is redirected back to http://, the tab shows a
+warning with Go back (or Close tab) and "Continue to the unsecured site",
+which allows that host over http:// until Hermod closes. The tab title and
+address bar show the http:// address that was held back. Left alone: hosts on
+the user's computer or network (src/https.cpp: loopback, private, link-local
+and 100.64.0.0/10 addresses, names without a dot, and .localhost, .local,
+.lan, .home.arpa and .internal), and forms posted to http:// (not
+re-sent). The https:// load starts after the navigation request returns:
+starting it inside the request handler stops the web engine.
+
+**Download notifications** (Notifier.downloadFinished): when a download
+finishes or fails and no Hermod window is in front, a desktop notification
+says so, with Open and "Show in folder", or for a failure the reason and
+"Show downloads". A download whose connection breaks is Interrupted but not
+isFinished (it could be resumed), so the end is watched on the state as well.
+Qt's own text for interrupt reason 38 says the user canceled it, so Hermod
+words the reasons itself (Main.failureText).
+
+**Import page** (from PR #3, between 0.1.2 and 0.1.3): a browser installed but
+never opened is named, with a note to open it first; the page looks again
+when Hermod comes back to the front.
+
+Testing: `meson test -C build` also checks the local-host rules, the https://
+address and the paper choice (tests/https-print-test.cpp). Offscreen runs:
+HERMOD_TEST_STEPS="ms:action:argument;..." runs actions in the first window
+at set times (click:x,y, drag:x1,y1,x2,y2, zoom:1, printPage,
+moveCurrentTab:-1, selectTab:n, togglePanel:<page>, navigate:<url>); mouse
+input goes through qt_handleMouseEvent, as Qt's own tests do (events sent
+straight to the window lose the moves). HERMOD_TEST_GRANT=download-
+notifications notifies even with Hermod in front. HERMOD_DEBUG_CONSOLE=1 logs
+[tabs], [https], [print] and [downloads] lines. These were tested on a
+private bus whose config has no service directories (so nothing real is
+started) with stand-in notification and print portal services; HTTPS-only
+through a local proxy that sends every host to 127.0.0.1 (Chromium's
+--host-resolver-rules can't be used: QTWEBENGINE_CHROMIUM_FLAGS is split on
+spaces).

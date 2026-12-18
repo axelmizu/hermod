@@ -1,5 +1,5 @@
-// The panel that slides in on the right: history, bookmarks, downloads or
-// settings.
+// The panel that slides in on the right: history, bookmarks, downloads,
+// settings and the pages they open.
 import QtQuick
 import QtQuick.Layouts
 
@@ -13,7 +13,7 @@ Rectangle {
     readonly property var titles: ({
         "history": "History", "bookmarks": "Bookmarks",
         "downloads": "Downloads", "extensions": "Extensions", "adblock": "Ad blocking", "settings": "Settings",
-        "import": "Import from another browser"
+        "import": "Import from another browser", "permissions": "Site permissions"
     })
 
     onPageChanged: if (page !== "") shownPage = page
@@ -67,7 +67,8 @@ Rectangle {
                            : panel.shownPage === "extensions" ? extensionsView
                            : panel.shownPage === "adblock" ? adblockView
                            : panel.shownPage === "settings" ? settingsView
-                           : panel.shownPage === "import" ? importView : null
+                           : panel.shownPage === "import" ? importView
+                           : panel.shownPage === "permissions" ? permissionsView : null
         }
     }
 
@@ -78,4 +79,5 @@ Rectangle {
     Component { id: adblockView; AdBlockView { browser: panel.browser } }
     Component { id: settingsView; SettingsView { browser: panel.browser } }
     Component { id: importView; ImportView { browser: panel.browser } }
+    Component { id: permissionsView; PermissionsView { browser: panel.browser } }
 }

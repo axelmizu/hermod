@@ -10,7 +10,9 @@ Rectangle {
 
     property var browser
     readonly property var tab: browser ? browser.currentTab : null
-    readonly property string url: tab ? tab.url : ""
+    // While HTTPS-only mode holds a page back, the http:// address asked for
+    // (what loaded underneath is only an error page).
+    readonly property string url: tab ? (tab.blockedUrl || tab.url) : ""
     readonly property string scheme: url.indexOf(":") > 0 ? url.substring(0, url.indexOf(":")) : ""
     readonly property string display: Backend.displayUrl(url)
     readonly property bool bookmarked: {

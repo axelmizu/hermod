@@ -20,13 +20,13 @@ QtObject {
     property int activeDownloads: 0
     property real downloadProgress: 0
 
-    // Cookies, cache and site data on disk, in
-    // ~/.local/share/valkyrieos/hermod/QtWebEngine/hermod.
+    // Cookies, cache, site data and what sites were allowed or blocked, on
+    // disk in ~/.local/share/valkyrieos/hermod/QtWebEngine/hermod.
     property WebEngineProfilePrototype persistentPrototype: WebEngineProfilePrototype {
         storageName: "hermod"
         httpCacheType: WebEngineProfile.DiskHttpCache
         persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
-        persistentPermissionsPolicy: WebEngineProfile.PersistentPermissionsPolicy.StoreInMemory
+        persistentPermissionsPolicy: WebEngineProfile.PersistentPermissionsPolicy.StoreOnDisk
     }
     // Private windows: no storage name, so it is kept in memory only and
     // gone when Hermod closes.
@@ -35,6 +35,15 @@ QtObject {
     }
     property var persistentProfile: null
     property var privateProfile: null
+
+    // HTTPS-only mode: sites the user chose to open unsecured anyway, until
+    // Hermod closes ({ host: true }).
+    property var httpAllowed: ({})
+    function allowHttp(host) {
+        const allowed = Object.assign({}, httpAllowed)
+        allowed[host] = true
+        httpAllowed = allowed
+    }
 
     // ---- extensions (normal windows only: Qt has none for private profiles)
 
@@ -238,6 +247,20 @@ QtObject {
     property Connections notifierConnections: Connections {
         target: Notifier
         function onClicked(origin) { app.showSite(origin) }
+        function onDownloadAction(file, action) {
+            if (Backend.debugConsole())
+                console.log("[downloads] notification action", action, file)
+            if (action === "open") {
+                Qt.openUrlExternally("file://" + file)
+            } else if (action === "folder") {
+                Backend.showInFolder(file)
+            } else {
+                const w = app.lastNormalWindow || app.lastActiveWindow || app.newWindow([], false)
+                w.panelPage = "downloads"
+                w.raise()
+                w.requestActivate()
+            }
+        }
     }
 
     // ---- windows
@@ -251,6 +274,21 @@ QtObject {
         else
             w.newTab("")
         windowActivated(w)
+        return w
+    }
+    // A tab dragged out of its window's tab strip gets a window of its own;
+    // the page moves as it is (nothing reloads).
+    function moveTabToNewWindow(t, from) {
+        if (from.tabs.length < 2)
+            return null
+        const w = windowComponent.createObject(null, { app: app, privateMode: from.privateMode })
+        windows = windows.concat([w])
+        from.detachTab(t)
+        w.adoptTab(t)
+        windowActivated(w)
+        w.requestActivate()
+        if (Backend.debugConsole())
+            console.log("[tabs] moved", t.url, "to a new window; windows:", windows.length)
         return w
     }
     function windowActivated(w) {
@@ -291,6 +329,24 @@ QtObject {
         }
         return d.isPaused ? "paused" : "progress"
     }
+    // Why a download failed, in a few words. Qt's own text is wrong for
+    // reasons it has no name for (a site sending less than it said is
+    // "canceled by the user").
+    function failureText(reason) {
+        if (reason === WebEngineDownloadRequest.FileNoSpace)
+            return "The disk is full"
+        if (reason >= 1 && reason < 20)
+            return "The file couldn't be saved"
+        if (reason >= 20 && reason < 30)
+            return "The connection was lost"
+        if (reason === WebEngineDownloadRequest.ServerUnauthorized || reason === WebEngineDownloadRequest.ServerForbidden)
+            return "The site refused to send it"
+        if (reason >= 30 && reason < 40)
+            return "The site stopped sending it"
+        if (reason === WebEngineDownloadRequest.Crash)
+            return "Hermod's web engine stopped"
+        return ""
+    }
     function refreshDownloadStats() {
         let active = 0, received = 0, total = 0
         for (let i = 0; i < downloads.count; i++) {
@@ -305,6 +361,8 @@ QtObject {
         downloadProgress = total > 0 ? received / total : 0
     }
     function startDownload(d) {
+        if (Backend.debugConsole())
+            console.log("[downloads] started", d.downloadFileName)
         const id = nextDownloadId++
         d.accept()
         downloadObjects[id] = d
@@ -320,18 +378,42 @@ QtObject {
             downloads.set(i, {
                 fileName: d.downloadFileName, dir: d.downloadDirectory,
                 received: Number(d.receivedBytes), total: Number(d.totalBytes),
-                status: downloadStatus(d), reason: d.interruptReasonString || ""
+                status: downloadStatus(d), reason: failureText(d.interruptReason)
             })
             refreshDownloadStats()
         }
+        // Done or failed, told once (again if a failed one is resumed and ends).
+        // A failed download is interrupted, not finished: it could be resumed.
+        let told = false
+        const ended = function () {
+            const ok = d.state === WebEngineDownloadRequest.DownloadCompleted
+            const failed = d.state === WebEngineDownloadRequest.DownloadInterrupted
+            if (!ok && !failed) {
+                told = false
+                return
+            }
+            if (told)
+                return
+            told = true
+            if (Backend.debugConsole())
+                console.log("[downloads]", ok ? "done" : "failed", d.downloadFileName, ok ? "" : d.interruptReason)
+            if (ok && lastActiveWindow)
+                lastActiveWindow.showNotice("Downloaded " + d.downloadFileName)
+            // On the desktop when Hermod isn't in front (cancelled ones aren't news).
+            const away = !windows.some(w => w.active) || Backend.testGrants().indexOf("download-notifications") >= 0
+            if (away)
+                Notifier.downloadFinished(d.downloadDirectory + "/" + d.downloadFileName, ok, ok ? "" : failureText(d.interruptReason))
+        }
         d.receivedBytesChanged.connect(update)
         d.totalBytesChanged.connect(update)
-        d.stateChanged.connect(update)
+        d.stateChanged.connect(function () {
+            update()
+            ended()
+        })
         d.isPausedChanged.connect(update)
         d.isFinishedChanged.connect(function () {
             update()
-            if (d.state === WebEngineDownloadRequest.DownloadCompleted && lastActiveWindow)
-                lastActiveWindow.showNotice("Downloaded " + d.downloadFileName)
+            ended()
         })
         refreshDownloadStats()
         if (lastActiveWindow)

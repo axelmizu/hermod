@@ -6,6 +6,7 @@
 #include <QDBusPendingReply>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QPointer>
 #include <QQmlEngine>
@@ -37,9 +38,11 @@ Notifier::Notifier(QObject *parent)
 Notifier::~Notifier()
 {
     // Their pages are gone with Hermod: nothing would answer a click.
-    for (auto it = m_shown.cbegin(); it != m_shown.cend(); ++it) {
+    QList<uint> ids = m_shown.keys();
+    ids += m_downloads.keys();
+    for (const uint id : std::as_const(ids)) {
         QDBusMessage call = QDBusMessage::createMethodCall(service, path, interface, QStringLiteral("CloseNotification"));
-        call << it.key();
+        call << id;
         QDBusConnection::sessionBus().call(call, QDBus::NoBlock);
     }
     QDir(m_iconDir).removeRecursively();
@@ -118,8 +121,38 @@ void Notifier::present(QWebEngineNotification *notification)
     });
 }
 
+void Notifier::downloadFinished(const QString &filePath, bool ok, const QString &reason)
+{
+    const QString name = QFileInfo(filePath).fileName();
+    const QStringList actions = ok ? QStringList { QStringLiteral("default"), QStringLiteral("Open"),
+                                                   QStringLiteral("folder"), QStringLiteral("Show in folder") }
+                                   : QStringList { QStringLiteral("default"), QStringLiteral("Show downloads") };
+    QDBusMessage call = QDBusMessage::createMethodCall(service, path, interface, QStringLiteral("Notify"));
+    call << QStringLiteral("Hermod") << uint(0) << QStringLiteral("org.valkyrieos.Browser")
+         << (ok ? QStringLiteral("Download finished") : QStringLiteral("Download failed"))
+         << (ok || reason.isEmpty() ? name : name + QLatin1Char('\n') + reason) << actions
+         << QVariantMap { { QStringLiteral("desktop-entry"), QStringLiteral("org.valkyrieos.Browser") },
+                          { QStringLiteral("category"), ok ? QStringLiteral("transfer.complete") : QStringLiteral("transfer.error") } }
+         << int(-1);
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, filePath, ok] {
+        watcher->deleteLater();
+        const QDBusPendingReply<uint> reply = *watcher;
+        if (reply.isError())
+            qWarning("Hermod: the download notification couldn't be shown: %s", qPrintable(reply.error().message()));
+        else
+            m_downloads.insert(reply.value(), { filePath, ok });
+    });
+}
+
 void Notifier::actionInvoked(uint id, const QString &action)
 {
+    if (m_downloads.contains(id)) {
+        const auto [file, finished] = m_downloads.value(id);
+        emit downloadAction(file, action == QLatin1String("folder") ? QStringLiteral("folder")
+                                  : finished ? QStringLiteral("open") : QStringLiteral("downloads"));
+        return;
+    }
     const Shown shown = m_shown.value(id);
     if (!shown.notification || action != QLatin1String("default"))
         return;
@@ -129,6 +162,7 @@ void Notifier::actionInvoked(uint id, const QString &action)
 
 void Notifier::notificationClosed(uint id, uint /*reason*/)
 {
+    m_downloads.remove(id);
     const Shown shown = m_shown.value(id);
     if (!shown.notification)
         return;

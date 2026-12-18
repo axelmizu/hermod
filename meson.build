@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.1.2',
+  version: '0.1.3',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -10,13 +10,13 @@ psl_dep = dependency('libpsl')
 
 app_id = 'org.valkyrieos.Browser'
 
-moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h'],
+moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
 executable('valkyrie-browser',
   'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
-  'src/importer.cpp', moc, resources,
+  'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', moc, resources,
   dependencies: [qt_dep, psl_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
@@ -53,3 +53,11 @@ import_test = executable('import-test', 'tests/import-test.cpp', 'src/importer.c
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('import', import_test)
+
+# HTTPS-only mode's rules, and reading the paper from the print dialog.
+https_print_test = executable('https-print-test', 'tests/https-print-test.cpp', 'src/https.cpp', 'src/printer.cpp',
+  qt6.compile_moc(headers: 'src/printer.h', dependencies: dependency('qt6', modules: ['Core', 'Gui', 'DBus'])),
+  dependencies: dependency('qt6', modules: ['Core', 'Gui', 'Network', 'DBus']),
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('https-print', https_print_test)

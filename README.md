@@ -7,7 +7,10 @@ The new-tab page shows the desktop wallpaper, including live Wallpaper Engine
 and video wallpapers. Sites' notifications appear on the desktop, tabs out of
 sight go to sleep to save memory and battery, F12 opens the developer tools,
 and bookmarks and history can be imported from Firefox, Chrome and most other
-Linux browsers.
+Linux browsers. It asks every site for a secure connection, remembers each
+site's zoom and permissions, prints through the desktop's print dialog, lets
+you drag tabs to reorder them or into a window of their own, and tells you
+when a download finishes.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -17,7 +20,8 @@ history and bookmarks.
 ## Build and install
 
 Needs Qt 6 (base, declarative, webengine, multimedia, svg), libpsl, meson and a C++17 compiler.
-`meson test -C build` checks the wallpaper rules and the importer.
+`meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
+mode's rules and the paper choice for printing.
 
 ```sh
 meson setup build --prefix /usr

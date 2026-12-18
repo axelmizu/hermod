@@ -2,6 +2,7 @@
 // over the freedesktop notification service (valkyrie-notify on ValkyrieOS).
 // Clicking one tells the page and shows its tab; closing one tells the page;
 // a page that closes or replaces its notification takes it off the desktop.
+// Also Hermod's own: a download finished or failed.
 #pragma once
 
 #include <QHash>
@@ -19,10 +20,16 @@ public:
 
     // From WebEngineProfile.presentNotification.
     Q_INVOKABLE void present(QWebEngineNotification *notification);
+    // A download that finished (ok) or failed. Clicking a finished one
+    // opens the file, and it has a "Show in folder" button; clicking a
+    // failed one shows Hermod's downloads.
+    Q_INVOKABLE void downloadFinished(const QString &filePath, bool ok, const QString &reason);
 
 signals:
     // The user clicked the notification of a page from origin.
     void clicked(const QString &origin);
+    // On a download's notification: "open", "folder" or "downloads".
+    void downloadAction(const QString &filePath, const QString &action);
 
 private slots:
     void actionInvoked(uint id, const QString &action);
@@ -39,6 +46,7 @@ private:
     void closeOnDesktop(uint id);
 
     QHash<uint, Shown> m_shown;
+    QHash<uint, std::pair<QString, bool>> m_downloads; // notification id -> file, finished
     QHash<QString, uint> m_byKey;
     QString m_iconDir;
     quint64 m_iconCount = 0;

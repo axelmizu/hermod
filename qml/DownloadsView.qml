@@ -67,7 +67,7 @@ ColumnLayout {
                         font.pixelSize: Theme.px(11)
                         text: model.status === "done" ? view.app.formatBytes(model.total || model.received) + " · Done"
                             : model.status === "cancelled" ? "Cancelled"
-                            : model.status === "failed" ? "Failed: " + model.reason
+                            : model.status === "failed" ? (model.reason ? "Failed: " + model.reason : "Failed")
                             : view.app.formatBytes(model.received) + (model.total > 0 ? " of " + view.app.formatBytes(model.total) : "")
                               + (model.status === "paused" ? " · Paused" : "")
                     }

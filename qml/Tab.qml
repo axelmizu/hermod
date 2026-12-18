@@ -18,8 +18,11 @@ Item {
     readonly property string url: web.url.toString()
     readonly property bool isNewTab: url === ""
     readonly property bool isPrivate: profile ? profile.offTheRecord : false
-    readonly property string title: isNewTab ? (isPrivate ? "Private tab" : "New tab")
-                                             : (web.title !== "" ? web.title : Backend.displayUrl(url))
+    // The http:// address held back by HTTPS-only mode while its warning shows.
+    readonly property string blockedUrl: httpsWarning.visible ? httpsWarning.insecureUrl : ""
+    readonly property string title: blockedUrl !== "" ? Backend.host(blockedUrl)
+                                  : isNewTab ? (isPrivate ? "Private tab" : "New tab")
+                                  : (web.title !== "" ? web.title : Backend.displayUrl(url))
 
     anchors.fill: parent
     visible: false
@@ -99,6 +102,44 @@ Item {
             web.lifecycleState = want
         }
     }
+
+    // ---- zoom, remembered for each site (Store.zoomFor); every tab of the
+    // site follows a change. Private tabs share their changes with each
+    // other, and nothing of them is saved.
+    function applyZoom() {
+        if (isNewTab)
+            return
+        const z = Store.zoomFor(Backend.host(url), isPrivate)
+        if (Math.abs(web.zoomFactor - z) > 0.001)
+            web.zoomFactor = z
+    }
+    function setZoom(z) {
+        if (isNewTab)
+            return
+        if (isPrivate)
+            Store.setPrivateZoom(Backend.host(url), z)
+        else
+            Store.setZoom(Backend.host(url), z)
+    }
+    Connections {
+        target: Store
+        function onZoomVersionChanged() { tab.applyZoom() }
+    }
+
+    // ---- HTTPS-only (Prefs.values.httpsOnly): an http:// page is asked for
+    // over https:// instead; a site that doesn't offer it gets a warning
+    // (HttpsWarning) instead of loading unsecured.
+    property string upgradingHost: ""   // asked for over https://, not loaded yet
+    property string insecureUrl: ""     // the http:// address that was asked for
+    function upgradeFailed() {
+        httpsWarning.show(insecureUrl, upgradingHost)
+        upgradingHost = ""
+        if (Backend.debugConsole())
+            console.log("[https] no secure connection to", httpsWarning.host)
+    }
+
+    // A print job (Printer) whose PDF is being made.
+    property int printJob: 0
 
     // The developer tools window inspecting this tab, if open.
     property var devTools: null
@@ -186,18 +227,61 @@ Item {
 
         onLoadingChanged: function (info) {
             if (info.status === WebEngineView.LoadStartedStatus) {
+                if (Backend.host(info.url.toString()) !== tab.upgradingHost)
+                    tab.upgradingHost = ""
                 AdBlock.resetCount(info.url.toString())
                 tab.applyCosmetics(info.url.toString())
                 tab.applyStoreScript(info.url.toString())
                 storeBar.pageStarted()
+            } else if (info.status === WebEngineView.LoadFailedStatus) {
+                // The https:// address of an upgraded page didn't load (net::ERR_ABORTED
+                // is a stop or another navigation, not an answer).
+                if (tab.upgradingHost !== "" && /^https:/i.test(info.url.toString())
+                        && Backend.host(info.url.toString()) === tab.upgradingHost && info.errorCode !== -3)
+                    tab.upgradeFailed()
             } else if (info.status === WebEngineView.LoadSucceededStatus) {
+                if (Backend.host(info.url.toString()) === tab.upgradingHost) {
+                    if (Backend.debugConsole())
+                        console.log("[https] upgraded", tab.insecureUrl, "->", info.url)
+                    tab.upgradingHost = ""
+                }
+                tab.applyZoom()
                 tab.crashed = false
                 tab.record()
                 tab.ensureCosmetics()
             }
         }
         // Pages that change their address without loading (most web apps).
-        onUrlChanged: if (!loading) tab.record()
+        // The zoom follows the site once the new page takes over (not when it
+        // starts loading, which would redraw the old page first).
+        onUrlChanged: {
+            if (!loading)
+                tab.record()
+            tab.applyZoom()
+        }
+        onNavigationRequested: function (request) {
+            const u = request.url.toString()
+            if (!request.isMainFrame || !Prefs.values.httpsOnly || !/^http:\/\//i.test(u) || request.hasFormData)
+                return
+            const host = Backend.host(u)
+            if (Backend.isLocalHost(host) || tab.browser.app.httpAllowed[host])
+                return
+            request.reject()
+            if (tab.upgradingHost === host) {
+                // Its https:// address sent the browser back to http://.
+                tab.insecureUrl = u
+                tab.upgradeFailed()
+                return
+            }
+            tab.upgradingHost = host
+            tab.insecureUrl = u
+            httpsWarning.hide()
+            // Not from inside the request: starting a navigation there stops
+            // the web engine.
+            const secure = Backend.httpsUrl(u)
+            Qt.callLater(() => { web.url = secure })
+        }
+        onPrintRequested: tab.browser.printPage(tab)
         onTitleChanged: if (!tab.isPrivate && title !== "") Store.setTitle(tab.url, title)
         onNewWindowRequested: function (request) { tab.browser.handleNewWindow(request, tab) }
         onFullScreenRequested: function (request) {
@@ -213,6 +297,13 @@ Item {
             permissionBar.enqueue(permission)
         }
         onCertificateError: function (error) {
+            // An upgraded site whose https:// address has no valid certificate
+            // just doesn't offer a secure connection.
+            if (error.isMainFrame && tab.upgradingHost !== "" && Backend.host(error.url.toString()) === tab.upgradingHost) {
+                error.rejectCertificate()
+                tab.upgradeFailed()
+                return
+            }
             if (error.overridable && error.isMainFrame) {
                 error.defer()
                 certWarning.show(error)
@@ -244,6 +335,15 @@ Item {
                 tab.crashed = true
         }
         onPdfPrintingFinished: function (filePath, success) {
+            if (tab.printJob && filePath === Printer.tempFile(tab.printJob)) {
+                const job = tab.printJob
+                tab.printJob = 0
+                if (success)
+                    Printer.print(job)
+                else
+                    Printer.cancel(job)
+                return
+            }
             tab.browser.showNotice(success ? "Saved as PDF in Downloads" : "The page could not be saved")
         }
 
@@ -285,6 +385,12 @@ Item {
     CertWarning {
         id: certWarning
         anchors.fill: parent
+    }
+
+    HttpsWarning {
+        id: httpsWarning
+        anchors.fill: parent
+        tab: tab
     }
 
     // The page's process died (out of memory, or a crash).

@@ -11,6 +11,7 @@ QtObject {
     // Raised after each change, so that views can read again.
     property int historyVersion: 0
     property int bookmarksVersion: 0
+    property int zoomVersion: 0
 
     readonly property var _db: {
         // The name is from before the browser was renamed (it was Heimdall):
@@ -21,8 +22,50 @@ QtObject {
             tx.executeSql("CREATE INDEX IF NOT EXISTS history_last ON history(last)")
             tx.executeSql("CREATE TABLE IF NOT EXISTS bookmarks (url TEXT PRIMARY KEY, title TEXT, added INTEGER)")
             tx.executeSql("CREATE TABLE IF NOT EXISTS session (pos INTEGER, url TEXT, title TEXT)")
+            tx.executeSql("CREATE TABLE IF NOT EXISTS zoom (host TEXT PRIMARY KEY, factor REAL)")
         })
         return d
+    }
+
+    // ---- zoom, remembered for each site (host): { host: factor }, kept in
+    // memory too since every page load asks.
+
+    property var _zooms: {
+        const out = {}
+        _db.readTransaction(function (tx) {
+            const rs = tx.executeSql("SELECT host, factor FROM zoom")
+            for (let i = 0; i < rs.rows.length; i++)
+                out[rs.rows.item(i).host] = rs.rows.item(i).factor
+        })
+        return out
+    }
+    // Private windows start from the saved level; their own changes are
+    // kept in memory only, for every private tab, until Hermod closes.
+    property var _privateZooms: ({})
+    function zoomFor(host, isPrivate) {
+        return (isPrivate && _privateZooms[host]) || _zooms[host] || 1
+    }
+    function setPrivateZoom(host, factor) {
+        const zooms = Object.assign({}, _privateZooms)
+        zooms[host] = factor
+        _privateZooms = zooms
+        zoomVersion++
+    }
+    function setZoom(host, factor) {
+        const normal = Math.abs(factor - 1) < 0.001
+        db().transaction(function (tx) {
+            if (normal)
+                tx.executeSql("DELETE FROM zoom WHERE host = ?", [host])
+            else
+                tx.executeSql("INSERT OR REPLACE INTO zoom (host, factor) VALUES (?, ?)", [host, factor])
+        })
+        const zooms = Object.assign({}, _zooms)
+        if (normal)
+            delete zooms[host]
+        else
+            zooms[host] = factor
+        _zooms = zooms
+        zoomVersion++
     }
 
     function db() { return _db }

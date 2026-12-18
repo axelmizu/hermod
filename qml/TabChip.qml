@@ -2,6 +2,7 @@
 // sound button and close button. Middle click closes it.
 import QtQuick
 import QtQuick.Layouts
+import Hermod
 
 Rectangle {
     id: chip
@@ -10,6 +11,22 @@ Rectangle {
     property bool current: false
     signal activated()
     signal closeRequested()
+    // Dragged and let go dx, dy away from where it was (BrowserWindow.tabDropped).
+    signal dropped(real dx, real dy)
+
+    // Where the drag is now; a chip pulled well out of the strip follows the
+    // pointer down too, to show it will leave the window.
+    property point dragOffset: Qt.point(0, 0)
+    // Where the press was, in the window.
+    property point pressedAt: Qt.point(0, 0)
+    readonly property bool dragging: dragHandler.active
+    readonly property bool tearing: dragging && Math.abs(dragOffset.y) > 36
+    z: dragging ? 10 : 0
+    opacity: tearing ? 0.8 : 1
+    transform: Translate {
+        x: chip.dragging ? chip.dragOffset.x : 0
+        y: chip.tearing ? chip.dragOffset.y : 0
+    }
 
     readonly property var view: tab ? tab.view : null
 
@@ -26,12 +43,36 @@ Rectangle {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
         onPressed: function (mouse) {
+            chip.pressedAt = mapToItem(null, mouse.x, mouse.y)
             if (mouse.button === Qt.LeftButton)
                 chip.activated()
         }
         onClicked: function (mouse) {
             if (mouse.button === Qt.MiddleButton)
                 chip.closeRequested()
+        }
+        // In the MouseArea, so it sees the press too; it takes over once the
+        // pointer has moved a little.
+        DragHandler {
+            id: dragHandler
+            target: null
+            acceptedButtons: Qt.LeftButton
+            onCentroidChanged: {
+                if (active)
+                    chip.dragOffset = Qt.point(centroid.scenePosition.x - chip.pressedAt.x,
+                                               centroid.scenePosition.y - chip.pressedAt.y)
+            }
+            onActiveChanged: {
+                if (active)
+                    return
+                if (Backend.debugConsole())
+                    console.log("[tabs] dropped", chip.tab ? chip.tab.url : "", "moved", chip.dragOffset.x, chip.dragOffset.y)
+                // Numbers, not the point: a point read from a property follows
+                // the property, and it's reset next.
+                const dx = chip.dragOffset.x, dy = chip.dragOffset.y
+                chip.dragOffset = Qt.point(0, 0)
+                chip.dropped(dx, dy)
+            }
         }
     }
 

@@ -75,7 +75,8 @@ Popup {
         Separator {}
 
         MenuRow { Layout.fillWidth: true; icon: "search"; text: "Find on page"; shortcut: "Ctrl+F"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.openFind()) }
-        MenuRow { Layout.fillWidth: true; icon: "file"; text: "Save page as PDF"; shortcut: "Ctrl+P"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.savePdf()) }
+        MenuRow { Layout.fillWidth: true; icon: "file"; text: "Print…"; shortcut: "Ctrl+P"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.printPage()) }
+        MenuRow { Layout.fillWidth: true; icon: "download"; text: "Save page as PDF"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.savePdf()) }
         Separator {}
 
         MenuRow { Layout.fillWidth: true; icon: "shield"; text: "Ad blocking"; onTriggered: menu.run(() => menu.browser.togglePanel("adblock")) }

@@ -85,6 +85,56 @@ Window {
         if (list.length === 0)
             win.close()
     }
+    // Moves t to position to in the tab strip.
+    function moveTab(t, to) {
+        const from = tabs.indexOf(t)
+        to = Math.max(0, Math.min(tabs.length - 1, to))
+        if (from < 0 || from === to)
+            return
+        const list = tabs.slice()
+        list.splice(from, 1)
+        list.splice(to, 0, t)
+        tabs = list
+        tabStrip.positionViewAtIndex(to, ListView.Contain)
+        if (Backend.debugConsole())
+            console.log("[tabs] order:", tabs.map(x => x.url).join(" | "))
+    }
+    function moveCurrentTab(step) {
+        if (currentTab)
+            moveTab(currentTab, tabs.indexOf(currentTab) + step)
+    }
+    // A tab chip dragged dx, dy: well below or above the strip it leaves for
+    // a window of its own; along the strip it moves by whole tabs.
+    function tabDropped(t, dx, dy) {
+        if (Math.abs(dy) > 60) {
+            app.moveTabToNewWindow(t, win)
+            return
+        }
+        const step = tabStrip.tabWidth + tabStrip.spacing
+        moveTab(t, tabs.indexOf(t) + Math.round(dx / step))
+    }
+    // Takes t out of this window, without closing it (it is moving).
+    function detachTab(t) {
+        const i = tabs.indexOf(t)
+        if (i < 0)
+            return
+        const list = tabs.slice()
+        list.splice(i, 1)
+        tabs = list
+        if (currentTab === t) {
+            t.visible = false
+            currentTab = null
+            activate(list[Math.min(i, list.length - 1)])
+        }
+    }
+    // Takes in a tab from another window.
+    function adoptTab(t) {
+        t.visible = false
+        t.parent = content
+        t.browser = win
+        tabs = tabs.concat([t])
+        activate(t)
+    }
     function reopenClosedTab() {
         if (closedTabs.length === 0)
             return
@@ -149,14 +199,14 @@ Window {
             return
         const levels = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
         if (step === 0) {
-            view.zoomFactor = 1
+            currentTab.setZoom(1)
             return
         }
         const z = view.zoomFactor
         if (step > 0)
-            view.zoomFactor = levels.find(l => l > z + 0.001) || levels[levels.length - 1]
+            currentTab.setZoom(levels.find(l => l > z + 0.001) || levels[levels.length - 1])
         else
-            view.zoomFactor = levels.slice().reverse().find(l => l < z - 0.001) || levels[0]
+            currentTab.setZoom(levels.slice().reverse().find(l => l < z - 0.001) || levels[0])
     }
 
     function savePdf() {
@@ -164,6 +214,41 @@ Window {
             return
         const name = (currentTab.title || "page").replace(/[\/\\:*?"<>|]/g, "_").substring(0, 80)
         view.printToPdf(Backend.downloadsDir + "/" + name + ".pdf")
+    }
+
+    // Printing: the desktop's print dialog first (Printer.prepare), then the
+    // page as a PDF on the chosen paper (Tab's pdfPrintingFinished sends it).
+    property var printJobs: ({})
+    function printPage(t) {
+        t = t || currentTab
+        if (!t || t.isNewTab || t.printJob)
+            return
+        printJobs[Printer.prepare(t.title)] = t
+    }
+    Connections {
+        target: Printer
+        function onPrepared(job, pageSizeId, landscape) {
+            const t = win.printJobs[job]
+            if (!t)
+                return
+            if (Backend.debugConsole())
+                console.log("[print] job", job, "paper", pageSizeId, landscape ? "landscape" : "portrait")
+            t.printJob = job
+            t.view.printToPdf(Printer.tempFile(job), pageSizeId,
+                              landscape ? WebEngineView.Landscape : WebEngineView.Portrait)
+        }
+        function onDone(job, ok, message) {
+            const t = win.printJobs[job]
+            if (!t)
+                return
+            if (Backend.debugConsole())
+                console.log("[print] job", job, ok ? "sent" : "not sent", message)
+            delete win.printJobs[job]
+            if (ok)
+                win.showNotice("Sent to the printer")
+            else if (message !== "")
+                win.showNotice(message)
+        }
     }
 
     function openFind() {
@@ -295,6 +380,7 @@ Window {
                        { text: "Forward", icon: "forward", enabled: v.canGoForward, action: () => v.goForward() },
                        { text: "Reload", icon: "reload", action: () => v.reload() },
                        sep,
+                       { text: "Print…", icon: "file", action: () => printPage(tab) },
                        { text: "Save page as PDF", icon: "file", action: () => savePdf() },
                        { text: "View page source", icon: "", action: () => openInNewTab("view-source:" + tab.url, false) })
         }
@@ -410,6 +496,7 @@ Window {
                             current: modelData === win.currentTab
                             onActivated: win.activate(modelData)
                             onCloseRequested: win.closeTab(modelData)
+                            onDropped: function (dx, dy) { win.tabDropped(modelData, dx, dy) }
                         }
                     }
                     IconButton {
@@ -755,7 +842,9 @@ Window {
     Shortcut { sequences: ["Ctrl+-", StandardKey.ZoomOut]; onActivated: win.zoom(-1) }
     Shortcut { sequence: "Ctrl+0"; onActivated: win.zoom(0) }
     Shortcut { sequence: "F11"; onActivated: win.toggleFullScreen() }
-    Shortcut { sequence: "Ctrl+P"; onActivated: win.savePdf() }
+    Shortcut { sequence: "Ctrl+P"; onActivated: win.printPage() }
+    Shortcut { sequence: "Ctrl+Shift+PgUp"; onActivated: win.moveCurrentTab(-1) }
+    Shortcut { sequence: "Ctrl+Shift+PgDown"; onActivated: win.moveCurrentTab(1) }
     Shortcut { sequence: "Ctrl+U"; onActivated: if (win.currentTab && !win.currentTab.isNewTab) win.openInNewTab("view-source:" + win.currentTab.url, false) }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.app.quit() }
     Shortcut { sequences: ["F12", "Ctrl+Shift+I"]; onActivated: win.toggleDevTools() }
@@ -780,6 +869,36 @@ Window {
         running: screenshotTimer.running && Backend.screenshotTab() >= 0
         onTriggered: win.selectTab(Backend.screenshotTab())
     }
+    // HERMOD_TEST_STEPS: actions at set times, in the first window only.
+    property var testSteps: []
+    property real testStart: 0
+    function runTestStep(step) {
+        if (Backend.debugConsole())
+            console.log("[test] step", step.action, step.argument)
+        const n = Number(step.argument)
+        if (step.action === "click" || step.action === "drag") {
+            const p = step.argument.split(",").map(Number)
+            Backend.dragForTest(win, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
+        } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate"].indexOf(step.action) >= 0) {
+            win[step.action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
+        } else {
+            console.warn("HERMOD_TEST_STEPS: unknown action", step.action)
+        }
+    }
+    Timer {
+        interval: 100
+        repeat: true
+        running: win.testSteps.length > 0
+        onTriggered: {
+            const elapsed = Date.now() - win.testStart
+            while (win.testSteps.length > 0 && win.testSteps[0].at <= elapsed) {
+                const step = win.testSteps[0]
+                win.testSteps = win.testSteps.slice(1)
+                win.runTestStep(step)
+            }
+        }
+    }
+
     Timer {
         id: screenshotTimer
         interval: Backend.screenshotDelay()
@@ -789,6 +908,10 @@ Window {
         })
     }
     Component.onCompleted: {
+        if (app.windows.length === 0) {
+            testStart = Date.now()
+            testSteps = Backend.testSteps().sort((a, b) => a.at - b.at)
+        }
         if (Backend.screenshotPath !== "" && app.windows.length <= 1) {
             if (Backend.screenshotPanel === "menu")
                 Qt.callLater(() => mainMenu.open())

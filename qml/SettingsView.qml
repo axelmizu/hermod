@@ -229,10 +229,27 @@ Flickable {
         }
 
         Heading { text: "Privacy" }
+        Toggle {
+            text: "Always use secure connections"
+            checked: Prefs.values.httpsOnly
+            onToggled: Prefs.values.httpsOnly = !Prefs.values.httpsOnly
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Hermod asks every site for a secure (HTTPS) connection, and warns you before opening one that doesn't have it. Sites on your own network, like your router, are left as they are."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
         Flow {
             Layout.fillWidth: true
             Layout.leftMargin: 8
             spacing: 8
+            Btn {
+                text: "Site permissions"
+                onClicked: view.browser.panelPage = "permissions"
+            }
             Btn {
                 text: "Clear history"
                 onClicked: { Store.clearHistory(); view.done("History cleared.") }
@@ -259,7 +276,7 @@ Flickable {
             Layout.fillWidth: true
             Layout.leftMargin: 8
             wrapMode: Text.WordWrap
-            text: "Sites must ask before they use your camera, microphone, location or notifications, and the answer is forgotten when Hermod closes. Hermod has no scam-site check like Firefox's, so use Firefox for banking."
+            text: "Sites must ask before they use your camera, microphone, location or notifications. Hermod remembers your answer for notifications, location and the clipboard (change it in Site permissions); the camera and microphone are asked for every time. Hermod has no scam-site check like Firefox's, so use Firefox for banking."
             color: Theme.subtext
             font.pixelSize: Theme.px(12)
         }

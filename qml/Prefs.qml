@@ -20,6 +20,9 @@ QtObject {
         property bool bookmarksBar: true
         // Tabs out of sight for a while are frozen, then unloaded (Tab.rest).
         property bool sleepTabs: true
+        // http:// pages are asked for over https://, with a warning before
+        // a site without it (Tab, HttpsWarning).
+        property bool httpsOnly: true
         // Ids of the extensions switched on, comma-separated. Qt loads every
         // installed extension switched off, so Hermod switches these on.
         property string enabledExtensions: ""

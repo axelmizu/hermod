@@ -48,6 +48,12 @@ public:
     Q_INVOKABLE int screenshotTab() const;
     Q_INVOKABLE QStringList testGrants() const;
     Q_INVOKABLE QString importAtStartup() const;
+    // HERMOD_TEST_STEPS="ms:action:argument;...": things the first window
+    // does that many ms after it opens (zoom:1, printPage, moveCurrentTab:1,
+    // selectTab:2, click:x,y, drag:x1,y1,x2,y2, ...) as [{ at, action, argument }].
+    Q_INVOKABLE QVariantList testSteps() const;
+    // A mouse press at one point of window, moves to the other, release.
+    Q_INVOKABLE void dragForTest(QObject *window, qreal x1, qreal y1, qreal x2, qreal y2) const;
 
     // Address bar text to a URL: a web address, a local path, or a search
     // with searchTemplate (%s is replaced by the text).
@@ -57,6 +63,10 @@ public:
     Q_INVOKABLE QString host(const QString &url) const;
     // scheme://host[:port], the part of a URL site permissions belong to.
     Q_INVOKABLE QString origin(const QString &url) const;
+    // HTTPS-only mode's rules (https.h): is the host on this computer or the
+    // local network, and the https:// address for an http:// one.
+    Q_INVOKABLE bool isLocalHost(const QString &host) const;
+    Q_INVOKABLE QString httpsUrl(const QString &url) const;
     // Tab sleeping: seconds out of sight before a tab is frozen ("freeze")
     // or unloaded ("unload"). HERMOD_TAB_SLEEP=freeze,unload changes them
     // (for tests).
