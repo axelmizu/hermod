@@ -2,6 +2,7 @@
 // in a temporary home folder as the browsers lay them out.
 
 #include "../src/importer.h"
+#include "../src/safestorage.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -69,6 +70,8 @@ static QString describe(const QList<Import::Source> &sources)
 
 int main(int argc, char **argv)
 {
+    // No desktop keyring is ever asked: the test passes made-up secrets.
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/hermod-import-test");
     QCoreApplication app(argc, argv);
     QTemporaryDir tmp;
     const QString home = tmp.path() + s("/home");
@@ -286,6 +289,70 @@ int main(int argc, char **argv)
     // Only history, from a source the user unticked bookmarks for.
     w = Import::write(store, Import::readChromium(brave + s("/Default")), false, true);
     check(w.bookmarks == 0 && w.history == 1, "history only");
+
+    // ---- Chrome signed in to a Google account keeps the account's bookmarks
+    // in AccountBookmarks (since 2025), and encrypted copies of both files
+    // (EncryptedBookmarks2, EncryptedAccountBookmarks2) that are next to
+    // become the only ones. In a home of its own.
+    {
+        QTemporaryDir otherHome;
+        const QString chrome = otherHome.path() + s("/.config/google-chrome");
+        writeFile(chrome + s("/Local State"), R"({"profile":{"info_cache":{"Default":{"name":"Signed in"},
+            "Profile 1":{"name":"Both"},"Profile 2":{"name":"Encrypted"},"Profile 3":{"name":"Fixed key"}}}})");
+        const QByteArray account = R"({"checksum":"0","roots":{
+            "bookmark_bar":{"type":"folder","children":[{"type":"url","name":"Mail","url":"https://mail.example/"}]},
+            "other":{"type":"folder","children":[{"type":"url","name":"Docs","url":"https://docs.example/"}]},
+            "synced":{"type":"folder","children":[]}},"version":1})";
+        const QByteArray local = R"({"checksum":"0","roots":{
+            "bookmark_bar":{"type":"folder","children":[{"type":"url","name":"Here","url":"https://here.example/"},
+                                                       {"type":"url","name":"Mail too","url":"https://mail.example/"}]}},"version":1})";
+        writeFile(chrome + s("/Default/AccountBookmarks"), account);
+        writeFile(chrome + s("/Profile 1/Bookmarks"), local);
+        writeFile(chrome + s("/Profile 1/AccountBookmarks"), account);
+        writeFile(chrome + s("/Profile 2/EncryptedBookmarks2"), SafeStorage::encrypt(local, "made-up secret"));
+        writeFile(chrome + s("/Profile 2/EncryptedAccountBookmarks2"), SafeStorage::encrypt(account, "made-up secret"));
+        writeFile(chrome + s("/Profile 3/EncryptedBookmarks2"), SafeStorage::encrypt(local, QByteArray()));
+
+        QStringList withBookmarks;
+        for (const Import::Source &src : Import::findSources(otherHome.path()))
+            if (src.bookmarks)
+                withBookmarks << src.profile;
+        withBookmarks.sort();
+        check(withBookmarks == QStringList { s("Both"), s("Encrypted"), s("Fixed key"), s("Signed in") },
+              "Chrome profiles with only account or encrypted bookmarks are found", withBookmarks.join(s(", ")));
+
+        const QStringList all { s("https://here.example/"), s("https://mail.example/"), s("https://docs.example/") };
+        d = Import::readChromium(chrome + s("/Default"));
+        check(urls(d.bookmarks) == QStringList { s("https://mail.example/"), s("https://docs.example/") } && d.error.isEmpty(),
+              "only the account's bookmarks", urls(d.bookmarks).join(s(" ")));
+        int asked = 0;
+        const auto keyring = [&asked](QString *) {
+            ++asked;
+            return QList<QByteArray> { "another browser's secret", "made-up secret" };
+        };
+        d = Import::readChromium(chrome + s("/Profile 1"), keyring);
+        check(urls(d.bookmarks) == all && asked == 0, "the computer's and the account's bookmarks, no repeats, no keyring",
+              urls(d.bookmarks).join(s(" ")));
+        d = Import::readChromium(chrome + s("/Profile 2"), keyring);
+        check(urls(d.bookmarks) == all && asked == 1 && d.error.isEmpty(), "encrypted bookmarks, the keyring asked once",
+              urls(d.bookmarks).join(s(" ")) + s(" asked ") + QString::number(asked));
+        d = Import::readChromium(chrome + s("/Profile 2"));
+        check(d.bookmarks.isEmpty() && d.error.contains(s("encrypted")), "no keyring: says the bookmarks are encrypted", d.error);
+        d = Import::readChromium(chrome + s("/Profile 2"), [](QString *error) {
+            *error = s("the keyring stayed locked");
+            return QList<QByteArray>();
+        });
+        check(d.bookmarks.isEmpty() && d.error.contains(s("keyring")), "locked keyring: says so", d.error);
+        d = Import::readChromium(chrome + s("/Profile 3"));
+        check(urls(d.bookmarks) == QStringList { s("https://here.example/"), s("https://mail.example/") },
+              "bookmarks encrypted with the fixed key need no keyring", urls(d.bookmarks).join(s(" ")));
+
+        const auto isJson = [](const QByteArray &plain) { return plain.startsWith('{'); };
+        check(SafeStorage::decrypt(SafeStorage::encrypt("{text}", "k"), { "k" }) == "{text}", "decrypt what encrypt wrote");
+        check(SafeStorage::decrypt(SafeStorage::encrypt("{text}", "k"), { "wrong" }, isJson).isNull(), "a wrong key opens nothing");
+        check(SafeStorage::decrypt("v12" + QByteArray(16, 'x'), { "k" }).isNull(), "an unknown kind of blob is left alone");
+        check(SafeStorage::decrypt("v11" + QByteArray(15, 'x'), { "k" }).isNull(), "a cut-off blob is left alone");
+    }
 
     if (failures == 0)
         std::printf("import: all checks passed\n");

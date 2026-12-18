@@ -97,8 +97,9 @@ Flickable {
                 parts.push(view.plural(r.bookmarks, "new bookmark", "new bookmarks"))
             if (r.history > 0)
                 parts.push(view.plural(r.history, "page", "pages") + " of history")
-            view.result = parts.length ? "Imported " + parts.join(" and ") + " from " + r.name + "."
-                                       : "Nothing new to import from " + r.name + ": Hermod already has it."
+            view.result = (parts.length ? "Imported " + parts.join(" and ") + " from " + r.name + "."
+                                        : "Nothing new to import from " + r.name + ": Hermod already has it.")
+                          + (r.note ? " " + r.note : "")
             Store.bookmarksVersion++
             Store.historyVersion++
         }

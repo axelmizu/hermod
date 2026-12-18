@@ -435,3 +435,37 @@ through Chromium's remote debugging (QTWEBENGINE_REMOTE_DEBUGGING). GPC was
 checked with a local server that reports the header in a page and its frame.
 Other sites' cookies were checked with a frame from https://secure.test
 through the local proxy.
+
+## Importing from Chrome signed in to Google, and encrypted bookmarks (after 0.1.4)
+
+**Account bookmarks**: since mid-to-late 2025, a Chrome profile signed in to
+a Google account keeps the account's bookmarks in AccountBookmarks, often
+with no Bookmarks file at all; Hermod read only Bookmarks, so such a profile
+gave no bookmarks. Both files are now read, in that order, without repeats
+(Firefox fixed the same gap in its version 159: Mozilla bug 2071625).
+
+**Encrypted bookmarks** (src/safestorage.cpp): Chromium's kEncryptBookmarks
+(on by default) writes an encrypted copy of each file: EncryptedBookmarks2
+and EncryptedAccountBookmarks2. Its default stage writes both copies; the
+next stage writes only the encrypted one and deletes the clear file. The
+whole JSON is encrypted as one blob by os_crypt: "v10" plus AES-128-CBC
+with the key every Chromium knows ("peanuts"), or "v11" with a secret from
+the desktop's keyring (Secret Service, attribute application=chrome,
+chromium or brave; for other browsers every entry of the schema
+chrome_libsecret_os_crypt_password_v2 is tried); the key is PBKDF2-SHA1 of the
+secret with salt "saltysalt", one round, 16 bytes, and the IV is 16 spaces.
+Hermod reads the clear file when there is one, and only otherwise asks the
+keyring, once per import; a locked keyring shows the desktop's unlock prompt.
+A wrong key sometimes decrypts to well-padded garbage, so a result counts only
+if it is JSON with "roots". If the bookmarks can't be read, the import page
+says so after what was imported (Importer's "note"). The same secret opens
+Chrome's saved passwords, for a later password import. Not handled: Chrome
+using KWallet directly on KDE Plasma (it keeps the secret there rather than
+in the Secret Service), and the Secret portal some Flatpaks can use.
+
+Testing: tests/import-test.cpp builds made-up profiles (account bookmarks only,
+both files, encrypted only with v11 and v10) and passes made-up secrets; it
+points DBUS_SESSION_BUS_ADDRESS nowhere so no real keyring is asked. Offscreen,
+Hermod imported a made-up signed-in profile whose encrypted files were made
+with the openssl tool, from a stand-in Secret Service on the test bus (locked,
+unlock accepted, and unlock cancelled).

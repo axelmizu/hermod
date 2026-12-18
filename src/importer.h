@@ -6,6 +6,7 @@
 
 #include <functional>
 
+#include <QByteArray>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -66,7 +67,9 @@ constexpr int historyLimit = 50000;
 
 Data readSource(const Source &source);
 Data readFirefox(const QString &profileDir);
-Data readChromium(const QString &profileDir);
+// secrets gives the browser's Safe Storage secrets, for bookmarks that are
+// only kept encrypted (SafeStorage::secrets; a test passes made-up ones).
+Data readChromium(const QString &profileDir, const std::function<QList<QByteArray>(QString *error)> &secrets = {});
 Data readFalkon(const QString &profileDir);
 Data readQutebrowser(const QString &configDir, const QString &dataDir);
 Data readEpiphany(const QString &dataDir);
