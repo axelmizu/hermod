@@ -26,6 +26,9 @@ QtObject {
         // Dark mode for websites: "off" (only sites you choose) or "all"
         // (except sites you choose); Store keeps the choices.
         property string darkWebsites: "off"
+        // Reader view: its text size (the view's zoom) and font, "sans" or "serif".
+        property real readerZoom: 1.0
+        property string readerFont: "sans"
         // Global Privacy Control: tells sites not to sell or share your data.
         property bool gpc: true
         // Cookies of other sites inside a page (trackers, mostly) are refused,

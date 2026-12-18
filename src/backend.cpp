@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "https.h"
+#include "reader.h"
 
 #include <QDateTime>
 #include <QDesktopServices>
@@ -523,6 +524,22 @@ void Backend::downloadStoreExtension(const QString &storeId)
         }
         emit storeDownloadFinished(storeId, path, QString());
     });
+}
+
+QString Backend::readerScript(const QString &name) const
+{
+    static const auto load = [](const char *path) {
+        QFile f(QString::fromLatin1(path));
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+    static const QString readerable = load(":/readability/Readability-readerable.js");
+    static const QString readability = load(":/readability/Readability.js");
+    return name == QLatin1String("readerable") ? readerable : name == QLatin1String("readability") ? readability : QString();
+}
+
+QString Backend::readerPage(const QVariantMap &article, const QVariantMap &look) const
+{
+    return Reader::page(article, look);
 }
 
 QString Backend::storeShim(const QString &installedJson) const

@@ -182,6 +182,16 @@ Rectangle {
         }
 
         IconButton {
+            visible: bar.tab ? bar.tab.readerable || bar.tab.readerOpen : false
+            implicitWidth: 28
+            implicitHeight: 28
+            icon: "book"
+            iconColor: bar.tab && bar.tab.readerOpen ? Theme.accent : Theme.subtext
+            tip: bar.tab && bar.tab.readerOpen ? "Close reader view (F9)" : "Reader view (F9)"
+            onClicked: bar.tab.toggleReader()
+        }
+
+        IconButton {
             id: starButton
             visible: bar.tab ? !bar.tab.isNewTab : false
             implicitWidth: 28

@@ -97,6 +97,10 @@ public:
     // The stand-in for Chrome's store API (data/store-shim.js), given the
     // installed store items as JSON.
     Q_INVOKABLE QString storeShim(const QString &installedJson) const;
+    // Reader view: Mozilla Readability's scripts ("readerable", "readability")
+    // and the page made of the article it found (Reader::page).
+    Q_INVOKABLE QString readerScript(const QString &name) const;
+    Q_INVOKABLE QString readerPage(const QVariantMap &article, const QVariantMap &look) const;
     // For HERMOD_INSTALL_EXTENSION (tests and scripts): a file to install at startup.
     Q_INVOKABLE QString installAtStartup() const;
 

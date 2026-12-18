@@ -18,7 +18,7 @@ resources = qt6.compile_resources(sources: 'hermod.qrc')
 
 executable('valkyrie-browser',
   'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
-  'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', moc, resources,
+  'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp', moc, resources,
   dependencies: [qt_dep, psl_dep, crypto_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
@@ -71,3 +71,10 @@ sitedata_test = executable('sitedata-test', 'tests/sitedata-test.cpp', 'src/site
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('sitedata', sitedata_test)
+
+# Reader view's page.
+reader_test = executable('reader-test', 'tests/reader-test.cpp', 'src/reader.cpp',
+  dependencies: [qt_dep],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('reader', reader_test)

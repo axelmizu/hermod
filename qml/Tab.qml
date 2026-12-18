@@ -50,6 +50,84 @@ Item {
             Store.setDark(Backend.host(url), on, isPrivate, Prefs.values.darkWebsites === "all")
     }
 
+    // ---- reader view (ReaderView): the page's article alone. readerable:
+    // Readability thinks the page has one (the address bar shows a button).
+    property bool readerable: false
+    property bool readerOpen: false
+    property bool readerWanted: false   // open it once the page has loaded
+    property string readerHtml: ""
+    property string readerBase: ""
+    readonly property string readerCall: ";(function () {"
+        + "const article = new Readability(document.cloneNode(true)).parse();"
+        + "if (!article || !article.content) return null;"
+        + "const text = (article.textContent || '').trim();"
+        + "return { title: article.title || document.title, byline: article.byline || '', siteName: article.siteName || '',"
+        + "  content: article.content, words: text ? text.split(/\\s+/).length : 0,"
+        + "  lang: article.lang || document.documentElement.lang || '', dir: article.dir || '' }; })()"
+    // Asked in a world of our own, apart from the page's scripts.
+    function checkReaderable() {
+        if (isNewTab || web.loading || !/^(https?|file):/.test(url)) {
+            readerable = false
+            return
+        }
+        const at = url
+        web.runJavaScript(Backend.readerScript("readerable") + "\n;isProbablyReaderable(document)",
+                          WebEngineScript.ApplicationWorld, function (result) {
+            if (tab.url === at)
+                tab.readerable = result === true
+        })
+    }
+    function openReader() {
+        if (isNewTab || !/^(https?|file):/.test(url))
+            return
+        const at = url
+        web.runJavaScript(Backend.readerScript("readability") + readerCall, WebEngineScript.ApplicationWorld, function (article) {
+            if (tab.url !== at)
+                return
+            if (!article) {
+                tab.browser.showNotice("Reader view found no article on this page")
+                return
+            }
+            article.url = at
+            const html = Backend.readerPage(article, {
+                bg: "" + Theme.bg, surface: "" + Theme.surface, text: "" + Theme.text, subtext: "" + Theme.subtext,
+                accent: "" + Theme.accent, border: "" + Theme.border, light: Theme.isLight, font: Prefs.values.readerFont
+            })
+            if (html === "") {
+                tab.browser.showNotice("This page is too long for reader view")
+                return
+            }
+            tab.readerHtml = html
+            tab.readerBase = at
+            tab.readerOpen = true
+            if (Backend.debugConsole())
+                console.log("[reader] open", at, article.words, "words")
+        })
+    }
+    function closeReader() {
+        if (!readerOpen)
+            return
+        readerOpen = false
+        readerHtml = ""
+        web.forceActiveFocus()
+    }
+    function toggleReader() {
+        if (readerOpen)
+            closeReader()
+        else
+            openReader()
+    }
+    // A link clicked in reader view: the tab goes there.
+    function leaveReader(link) {
+        closeReader()
+        web.url = link
+    }
+    Timer {
+        id: readerCheck
+        interval: 700
+        onTriggered: tab.checkReaderable()
+    }
+
     // ---- Global Privacy Control (Prefs.values.gpc): pages see
     // navigator.globalPrivacyControl; the Sec-GPC header is AdBlock's.
     function applyGpc() {
@@ -276,6 +354,8 @@ Item {
                 if (Backend.host(info.url.toString()) !== tab.upgradingHost)
                     tab.upgradingHost = ""
                 AdBlock.resetCount(info.url.toString())
+                tab.readerable = false
+                tab.closeReader()
                 tab.applyCosmetics(info.url.toString())
                 tab.applyStoreScript(info.url.toString())
                 storeBar.pageStarted()
@@ -295,6 +375,13 @@ Item {
                 tab.crashed = false
                 tab.record()
                 tab.ensureCosmetics()
+                readerCheck.restart()
+                if (tab.readerWanted) {
+                    tab.readerWanted = false
+                    tab.openReader()
+                }
+            } else if (info.status === WebEngineView.LoadFailedStatus || info.status === WebEngineView.LoadStoppedStatus) {
+                tab.readerWanted = false
             }
         }
         // Pages that change their address without loading (most web apps).
@@ -304,6 +391,10 @@ Item {
             if (!loading)
                 tab.record()
             tab.applyZoom()
+            // Another page of a web app: reader view was of the last one.
+            if (tab.readerOpen && tab.url.split("#")[0] !== tab.readerBase.split("#")[0])
+                tab.closeReader()
+            readerCheck.restart()
         }
         onNavigationRequested: function (request) {
             const u = request.url.toString()
@@ -411,6 +502,16 @@ Item {
 
     PermissionBar {
         id: permissionBar
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: tab.readerOpen
+        sourceComponent: ReaderView {
+            owner: tab
+            html: tab.readerHtml
+            baseUrl: tab.readerBase
+        }
     }
 
 

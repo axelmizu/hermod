@@ -269,6 +269,21 @@ Window {
         const p = addressBar.starPoint()
         bookmarkEditor.editBookmark(t.url, true, isNew, p.x, p.y)
     }
+    function toggleReader() {
+        if (currentTab)
+            currentTab.toggleReader()
+    }
+    // From the reading list: the page, then its reader view.
+    function openInReader(url) {
+        openUrl(url)
+        if (currentTab)
+            currentTab.readerWanted = true
+    }
+    function addToReadingList(url, title) {
+        const again = Store.inReadingList(url)
+        Store.addToReadingList(url, title)
+        showNotice(again ? "It's in the reading list, as unread" : "Added to the reading list")
+    }
     // A folder of the bookmarks bar: a menu of what's in it; a folder in it
     // opens its own menu in the same place.
     function showFolderMenu(folder, x, y) {
@@ -460,6 +475,8 @@ Window {
                        { text: "Open link in new window", icon: "window", action: () => app.newWindow([link], false) },
                        { text: "Open link in private window", icon: "private", action: () => app.newWindow([link], true) },
                        { text: "Copy link address", icon: "copy", action: () => v.triggerWebAction(WebEngineView.CopyLinkToClipboard) },
+                       { text: "Add link to reading list", icon: "glasses", enabled: Store.recordable(link),
+                         action: () => addToReadingList(link, request.linkText.trim()) },
                        { text: "Download link", icon: "download", action: () => v.triggerWebAction(WebEngineView.DownloadLinkToDisk) },
                        sep)
         }
@@ -490,6 +507,8 @@ Window {
                        { text: "Forward", icon: "forward", enabled: v.canGoForward, action: () => v.goForward() },
                        { text: "Reload", icon: "reload", action: () => v.reload() },
                        sep,
+                       { text: "Add page to reading list", icon: "glasses", enabled: Store.recordable(tab.url),
+                         action: () => addToReadingList(tab.url, tab.title) },
                        { text: "Print…", icon: "file", action: () => printPage(tab) },
                        { text: "Save page as PDF", icon: "file", action: () => savePdf() },
                        { text: "View page source", icon: "", action: () => openInNewTab("view-source:" + tab.url, false) })
@@ -1002,6 +1021,7 @@ Window {
     Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: if (win.view) win.view.reload() }
     Shortcut { sequences: ["Ctrl+Shift+R", "Shift+F5"]; onActivated: if (win.view) win.view.triggerWebAction(WebEngineView.ReloadAndBypassCache) }
     Shortcut { sequence: "Ctrl+D"; onActivated: win.bookmarkPage() }
+    Shortcut { sequences: ["F9", "Ctrl+Alt+R"]; onActivated: win.toggleReader() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
     Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.togglePanel("bookmarks") }
     Shortcut { sequence: "Ctrl+J"; onActivated: win.togglePanel("downloads") }
@@ -1080,7 +1100,7 @@ Window {
             const p = step.argument.split(",").map(Number)
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
         } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate", "togglePin", "showTabSearch",
-                    "toggleSiteDark", "clearSiteData", "bookmarkPage"].indexOf(action) >= 0) {
+                    "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader"].indexOf(action) >= 0) {
             target[action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
         } else {
             console.warn("HERMOD_TEST_STEPS: unknown action", step.action)
