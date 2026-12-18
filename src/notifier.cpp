@@ -1,0 +1,158 @@
+#include "notifier.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QPointer>
+#include <QQmlEngine>
+#include <QStandardPaths>
+#include <QUrl>
+#include <QWebEngineNotification>
+
+namespace {
+const QString service = QStringLiteral("org.freedesktop.Notifications");
+const QString path = QStringLiteral("/org/freedesktop/Notifications");
+const QString interface = QStringLiteral("org.freedesktop.Notifications");
+}
+
+Notifier::Notifier(QObject *parent)
+    : QObject(parent)
+{
+    // Site icons, saved for the notification service to show. Left over
+    // from the last run: removed.
+    m_iconDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/notifications");
+    QDir(m_iconDir).removeRecursively();
+
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    bus.connect(service, path, interface, QStringLiteral("ActionInvoked"), this,
+                SLOT(actionInvoked(uint, QString)));
+    bus.connect(service, path, interface, QStringLiteral("NotificationClosed"), this,
+                SLOT(notificationClosed(uint, uint)));
+}
+
+Notifier::~Notifier()
+{
+    // Their pages are gone with Hermod: nothing would answer a click.
+    for (auto it = m_shown.cbegin(); it != m_shown.cend(); ++it) {
+        QDBusMessage call = QDBusMessage::createMethodCall(service, path, interface, QStringLiteral("CloseNotification"));
+        call << it.key();
+        QDBusConnection::sessionBus().call(call, QDBus::NoBlock);
+    }
+    QDir(m_iconDir).removeRecursively();
+}
+
+void Notifier::present(QWebEngineNotification *notification)
+{
+    if (!notification)
+        return;
+    // QML hands it over to be collected; it must live until it is closed.
+    QQmlEngine::setObjectOwnership(notification, QQmlEngine::CppOwnership);
+    notification->setParent(this);
+
+    const QUrl origin = notification->origin();
+    const QString key = notification->tag().isEmpty()
+            ? QString() : origin.toString() + QLatin1Char('\n') + notification->tag();
+    const uint replaces = key.isEmpty() ? 0 : m_byKey.value(key);
+    if (replaces != 0) {
+        // The site replaces its earlier notification with this one.
+        Shown old = m_shown.take(replaces);
+        m_byKey.remove(key);
+        if (old.notification) {
+            old.notification->disconnect(this);
+            old.notification->deleteLater();
+        }
+        if (!old.icon.isEmpty())
+            QFile::remove(old.icon);
+    }
+
+    QString icon;
+    if (!notification->icon().isNull() && QDir().mkpath(m_iconDir)) {
+        icon = m_iconDir + QStringLiteral("/%1.png").arg(++m_iconCount);
+        if (!notification->icon().save(icon, "PNG"))
+            icon.clear();
+    }
+
+    // The body says which site it is from: the service shows the sender as Hermod.
+    QString body = notification->message();
+    if (!origin.host().isEmpty())
+        body += (body.isEmpty() ? QString() : QStringLiteral("\n")) + origin.host();
+
+    QVariantMap hints { { QStringLiteral("desktop-entry"), QStringLiteral("org.valkyrieos.Browser") } };
+    if (!icon.isEmpty())
+        hints.insert(QStringLiteral("image-path"), QUrl::fromLocalFile(icon).toString());
+
+    QDBusMessage call = QDBusMessage::createMethodCall(service, path, interface, QStringLiteral("Notify"));
+    call << QStringLiteral("Hermod") << replaces << QStringLiteral("org.valkyrieos.Browser")
+         << notification->title() << body
+         << QStringList { QStringLiteral("default"), QStringLiteral("Open") }
+         << hints << int(-1);
+
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+    QPointer<QWebEngineNotification> guard(notification);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, guard, key, icon] {
+        watcher->deleteLater();
+        const QDBusPendingReply<uint> reply = *watcher;
+        if (reply.isError() || !guard) {
+            if (reply.isError())
+                qWarning("Hermod: the notification couldn't be shown: %s", qPrintable(reply.error().message()));
+            if (guard)
+                guard->deleteLater();
+            if (!icon.isEmpty())
+                QFile::remove(icon);
+            return;
+        }
+        const uint id = reply.value();
+        m_shown.insert(id, { guard.data(), key, icon });
+        if (!key.isEmpty())
+            m_byKey.insert(key, id);
+        guard->show();
+        // The page closed it (a chat that was read elsewhere, say).
+        connect(guard.data(), &QWebEngineNotification::closed, this, [this, id] {
+            closeOnDesktop(id);
+            forget(id);
+        });
+    });
+}
+
+void Notifier::actionInvoked(uint id, const QString &action)
+{
+    const Shown shown = m_shown.value(id);
+    if (!shown.notification || action != QLatin1String("default"))
+        return;
+    emit clicked(shown.notification->origin().toString());
+    shown.notification->click();
+}
+
+void Notifier::notificationClosed(uint id, uint /*reason*/)
+{
+    const Shown shown = m_shown.value(id);
+    if (!shown.notification)
+        return;
+    shown.notification->disconnect(this);
+    shown.notification->close();
+    forget(id);
+}
+
+void Notifier::closeOnDesktop(uint id)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(service, path, interface, QStringLiteral("CloseNotification"));
+    call << id;
+    QDBusConnection::sessionBus().asyncCall(call);
+}
+
+void Notifier::forget(uint id)
+{
+    const Shown shown = m_shown.take(id);
+    if (!shown.key.isEmpty() && m_byKey.value(shown.key) == id)
+        m_byKey.remove(shown.key);
+    if (!shown.icon.isEmpty())
+        QFile::remove(shown.icon);
+    if (shown.notification) {
+        shown.notification->disconnect(this);
+        shown.notification->deleteLater();
+    }
+}

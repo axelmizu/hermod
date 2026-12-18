@@ -4,7 +4,10 @@ A web browser for [ValkyrieOS](https://valkyrieos.org), built with Qt WebEngine
 (Chromium) and QML. It follows the ValkyrieOS theme live, and has tabs in the
 title bar, private windows, built-in ad blocking and Chrome Web Store installs.
 The new-tab page shows the desktop wallpaper, including live Wallpaper Engine
-and video wallpapers.
+and video wallpapers. Sites' notifications appear on the desktop, tabs out of
+sight go to sleep to save memory and battery, F12 opens the developer tools,
+and bookmarks and history can be imported from Firefox, Chrome and most other
+Linux browsers.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -14,7 +17,7 @@ history and bookmarks.
 ## Build and install
 
 Needs Qt 6 (base, declarative, webengine, multimedia, svg), libpsl, meson and a C++17 compiler.
-`meson test -C build` checks the wallpaper rules.
+`meson test -C build` checks the wallpaper rules and the importer.
 
 ```sh
 meson setup build --prefix /usr

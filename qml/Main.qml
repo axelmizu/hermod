@@ -211,7 +211,33 @@ QtObject {
     function setUpProfile(profile) {
         profile.httpUserAgent = profile.httpUserAgent.replace(/ QtWebEngine\/\S+/, "")
         profile.downloadRequested.connect(app.startDownload)
+        // Sites' notifications go to the desktop's notification service.
+        profile.presentNotification.connect(notification => Notifier.present(notification))
         return profile
+    }
+
+    // A site's notification was clicked: show a tab of that site, in the
+    // window used last if it has one.
+    function showSite(origin) {
+        const host = Backend.host(origin)
+        const order = windows.slice().sort((a, b) => (b === lastActiveWindow) - (a === lastActiveWindow))
+        for (const w of order) {
+            const t = w.tabs.find(t => !t.isNewTab && Backend.host(t.url) === host)
+            if (t) {
+                w.activate(t)
+                w.raise()
+                w.requestActivate()
+                return
+            }
+        }
+        if (lastActiveWindow) {
+            lastActiveWindow.raise()
+            lastActiveWindow.requestActivate()
+        }
+    }
+    property Connections notifierConnections: Connections {
+        target: Notifier
+        function onClicked(origin) { app.showSite(origin) }
     }
 
     // ---- windows

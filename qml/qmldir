@@ -29,3 +29,5 @@ ToggleSwitch 1.0 ToggleSwitch.qml
 ShieldButton 1.0 ShieldButton.qml
 AdBlockView 1.0 AdBlockView.qml
 StoreBar 1.0 StoreBar.qml
+DevTools 1.0 DevTools.qml
+ImportView 1.0 ImportView.qml

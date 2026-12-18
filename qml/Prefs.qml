@@ -18,6 +18,8 @@ QtObject {
         property string searchEngine: "duckduckgo"
         property string startup: "newtab"      // or "restore"
         property bool bookmarksBar: true
+        // Tabs out of sight for a while are frozen, then unloaded (Tab.rest).
+        property bool sleepTabs: true
         // Ids of the extensions switched on, comma-separated. Qt loads every
         // installed extension switched off, so Hermod switches these on.
         property string enabledExtensions: ""

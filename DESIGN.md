@@ -190,3 +190,60 @@ were computed with a separate Python port of the Rust code). Offscreen
 screenshots need `QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl`: the offscreen
 platform's default software scene graph can't draw video. The settings file
 is read from $HOME, so tests use a throwaway HOME.
+
+## Notifications, sleeping tabs, developer tools, import (0.1.2)
+
+**Site notifications** (src/notifier.cpp): each profile's presentNotification
+goes to the freedesktop notification service over D-Bus (valkyrie-notify on
+ValkyrieOS) as app "Hermod" with the hint desktop-entry=org.valkyrieos.Browser,
+so a click brings Hermod forward. The site's icon is saved to
+~/.cache/valkyrieos/hermod/notifications (emptied at start) and sent as
+image-path; the site's host is the body's last line. A notification with the
+same origin and tag replaces the earlier one (replaces_id). A click
+(ActionInvoked "default") tells the page and shows a tab of that site; closing
+it on the desktop tells the page; a page that closes its notification takes
+it off the desktop (CloseNotification). Permission is asked per site as
+before and still forgotten when Hermod closes.
+
+**Sleeping tabs** (Tab.rest, every minute): a tab out of sight for 5 minutes
+is frozen (its scripts pause), and after an hour unloaded (Discarded; it
+reloads when shown, keeping its address, title and history). Never past
+Qt's recommendedState, which keeps a page playing sound active and only
+allows Discarded after Frozen. Hermod adds its own rules: a site allowed to
+send notifications or to use the camera, microphone or screen (it may be
+in a call), or a tab with its developer tools open, isn't touched;
+and a page with text typed but not sent (a changed field or choice, or a
+focused editor with text, checked just before freezing, in the main frame
+only) is frozen but never unloaded. Settings → Tabs turns it off. A sleeping
+tab's chip fades. BrowserWindow.activate sets a tab Active before it shows,
+as Qt requires.
+
+**Developer tools** (DevTools.qml): Chromium's inspector in a window of its
+own, using the tab's profile (so a private tab's tools keep nothing). F12 or
+Ctrl+Shift+I opens or closes them; "Inspect" in the page menu opens them at
+that element. They close with their tab.
+
+**Import** (src/importer.cpp, ImportView.qml; Settings → Other browsers):
+bookmarks and history from Firefox, LibreWolf, Floorp, Waterfox, Zen and
+Mullvad Browser (profiles.ini, places.sqlite; Firefox 147+ keeps them in
+~/.config/mozilla/firefox), Chrome, Chromium, Brave, Vivaldi, Edge, Opera,
+Yandex and Thorium (Local State, Bookmarks, History), Falkon, qutebrowser,
+GNOME Web (history only: its bookmarks file is GVDB) and Konqueror (XBEL),
+including Flatpak and Snap folders; or any exported bookmarks file (Netscape
+HTML or XBEL). Databases are read from copies (browsers lock them while they
+run), the newest 50,000 history entries at most, pages only (http, https,
+file). Hermod's bookmarks are a flat list, so folders are flattened in the
+other browser's order (Firefox: toolbar, menu, other, mobile; tags left out),
+after Hermod's own; bookmarks Hermod has are skipped. A page in both keeps
+Hermod's title and takes the larger visit count and later visit, so importing
+twice changes nothing. Written straight into Store.qml's SQLite file (the MD5
+of "heimdall") on a worker thread. Saved passwords aren't imported.
+
+Testing: `meson test -C build` runs the importer on made-up profiles of each
+kind (tests/import-test.cpp). Switches for offscreen runs: HERMOD_TAB_SLEEP=
+freeze,unload (seconds), HERMOD_TEST_GRANT=notifications (no prompt),
+HERMOD_SCREENSHOT_TAB=n, HERMOD_SCREENSHOT_PANEL=import|devtools,
+HERMOD_IMPORT=<browser name>, and HERMOD_DEBUG_CONSOLE=1 logs [sleep] and
+[devtools] lines. Offscreen screenshots don't capture web content (only
+Hermod's own QML), so pages are checked through their console. Notifications
+were tested on a private bus (dbus-run-session) against a stand-in server.

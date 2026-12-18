@@ -1,0 +1,274 @@
+// Checks the importer on small made-up profiles of each browser kind, laid out
+// in a temporary home folder as the browsers lay them out.
+
+#include "../src/importer.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+
+#include <cstdio>
+
+static int failures = 0;
+
+static void check(bool ok, const char *what, const QString &got = QString())
+{
+    if (!ok) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s %s\n", what, qPrintable(got));
+    }
+}
+
+static QString s(const char *text) { return QString::fromUtf8(text); }
+
+static void writeFile(const QString &path, const QByteArray &content)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly))
+        check(false, "create", path);
+    f.write(content);
+}
+
+// Runs SQL statements on a new database file.
+static void makeDb(const QString &path, const QStringList &statements)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(s("QSQLITE"), s("fixture"));
+        db.setDatabaseName(path);
+        db.open();
+        QSqlQuery q(db);
+        for (const QString &sql : statements)
+            if (!q.exec(sql))
+                check(false, "fixture SQL", sql + s(": ") + q.lastError().text());
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(s("fixture"));
+}
+
+static QStringList urls(const QList<Import::Bookmark> &list)
+{
+    QStringList out;
+    for (const auto &b : list)
+        out << b.url;
+    return out;
+}
+
+static QString describe(const QList<Import::Source> &sources)
+{
+    QStringList out;
+    for (const auto &x : sources)
+        out << x.browser + s("/") + x.profile + s("/") + x.kind;
+    return out.join(s(", "));
+}
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    QTemporaryDir tmp;
+    const QString home = tmp.path() + s("/home");
+    const auto h = [&](const char *rel) { return home + QLatin1Char('/') + QString::fromUtf8(rel); };
+
+    // ---- Firefox, in the newer ~/.config/mozilla place, with ~/.mozilla linked to it
+    const QString ff = h(".config/mozilla/firefox");
+    writeFile(ff + s("/profiles.ini"),
+              "[General]\nStartWithLastProfile=1\n\n[Profile1]\nName=empty\nIsRelative=1\nPath=x.empty\n\n"
+              "[Profile0]\nName=default-release\nIsRelative=1\nPath=abc.default-release\nDefault=1\n");
+    makeDb(ff + s("/abc.default-release/places.sqlite"), {
+        s("CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, last_visit_date INTEGER, hidden INTEGER)"),
+        s("CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, position INTEGER, title TEXT, guid TEXT)"),
+        s("INSERT INTO moz_places VALUES (1, 'https://a.example/', 'A page', 3, 1700000000000000, 0)"),
+        s("INSERT INTO moz_places VALUES (2, 'https://b.example/', 'B page', 1, 1700000100000000, 0)"),
+        s("INSERT INTO moz_places VALUES (3, 'https://c.example/', 'C page', 0, NULL, 0)"),
+        s("INSERT INTO moz_places VALUES (4, 'https://d.example/', 'D page', 0, NULL, 0)"),
+        s("INSERT INTO moz_places VALUES (5, 'https://e.example/', 'E page', 0, NULL, 0)"),
+        s("INSERT INTO moz_places VALUES (6, 'javascript:alert(1)', 'Bookmarklet', 0, NULL, 0)"),
+        s("INSERT INTO moz_places VALUES (7, 'https://hidden.example/', 'Hidden', 5, 1700000200000000, 1)"),
+        s("INSERT INTO moz_bookmarks VALUES (1, 2, NULL, 0, 0, '', 'root________')"),
+        s("INSERT INTO moz_bookmarks VALUES (2, 2, NULL, 1, 0, 'menu', 'menu________')"),
+        s("INSERT INTO moz_bookmarks VALUES (3, 2, NULL, 1, 1, 'toolbar', 'toolbar_____')"),
+        s("INSERT INTO moz_bookmarks VALUES (4, 2, NULL, 1, 2, 'tags', 'tags________')"),
+        s("INSERT INTO moz_bookmarks VALUES (5, 2, NULL, 1, 3, 'unfiled', 'unfiled_____')"),
+        s("INSERT INTO moz_bookmarks VALUES (6, 2, NULL, 1, 4, 'mobile', 'mobile______')"),
+        s("INSERT INTO moz_bookmarks VALUES (10, 2, NULL, 2, 0, 'A folder', 'folder000001')"),
+        s("INSERT INTO moz_bookmarks VALUES (11, 1, 1, 10, 0, 'A bookmark', 'bm0000000001')"),
+        s("INSERT INTO moz_bookmarks VALUES (12, 1, 2, 2, 1, 'B bookmark', 'bm0000000002')"),
+        s("INSERT INTO moz_bookmarks VALUES (13, 1, 4, 3, 1, 'D bookmark', 'bm0000000004')"),
+        s("INSERT INTO moz_bookmarks VALUES (14, 1, 3, 3, 0, 'C bookmark', 'bm0000000003')"),
+        s("INSERT INTO moz_bookmarks VALUES (15, 1, 5, 5, 0, 'E bookmark', 'bm0000000005')"),
+        s("INSERT INTO moz_bookmarks VALUES (16, 1, 6, 5, 1, 'Bookmarklet', 'bm0000000006')"),
+        // A tag: a folder under tags with a bookmark row of its own.
+        s("INSERT INTO moz_bookmarks VALUES (20, 2, NULL, 4, 0, 'news', 'tag000000001')"),
+        s("INSERT INTO moz_bookmarks VALUES (21, 1, 7, 20, 0, NULL, 'tag000000002')"),
+    });
+    QDir().mkpath(h(""));
+    QFile::link(ff, h(".mozilla-firefox-link"));
+    QDir().mkpath(h(".mozilla"));
+    QFile::link(ff, h(".mozilla/firefox"));
+
+    // ---- Brave, two profiles; Opera with its profile in the folder itself
+    const QString brave = h(".config/BraveSoftware/Brave-Browser");
+    writeFile(brave + s("/Local State"),
+              R"({"profile":{"info_cache":{"Default":{"name":"Person 1"},"Profile 1":{"name":"Work"}}}})");
+    writeFile(brave + s("/Default/Bookmarks"), R"({"roots":{
+        "bookmark_bar":{"type":"folder","children":[
+            {"type":"url","name":"X site","url":"https://x.example/"},
+            {"type":"folder","name":"F","children":[{"type":"url","name":"Y site","url":"https://y.example/"}]}]},
+        "other":{"type":"folder","children":[{"type":"url","name":"","url":"https://z.example/"},
+                                            {"type":"url","name":"X again","url":"https://x.example/"}]},
+        "synced":{"type":"folder","children":[]}},"version":1})");
+    // Chrome time: microseconds since 1601.
+    makeDb(brave + s("/Default/History"), {
+        s("CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, typed_count INTEGER, last_visit_time INTEGER, hidden INTEGER)"),
+        s("INSERT INTO urls VALUES (1, 'https://x.example/', 'X site', 7, 0, 13344473600000000, 0)"),
+        s("INSERT INTO urls VALUES (2, 'chrome://settings/', 'Settings', 2, 0, 13344473600000000, 0)"),
+    });
+    writeFile(brave + s("/Profile 1/Bookmarks"),
+              R"({"roots":{"bookmark_bar":{"children":[{"type":"url","name":"W","url":"https://w.example/"}]}}})");
+    writeFile(h(".config/opera/Bookmarks"),
+              R"({"roots":{"bookmark_bar":{"children":[{"type":"url","name":"O","url":"https://o.example/"}]}}})");
+
+    // ---- Falkon
+    writeFile(h(".config/falkon/profiles/default/bookmarks.json"), R"({"roots":{
+        "bookmark_menu":{"children":[{"type":"url","name":"Menu one","url":"https://m.example/"}]},
+        "bookmark_bar":{"children":[{"type":"url","name":"Bar one","url":"https://bar.example/"}]}},"version":1})");
+    makeDb(h(".config/falkon/profiles/default/browsedata.db"), {
+        s("CREATE TABLE history (id INTEGER PRIMARY KEY, title TEXT, url TEXT, date INTEGER, count INTEGER)"),
+        s("INSERT INTO history VALUES (1, 'Bar one', 'https://bar.example/', 1700000000000, 4)"),
+    });
+
+    // ---- qutebrowser: one row per visit
+    writeFile(h(".config/qutebrowser/bookmarks/urls"), "https://q1.example/ Q One\nhttps://q3.example/\n");
+    writeFile(h(".config/qutebrowser/quickmarks"), "my site https://q2.example/\n");
+    makeDb(h(".local/share/qutebrowser/history.sqlite"), {
+        s("CREATE TABLE History (url TEXT, title TEXT, atime INTEGER, redirect INTEGER)"),
+        s("INSERT INTO History VALUES ('https://q1.example/', 'Old title', 1600000000, 0)"),
+        s("INSERT INTO History VALUES ('https://q1.example/', 'New title', 1700000000, 0)"),
+        s("INSERT INTO History VALUES ('https://redirected.example/', 'R', 1700000000, 1)"),
+    });
+
+    // ---- GNOME Web (history only) and Konqueror (XBEL bookmarks)
+    makeDb(h(".local/share/epiphany/ephy-history.db"), {
+        s("CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, typed_count INTEGER, last_visit_time INTEGER)"),
+        s("INSERT INTO urls VALUES (1, 'https://g.example/', 'G', 2, 0, 1700000000)"),
+    });
+    writeFile(h(".local/share/konqueror/bookmarks.xml"),
+              "<?xml version=\"1.0\"?>\n<!DOCTYPE xbel>\n<xbel><folder><title>Stuff</title>"
+              "<bookmark href=\"https://k.example/a?b=1&amp;c=2\"><title>K &amp; co</title></bookmark>"
+              "<bookmark href=\"https://k2.example/\"/></folder></xbel>\n");
+
+    // ---- finding them
+    const QList<Import::Source> sources = Import::findSources(home);
+    const QString found = describe(sources);
+    check(sources.size() == 8, "eight sources", found);
+    const auto has = [&](const char *what) { return found.contains(QString::fromUtf8(what)); };
+    check(has("Firefox//firefox") && !found.contains(s("empty")), "Firefox once, by name alone", found);
+    check(has("Brave/Person 1/chromium") && has("Brave/Work/chromium"), "Brave's two profiles", found);
+    check(has("Opera//chromium"), "Opera", found);
+    check(has("Falkon//falkon") && has("qutebrowser//qutebrowser") && has("GNOME Web//epiphany") && has("Konqueror//xbel"),
+          "Falkon, qutebrowser, GNOME Web, Konqueror", found);
+
+    // ---- reading them
+    Import::Data d = Import::readFirefox(ff + s("/abc.default-release"));
+    check(urls(d.bookmarks) == QStringList { s("https://c.example/"), s("https://d.example/"), s("https://a.example/"),
+                                            s("https://b.example/"), s("https://e.example/") },
+          "Firefox bookmarks: toolbar, menu with its folder, other; no tags or bookmarklets", urls(d.bookmarks).join(s(" ")));
+    check(d.history.size() == 2 && d.history.at(0).url == s("https://b.example/") && d.history.at(0).lastMs == 1700000100000LL
+                  && d.history.at(1).visits == 3,
+          "Firefox history: newest first, in ms, no hidden pages");
+
+    d = Import::readChromium(brave + s("/Default"));
+    check(urls(d.bookmarks) == QStringList { s("https://x.example/"), s("https://y.example/"), s("https://z.example/") },
+          "Chromium bookmarks: bar, folders, other; no repeats", urls(d.bookmarks).join(s(" ")));
+    check(d.bookmarks.at(2).title == s("https://z.example/"), "untitled bookmark gets its address");
+    check(d.history.size() == 1 && d.history.at(0).lastMs == 1700000000000LL && d.history.at(0).visits == 7,
+          "Chromium history: 1601 time to ms, no chrome:// pages",
+          d.history.isEmpty() ? s("none") : QString::number(d.history.at(0).lastMs));
+
+    d = Import::readFalkon(h(".config/falkon/profiles/default"));
+    check(urls(d.bookmarks) == QStringList { s("https://bar.example/"), s("https://m.example/") }, "Falkon bookmarks",
+          urls(d.bookmarks).join(s(" ")));
+    check(d.history.size() == 1 && d.history.at(0).visits == 4, "Falkon history");
+
+    d = Import::readQutebrowser(h(".config/qutebrowser"), h(".local/share/qutebrowser"));
+    check(d.bookmarks.size() == 3 && d.bookmarks.at(0).title == s("Q One") && d.bookmarks.at(2).title == s("my site"),
+          "qutebrowser bookmarks and quickmarks");
+    check(d.history.size() == 1 && d.history.at(0).visits == 2 && d.history.at(0).title == s("New title")
+                  && d.history.at(0).lastMs == 1700000000000LL,
+          "qutebrowser history: visits counted, latest title, no redirects",
+          d.history.isEmpty() ? s("none") : d.history.at(0).title);
+
+    d = Import::readEpiphany(h(".local/share/epiphany"));
+    check(d.history.size() == 1 && d.history.at(0).lastMs == 1700000000000LL, "GNOME Web history in seconds");
+
+    d = Import::readBookmarksFile(h(".local/share/konqueror/bookmarks.xml"));
+    check(d.bookmarks.size() == 2 && d.bookmarks.at(0).url == s("https://k.example/a?b=1&c=2")
+                  && d.bookmarks.at(0).title == s("K & co") && d.bookmarks.at(1).title == s("https://k2.example/"),
+          "XBEL bookmarks", urls(d.bookmarks).join(s(" ")));
+
+    const QString html = tmp.path() + s("/bookmarks.html");
+    writeFile(html, "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE><DL><p>\n"
+                    "<DT><H3>Folder</H3><DL><p>\n"
+                    "<DT><A HREF=\"https://h1.example/?a=1&amp;b=2\" ADD_DATE=\"1\" ICON=\"data:x\">Caf&eacute; &amp; <b>Bar</b> &#8211; &#x263A;</A>\n"
+                    "</DL><p>\n<DT><a href=\"javascript:void(0)\">JS</a>\n"
+                    "<DT><A HREF=\"https://h2.example/\">\n  Two\n</A>\n</DL>\n");
+    d = Import::readBookmarksFile(html);
+    check(d.bookmarks.size() == 2 && d.bookmarks.at(0).url == s("https://h1.example/?a=1&b=2")
+                  && d.bookmarks.at(1).title == s("Two"),
+          "HTML bookmarks", urls(d.bookmarks).join(s(" ")));
+    check(!d.bookmarks.isEmpty() && d.bookmarks.at(0).title == QString::fromUtf8("Caf&eacute; & Bar \u2013 \u263A"),
+          "HTML titles: tags dropped, numeric and basic references decoded",
+          d.bookmarks.isEmpty() ? QString() : d.bookmarks.at(0).title);
+    writeFile(tmp.path() + s("/empty.html"), "<html><body>nothing</body></html>");
+    check(!Import::readBookmarksFile(tmp.path() + s("/empty.html")).error.isEmpty(), "a file with no bookmarks says so");
+
+    // ---- writing into Hermod's database, which already has a bookmark and a page
+    const QString store = tmp.path() + s("/store.sqlite");
+    makeDb(store, {
+        s("CREATE TABLE history (url TEXT PRIMARY KEY, title TEXT, visits INTEGER, last INTEGER)"),
+        s("CREATE TABLE bookmarks (url TEXT PRIMARY KEY, title TEXT, added INTEGER)"),
+        s("CREATE TABLE session (pos INTEGER, url TEXT, title TEXT)"),
+        s("INSERT INTO bookmarks VALUES ('https://c.example/', 'Mine', 5)"),
+        s("INSERT INTO history VALUES ('https://a.example/', 'Mine', 10, 1800000000000)"),
+    });
+    d = Import::readFirefox(ff + s("/abc.default-release"));
+    Import::Written w = Import::write(store, d, true, true);
+    check(w.error.isEmpty() && w.bookmarks == 4 && w.history == 2, "write: 4 new bookmarks, 2 pages",
+          QStringLiteral("%1 %2 %3").arg(w.bookmarks).arg(w.history).arg(w.error));
+    w = Import::write(store, d, true, true);
+    check(w.bookmarks == 0, "importing again adds no bookmarks twice");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(s("QSQLITE"), s("verify"));
+        db.setDatabaseName(store);
+        db.open();
+        QSqlQuery q(db);
+        q.exec(s("SELECT title, visits, last FROM history WHERE url = 'https://a.example/'"));
+        q.next();
+        check(q.value(0).toString() == s("Mine") && q.value(1).toInt() == 10 && q.value(2).toLongLong() == 1800000000000LL,
+              "a page Hermod knows keeps its title, larger count and later visit");
+        q.exec(s("SELECT visits FROM history WHERE url = 'https://b.example/'"));
+        q.next();
+        check(q.value(0).toInt() == 1, "importing twice doesn't double visits");
+        q.exec(s("SELECT url, title FROM bookmarks ORDER BY added"));
+        QStringList order;
+        while (q.next())
+            order << q.value(1).toString();
+        check(order == QStringList { s("Mine"), s("D bookmark"), s("A bookmark"), s("B bookmark"), s("E bookmark") },
+              "bookmarks: Hermod's own first, its title kept, then the import in order", order.join(s(", ")));
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(s("verify"));
+
+    // Only history, from a source the user unticked bookmarks for.
+    w = Import::write(store, Import::readChromium(brave + s("/Default")), false, true);
+    check(w.bookmarks == 0 && w.history == 1, "history only");
+
+    if (failures == 0)
+        std::printf("import: all checks passed\n");
+    return failures == 0 ? 0 : 1;
+}

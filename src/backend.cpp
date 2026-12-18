@@ -201,6 +201,40 @@ QString Backend::displayUrl(const QString &url) const
     return u.toDisplayString();
 }
 
+int Backend::screenshotTab() const
+{
+    bool ok = false;
+    const int tab = qEnvironmentVariableIntValue("HERMOD_SCREENSHOT_TAB", &ok);
+    return ok ? tab : -1;
+}
+
+QStringList Backend::testGrants() const
+{
+    return qEnvironmentVariable("HERMOD_TEST_GRANT").split(QLatin1Char(','), Qt::SkipEmptyParts);
+}
+
+QString Backend::importAtStartup() const
+{
+    return qEnvironmentVariable("HERMOD_IMPORT");
+}
+
+QString Backend::origin(const QString &url) const
+{
+    return QUrl(url).adjusted(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment | QUrl::RemoveUserInfo)
+            .toString();
+}
+
+int Backend::tabSleepAfter(const QString &step) const
+{
+    const QStringList custom = qEnvironmentVariable("HERMOD_TAB_SLEEP").split(QLatin1Char(','));
+    const bool unload = step == QLatin1String("unload");
+    bool ok = false;
+    const int seconds = custom.value(unload ? 1 : 0).toInt(&ok);
+    if (ok && seconds > 0)
+        return seconds;
+    return unload ? 60 * 60 : 5 * 60;
+}
+
 QString Backend::host(const QString &url) const
 {
     const QUrl u(url);

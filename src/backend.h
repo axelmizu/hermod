@@ -34,12 +34,20 @@ public:
     QString downloadsDir() const;
     // For checking the look without a screen: HERMOD_SCREENSHOT=file.png
     // saves the first window and quits; HERMOD_SCREENSHOT_PANEL opens a
-    // panel (history, bookmarks, downloads, settings or menu) first.
+    // panel (history, bookmarks, downloads, settings or menu) first, or
+    // "devtools" opens the developer tools of the first tab.
     QString screenshotPath() const;
     QString screenshotPanel() const;
     Q_INVOKABLE int screenshotDelay() const;
     // HERMOD_DEBUG_CONSOLE=1: print pages' console messages to stderr.
     Q_INVOKABLE bool debugConsole() const;
+    // For tests without a screen. HERMOD_SCREENSHOT_TAB=n shows tab n (from
+    // 0) 3 s before the screenshot; HERMOD_TEST_GRANT=notifications allows
+    // sites' notification requests without asking; HERMOD_IMPORT=browser
+    // starts importing from it when the import page opens.
+    Q_INVOKABLE int screenshotTab() const;
+    Q_INVOKABLE QStringList testGrants() const;
+    Q_INVOKABLE QString importAtStartup() const;
 
     // Address bar text to a URL: a web address, a local path, or a search
     // with searchTemplate (%s is replaced by the text).
@@ -47,6 +55,12 @@ public:
     // A URL as shown in the address bar while it is not being edited.
     Q_INVOKABLE QString displayUrl(const QString &url) const;
     Q_INVOKABLE QString host(const QString &url) const;
+    // scheme://host[:port], the part of a URL site permissions belong to.
+    Q_INVOKABLE QString origin(const QString &url) const;
+    // Tab sleeping: seconds out of sight before a tab is frozen ("freeze")
+    // or unloaded ("unload"). HERMOD_TAB_SLEEP=freeze,unload changes them
+    // (for tests).
+    Q_INVOKABLE int tabSleepAfter(const QString &step) const;
     Q_INVOKABLE QString localPath(const QString &url) const;
     Q_INVOKABLE QString searchUrl(const QString &text, const QString &searchTemplate) const;
 
