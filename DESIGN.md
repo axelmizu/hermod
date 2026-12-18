@@ -154,3 +154,39 @@ offers "Add to Hermod".
 - Testing: test copies must get their own TMPDIR. Otherwise they find the
   user's running Hermod (single-instance socket /tmp/hermod-<uid>) and
   open their URL there.
+
+## Wallpaper on the new-tab page (0.1.1)
+
+The new-tab page shows the desktop wallpaper of every desktop that has none
+of its own (`wallpaper_desktop_N` is not followed: Hermod doesn't know which
+desktop it is on). src/wallpaper.cpp follows valkyrie-core/src/wallpaper.rs,
+which the lock screen also uses, reading `wallpaper`, `dynamic_wallpaper`,
+`wallpaper_folder` (it may repeat) and `wallpaper_options` from
+~/.config/valkyrie/settings.conf:
+- a picture path: that picture;
+- `dynamic_wallpaper=true`: the time-of-day picture (morning 5-8,
+  day 9-16, evening 17-20, night 21-4);
+- `slideshow:{...}`: the slide the desktop shows now, with the same
+  interval, offset, pause and shuffle (xorshift permutation) rules, from its
+  folder or from the gallery (system wallpapers, ~/Pictures/Wallpapers, then
+  the `wallpaper_folder`s);
+- `wallpaper-engine:{...}`: the project's preview (`preview.gif` plays as
+  an animation); a video project also plays live;
+- `video:"..."`: the video plays live.
+The still under a video is the Wallpaper Engine preview, or the desktop's
+freedesktop thumbnail (~/.cache/thumbnails/large/<md5 of the file URI>.png,
+only when its Thumb::MTime matches the video), or the default wallpaper.
+Anything missing falls back to /usr/share/backgrounds/valkyrieos/fjord-aurora.jpg.
+
+Live video: Qt Multimedia's MediaPlayer with no audio output (silent),
+looping, and only while the page is showing; a hidden page drops the source,
+so background tabs hold no decoder. When live wallpapers are paused in
+Settings (`wallpaper_options.paused`), only the still shows. The battery and
+full-screen pause options are not followed. A 60 s timer picks up the next
+time of day, slide or thumbnail.
+
+Testing: `meson test -C build` (28 checks; the shuffle and thumbnail name
+were computed with a separate Python port of the Rust code). Offscreen
+screenshots need `QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl`: the offscreen
+platform's default software scene graph can't draw video. The settings file
+is read from $HOME, so tests use a throwaway HOME.

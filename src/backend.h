@@ -3,8 +3,11 @@
 // is typed in the address bar into a URL, and does the few things QML cannot.
 #pragma once
 
+#include "wallpaper.h"
+
 #include <QFileSystemWatcher>
 #include <QObject>
+#include <QTimer>
 #include <QStringList>
 #include <QVariantMap>
 
@@ -14,6 +17,9 @@ class Backend : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QVariantMap osSettings READ osSettings NOTIFY osSettingsChanged)
+    // The desktop wallpaper for the new-tab page: { still: file URL or "",
+    // animated: the still is a GIF, video: file URL of a live video or "" }.
+    Q_PROPERTY(QVariantMap wallpaper READ wallpaper NOTIFY wallpaperChanged)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString downloadsDir READ downloadsDir CONSTANT)
     Q_PROPERTY(QString screenshotPath READ screenshotPath CONSTANT)
@@ -23,6 +29,7 @@ public:
     explicit Backend(QObject *parent = nullptr);
 
     QVariantMap osSettings() const { return m_os; }
+    QVariantMap wallpaper() const;
     QString version() const;
     QString downloadsDir() const;
     // For checking the look without a screen: HERMOD_SCREENSHOT=file.png
@@ -72,6 +79,7 @@ public:
 
 signals:
     void osSettingsChanged();
+    void wallpaperChanged();
     void storeDownloadFinished(const QString &storeId, const QString &path, const QString &error);
     // From a second start: open these URLs. mode is "tab",
     // "window" or "private".
@@ -80,8 +88,14 @@ signals:
 private:
     QNetworkAccessManager *m_network = nullptr;
     void reload();
+    void updateWallpaper();
 
     QString m_path;
     QFileSystemWatcher m_watcher;
     QVariantMap m_os;
+    QStringList m_wallpaperFolders; // wallpaper_folder may repeat
+    Wallpaper m_wallpaper;
+    // Time of day, slideshows and thumbnails the desktop makes later change
+    // the wallpaper without a settings change.
+    QTimer m_wallpaperTimer;
 };

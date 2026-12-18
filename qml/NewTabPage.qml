@@ -2,6 +2,7 @@
 // box, and the bookmarks and most visited sites.
 import QtQuick
 import QtQuick.Layouts
+import QtMultimedia
 import Hermod
 
 Item {
@@ -32,18 +33,54 @@ Item {
         anchors.fill: parent
         color: Theme.surface
     }
+    // The desktop wallpaper, whatever kind it is (Backend.wallpaper): a still
+    // picture or an animated GIF (a Wallpaper Engine preview) underneath, and
+    // a live video wallpaper on top, muted, playing only while this page shows.
+    readonly property var wallpaper: Backend.wallpaper
+    readonly property bool showing: visible && Window.window !== null
+                                    && Window.window.visibility !== Window.Minimized
+                                    && Window.window.visibility !== Window.Hidden
+    readonly property bool hasWallpaper: still.status === Image.Ready
+                                         || animated.status === AnimatedImage.Ready
+                                         || video.visible
+
     Image {
-        id: wallpaper
+        id: still
         anchors.fill: parent
-        source: Theme.wallpaper
+        source: page.wallpaper.animated ? "" : page.wallpaper.still
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         sourceSize.width: 1920
         visible: status === Image.Ready
     }
+    AnimatedImage {
+        id: animated
+        anchors.fill: parent
+        source: page.wallpaper.animated ? page.wallpaper.still : ""
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        playing: page.showing
+        visible: status === AnimatedImage.Ready
+    }
+    MediaPlayer {
+        id: player
+        // No audio output: a wallpaper stays silent. The source is dropped
+        // while the page is hidden, so hidden tabs hold no video decoder.
+        source: page.showing ? page.wallpaper.video : ""
+        loops: MediaPlayer.Infinite
+        videoOutput: video
+        onSourceChanged: if (source.toString() !== "") play()
+        onErrorOccurred: (error, errorString) => console.warn("Wallpaper video: " + errorString)
+    }
+    VideoOutput {
+        id: video
+        anchors.fill: parent
+        fillMode: VideoOutput.PreserveAspectCrop
+        visible: player.playbackState === MediaPlayer.PlayingState && player.hasVideo
+    }
     Rectangle {
         anchors.fill: parent
-        visible: wallpaper.visible
+        visible: page.hasWallpaper
         gradient: Gradient {
             GradientStop { position: 0.0; color: Theme.alpha(Theme.bg, page.isPrivate ? 0.7 : 0.42) }
             GradientStop { position: 1.0; color: Theme.alpha(Theme.bg, 0.85) }

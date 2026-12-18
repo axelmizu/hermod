@@ -50,10 +50,6 @@ QtObject {
         return v >= 50 && v <= 300 ? v / 100 : 1
     }
     readonly property bool clock24h: os.clock_24h === "true"
-    readonly property string wallpaper: {
-        const w = os.wallpaper || ""
-        return /\.(jpe?g|png|webp)$/i.test(w) ? "file://" + w : ""
-    }
 
     readonly property string monoFont: "JetBrainsMono Nerd Font"
     readonly property int animFast: 140
