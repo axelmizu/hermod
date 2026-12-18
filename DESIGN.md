@@ -436,7 +436,7 @@ checked with a local server that reports the header in a page and its frame.
 Other sites' cookies were checked with a frame from https://secure.test
 through the local proxy.
 
-## Importing from Chrome signed in to Google, and encrypted bookmarks (after 0.1.4)
+## Importing from Chrome signed in to Google, and encrypted bookmarks (0.1.5)
 
 **Account bookmarks**: since mid-to-late 2025, a Chrome profile signed in to
 a Google account keeps the account's bookmarks in AccountBookmarks, often
