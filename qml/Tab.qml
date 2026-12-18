@@ -172,6 +172,61 @@ Item {
         function onGpcChanged() { tab.applyGpc() }
     }
 
+    // ---- media keys and the desktop's media controls (Main.mediaStarted):
+    // a script in the page's own world notes the page's media session
+    // handlers (next track, ...) so they can be called, and tells what plays.
+    readonly property string mediaScript: "(function () {"
+        + "if (window.__hermodMedia || typeof MediaSession === 'undefined') return;"
+        + "const handlers = Object.create(null);"
+        + "const set = MediaSession.prototype.setActionHandler;"
+        + "MediaSession.prototype.setActionHandler = function (action, handler) {"
+        + "  handlers[action] = typeof handler === 'function' ? handler : null; return set.call(this, action, handler); };"
+        + "const media = () => Array.from(document.querySelectorAll('video, audio')).filter(m => m.currentSrc || m.srcObject);"
+        + "const current = () => { const list = media();"
+        + "  return list.find(m => !m.paused && !m.ended) || list.find(m => m.currentTime > 0) || list[0] || null; };"
+        + "const art = md => { let best = '', size = -1;"
+        + "  for (const a of (md && md.artwork) || []) { const s = parseInt(String(a.sizes || '0').split('x')[0]) || 0;"
+        + "    if (s > size) { size = s; best = a.src; } } return best; };"
+        + "const call = (name, details) => { const h = handlers[name]; if (!h) return false;"
+        + "  try { h(Object.assign({ action: name }, details || {})); } catch (e) {} return true; };"
+        + "const playing = m => m ? !m.paused && !m.ended : navigator.mediaSession.playbackState === 'playing';"
+        + "const api = {"
+        + "  state() { const m = current(); const md = navigator.mediaSession.metadata;"
+        + "    return JSON.stringify({ hasMedia: !!m || !!md, playing: playing(m),"
+        + "      position: m ? m.currentTime : 0, duration: m && isFinite(m.duration) ? m.duration : 0,"
+        + "      title: md ? md.title : '', artist: md ? md.artist : '', album: md ? md.album : '', art: art(md),"
+        + "      canNext: !!handlers.nexttrack, canPrevious: !!handlers.previoustrack }); },"
+        + "  act(action, value) { const m = current();"
+        + "    switch (action) {"
+        + "    case 'playpause': return api.act(playing(m) ? 'pause' : 'play');"
+        + "    case 'play': return call('play') || (m ? (m.play().catch(() => {}), true) : false);"
+        + "    case 'pause': return call('pause') || (m ? (m.pause(), true) : false);"
+        + "    case 'stop': return call('stop') || (m ? (m.pause(), true) : false);"
+        + "    case 'next': return call('nexttrack');"
+        + "    case 'previous': return call('previoustrack');"
+        + "    case 'seekto': return call('seekto', { seekTime: value }) || (m ? (m.currentTime = value, true) : false);"
+        + "    } return false; } };"
+        + "Object.defineProperty(window, '__hermodMedia', { value: Object.freeze(api) });"
+        + "})();"
+    function applyMediaScript() {
+        if (isPrivate)
+            return
+        const script = WebEngine.script()
+        script.name = "hermod-media"
+        script.sourceCode = mediaScript
+        script.injectionPoint = WebEngineScript.DocumentCreation
+        script.worldId = WebEngineScript.MainWorld
+        script.runsOnSubFrames = false
+        web.userScripts.insert(script)
+    }
+    Connections {
+        target: web
+        function onRecentlyAudibleChanged() {
+            if (web.recentlyAudible && tab.browser)
+                tab.browser.app.mediaStarted(tab)
+        }
+    }
+
     // ---- sleeping: a tab out of sight for a while is frozen (its scripts
     // pause), and later unloaded (it reloads when shown again).
 
@@ -290,7 +345,12 @@ Item {
 
     // The developer tools window inspecting this tab, if open.
     property var devTools: null
-    Component.onDestruction: if (devTools) devTools.close()
+    Component.onDestruction: {
+        if (devTools)
+            devTools.close()
+        if (browser && browser.app)
+            browser.app.mediaGone(tab)
+    }
 
     // Ad blocking: the style sheet that hides ad boxes, given to the next
     // page as it is created (in an isolated world the page can't see).
@@ -511,6 +571,7 @@ Item {
 
         Component.onCompleted: {
             tab.applyGpc()
+            tab.applyMediaScript()
             if (tab.initialUrl !== "") {
                 tab.applyCosmetics(tab.initialUrl)
                 tab.applyStoreScript(tab.initialUrl)

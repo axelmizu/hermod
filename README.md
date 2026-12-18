@@ -16,7 +16,9 @@ on for the websites you choose; other sites' cookies are blocked and sites
 are asked not to sell your data (Global Privacy Control). Bookmarks can be
 kept in folders; reader view (F9) shows an article alone, and a reading list
 keeps pages for later; Ctrl+Shift+S takes a screenshot of the page, and
-pointing at a tab shows a preview of it.
+pointing at a tab shows a preview of it. Spelling is checked as you type, in
+the languages whose Hunspell dictionaries are installed, and the media keys
+and the desktop's media controls work on the tab playing sound.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -27,8 +29,9 @@ history and bookmarks.
 
 Needs Qt 6 (base, declarative, webengine, multimedia, svg), libpsl, OpenSSL (libcrypto), meson and a C++17 compiler.
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
-mode's rules, the paper choice for printing, the cookie site rules and reader
-view's page.
+mode's rules, the paper choice for printing, the cookie site rules, reader
+view's page and the spelling dictionaries. Spell checking uses the Hunspell
+dictionaries installed (hunspell-en_us, hunspell-de, ...).
 
 ```sh
 meson setup build --prefix /usr
