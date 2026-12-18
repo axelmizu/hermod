@@ -93,10 +93,13 @@ Popup {
 
         MenuRow { Layout.fillWidth: true; icon: "history"; text: "History"; shortcut: "Ctrl+H"; onTriggered: menu.run(() => menu.browser.togglePanel("history")) }
         MenuRow { Layout.fillWidth: true; icon: "bookmark"; text: "Bookmarks"; shortcut: "Ctrl+Shift+O"; onTriggered: menu.run(() => menu.browser.togglePanel("bookmarks")) }
+        MenuRow { Layout.fillWidth: true; icon: "glasses"; text: "Reading list"; onTriggered: menu.run(() => menu.browser.togglePanel("readinglist")) }
         MenuRow { Layout.fillWidth: true; icon: "download"; text: "Downloads"; shortcut: "Ctrl+J"; onTriggered: menu.run(() => menu.browser.togglePanel("downloads")) }
         Separator {}
 
+        MenuRow { Layout.fillWidth: true; icon: "book"; text: menu.tab && menu.tab.readerOpen ? "Close reader view" : "Reader view"; shortcut: "F9"; enabled: menu.tab && (menu.tab.readerable || menu.tab.readerOpen); onTriggered: menu.run(() => menu.browser.toggleReader()) }
         MenuRow { Layout.fillWidth: true; icon: "search"; text: "Find on page"; shortcut: "Ctrl+F"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.openFind()) }
+        MenuRow { Layout.fillWidth: true; icon: "camera"; text: "Take a screenshot"; shortcut: "Ctrl+Shift+S"; enabled: !!menu.tab; onTriggered: menu.run(() => menu.browser.takeScreenshot()) }
         MenuRow { Layout.fillWidth: true; icon: "file"; text: "Print…"; shortcut: "Ctrl+P"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.printPage()) }
         MenuRow { Layout.fillWidth: true; icon: "download"; text: "Save page as PDF"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.savePdf()) }
         Separator {}

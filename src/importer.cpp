@@ -93,12 +93,13 @@ private:
     QTemporaryDir m_dir;
 };
 
-void addBookmark(QList<Bookmark> &out, QSet<QString> &seen, const QString &url, const QString &title)
+void addBookmark(QList<Bookmark> &out, QSet<QString> &seen, const QString &url, const QString &title,
+                 const QStringList &folders = {})
 {
     if (!keep(url) || seen.contains(url))
         return;
     seen.insert(url);
-    out.append({ url, title.trimmed().isEmpty() ? url : title.trimmed() });
+    out.append({ url, title.trimmed().isEmpty() ? url : title.trimmed(), folders });
 }
 
 // history from a query giving url, title, visits, last visit (in ms).
@@ -113,12 +114,33 @@ QString readHistory(QSqlQuery &q, QList<Page> &out)
 }
 
 // Chrome's and Falkon's bookmarks.json: folders with children.
-void walkJson(const QJsonObject &node, QList<Bookmark> &out, QSet<QString> &seen)
+void walkJson(const QJsonObject &node, const QStringList &path, QList<Bookmark> &out, QSet<QString> &seen)
 {
     if (node.value(str("type")).toString() == str("url"))
-        addBookmark(out, seen, node.value(str("url")).toString(), node.value(str("name")).toString());
-    for (const QJsonValue &child : node.value(str("children")).toArray())
-        walkJson(child.toObject(), out, seen);
+        addBookmark(out, seen, node.value(str("url")).toString(), node.value(str("name")).toString(), path);
+    for (const QJsonValue &value : node.value(str("children")).toArray()) {
+        const QJsonObject child = value.toObject();
+        const bool folder = child.value(str("type")).toString() == str("folder");
+        walkJson(child, folder ? path + QStringList { child.value(str("name")).toString() } : path, out, seen);
+    }
+}
+
+// The folder a root of bookmarks.json becomes: the bookmarks bar is the top;
+// the others keep their (translated) name.
+QStringList jsonRootFolder(const QString &key, const QJsonObject &node)
+{
+    if (key == str("bookmark_bar"))
+        return {};
+    const QString name = node.value(str("name")).toString();
+    if (!name.isEmpty())
+        return { name };
+    if (key == str("other"))
+        return { str("Other bookmarks") };
+    if (key == str("synced"))
+        return { str("Mobile bookmarks") };
+    if (key == str("bookmark_menu"))
+        return { str("Bookmarks menu") };
+    return { key };
 }
 
 // The "roots" of a bookmarks.json; seen skips bookmarks read already.
@@ -133,7 +155,7 @@ void jsonBookmarks(const QJsonObject &roots, const QStringList &order, QList<Boo
             keys << k;
     for (const QString &k : std::as_const(keys))
         if (roots.value(k).isObject())
-            walkJson(roots.value(k).toObject(), out, seen);
+            walkJson(roots.value(k).toObject(), jsonRootFolder(k, roots.value(k).toObject()), out, seen);
 }
 
 QJsonObject jsonRoots(const QByteArray &json)
@@ -215,6 +237,36 @@ Data readFirefox(const QString &profileDir)
         return data;
     }
     {
+        // Folders: Firefox's own (toolbar, menu, ...) have fixed names.
+        struct Folder { qint64 parent; QString title, guid; };
+        QHash<qint64, Folder> folders;
+        QSqlQuery f(places.db());
+        if (f.exec(str("SELECT id, parent, title, guid FROM moz_bookmarks WHERE type = 2")))
+            while (f.next())
+                folders.insert(f.value(0).toLongLong(), { f.value(1).toLongLong(), f.value(2).toString(), f.value(3).toString() });
+        const auto pathOf = [&folders](qint64 id) {
+            QStringList path;
+            for (int depth = 0; folders.contains(id) && depth < 64; ++depth) {
+                const Folder &folder = folders[id];
+                if (folder.guid == str("toolbar_____") || folder.guid == str("root________"))
+                    break;
+                if (folder.guid == str("menu________")) {
+                    path.prepend(str("Bookmarks menu"));
+                    break;
+                }
+                if (folder.guid == str("unfiled_____")) {
+                    path.prepend(str("Other bookmarks"));
+                    break;
+                }
+                if (folder.guid == str("mobile______")) {
+                    path.prepend(str("Mobile bookmarks"));
+                    break;
+                }
+                path.prepend(folder.title);
+                id = folder.parent;
+            }
+            return path;
+        };
         // Bookmarks in the order Firefox shows them: the toolbar first, then
         // the menu, other bookmarks and mobile, each folder in place. Tags
         // (also bookmark rows) are left out.
@@ -229,7 +281,7 @@ Data readFirefox(const QString &profileDir)
                 "  UNION ALL"
                 "  SELECT b.id, tree.sortkey || '.' || printf('%08d', b.position)"
                 "  FROM moz_bookmarks b JOIN tree ON b.parent = tree.id)"
-                " SELECT p.url, b.title FROM tree"
+                " SELECT p.url, b.title, b.parent FROM tree"
                 " JOIN moz_bookmarks b ON b.id = tree.id JOIN moz_places p ON p.id = b.fk"
                 " WHERE b.type = 1 ORDER BY tree.sortkey"));
         if (!ok) {
@@ -238,7 +290,7 @@ Data readFirefox(const QString &profileDir)
         }
         QSet<QString> seen;
         while (q.next())
-            addBookmark(data.bookmarks, seen, q.value(0).toString(), q.value(1).toString());
+            addBookmark(data.bookmarks, seen, q.value(0).toString(), q.value(1).toString(), pathOf(q.value(2).toLongLong()));
     }
     {
         QSqlQuery q(places.db());
@@ -433,27 +485,70 @@ Data readBookmarksFile(const QString &file)
     if (text.contains(str("<xbel"))) {
         QXmlStreamReader xml(text);
         QString href;
+        QStringList folders;      // the folders we're in; "" until its <title>
+        bool folderTitle = false; // the next <title> names the folder just opened
+        const auto path = [&folders] {
+            QStringList out;
+            for (const QString &name : std::as_const(folders))
+                if (!name.isEmpty())
+                    out << name;
+            return out;
+        };
         while (!xml.atEnd()) {
             xml.readNext();
-            if (xml.isStartElement() && xml.name() == str("bookmark")) {
+            if (xml.isStartElement() && xml.name() == str("folder")) {
+                folders << QString();
+                folderTitle = true;
+            } else if (xml.isEndElement() && xml.name() == str("folder")) {
+                if (!folders.isEmpty())
+                    folders.removeLast();
+                folderTitle = false;
+            } else if (xml.isStartElement() && xml.name() == str("bookmark")) {
                 href = xml.attributes().value(str("href")).toString();
+                folderTitle = false;
             } else if (xml.isStartElement() && xml.name() == str("title") && !href.isEmpty()) {
-                addBookmark(data.bookmarks, seen, href, xml.readElementText());
+                addBookmark(data.bookmarks, seen, href, xml.readElementText(), path());
                 href.clear();
+            } else if (xml.isStartElement() && xml.name() == str("title") && folderTitle && !folders.isEmpty()) {
+                folders.last() = xml.readElementText().trimmed();
+                folderTitle = false;
             } else if (xml.isEndElement() && xml.name() == str("bookmark") && !href.isEmpty()) {
-                addBookmark(data.bookmarks, seen, href, QString());
+                addBookmark(data.bookmarks, seen, href, QString(), path());
                 href.clear();
             }
         }
         if (xml.hasError() && data.bookmarks.isEmpty())
             data.error = str("This XBEL file can't be read: %1").arg(xml.errorString());
     } else {
-        static const QRegularExpression link(
-                str("<a\\s[^>]*?href\\s*=\\s*\"([^\"]*)\"[^>]*>(.*?)</a>"),
+        // A folder is <DT><H3>name</H3> then <DL> ... </DL>; the toolbar's
+        // H3 has PERSONAL_TOOLBAR_FOLDER and is the top.
+        static const QRegularExpression token(
+                str("<h3([^>]*)>(.*?)</h3>|<dl[\\s>]|</dl>|<a\\s[^>]*?href\\s*=\\s*\"([^\"]*)\"[^>]*>(.*?)</a>"),
                 QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
-        for (auto it = link.globalMatch(text); it.hasNext();) {
+        QStringList stack;     // a name per open <DL> ("" for the top or the toolbar)
+        QString pending;       // the folder named by the last <H3>, for the next <DL>
+        const auto path = [&stack] {
+            QStringList out;
+            for (const QString &name : std::as_const(stack))
+                if (!name.isEmpty())
+                    out << name;
+            return out;
+        };
+        for (auto it = token.globalMatch(text); it.hasNext();) {
             const auto m = it.next();
-            addBookmark(data.bookmarks, seen, decodeHtml(m.captured(1)), decodeHtml(m.captured(2)));
+            const QString whole = m.captured(0).toLower();
+            if (whole.startsWith(str("<h3"))) {
+                pending = m.captured(1).contains(str("PERSONAL_TOOLBAR_FOLDER"), Qt::CaseInsensitive)
+                        ? QString() : decodeHtml(m.captured(2)).trimmed();
+            } else if (whole.startsWith(str("<dl"))) {
+                stack << pending;
+                pending.clear();
+            } else if (whole.startsWith(str("</dl"))) {
+                if (!stack.isEmpty())
+                    stack.removeLast();
+            } else {
+                addBookmark(data.bookmarks, seen, decodeHtml(m.captured(3)), decodeHtml(m.captured(4)), path());
+            }
         }
     }
     if (data.bookmarks.isEmpty() && data.error.isEmpty())
@@ -674,7 +769,7 @@ Data readSource(const Source &s)
 
 // ---- writing into Hermod's database
 
-Written write(const QString &databaseFile, const Data &data, bool bookmarks, bool history)
+Written write(const QString &databaseFile, const Data &data, bool bookmarks, bool history, const QString &topFolder)
 {
     Written w;
     static std::atomic<int> counter { 0 };
@@ -692,15 +787,82 @@ Written write(const QString &databaseFile, const Data &data, bool bookmarks, boo
             q.exec(str("CREATE TABLE IF NOT EXISTS history (url TEXT PRIMARY KEY, title TEXT, visits INTEGER, last INTEGER)"));
             q.exec(str("CREATE INDEX IF NOT EXISTS history_last ON history(last)"));
             q.exec(str("CREATE TABLE IF NOT EXISTS bookmarks (url TEXT PRIMARY KEY, title TEXT, added INTEGER)"));
+            // Folders, since 0.1.6 (as Store.qml makes them).
+            QStringList columns;
+            if (q.exec(str("PRAGMA table_info(bookmarks)")))
+                while (q.next())
+                    columns << q.value(1).toString();
+            if (!columns.contains(str("folder")))
+                q.exec(str("ALTER TABLE bookmarks ADD COLUMN folder INTEGER DEFAULT 0"));
+            if (!columns.contains(str("pos")))
+                q.exec(str("ALTER TABLE bookmarks ADD COLUMN pos REAL"));
+            q.exec(str("CREATE TABLE IF NOT EXISTS folders (id INTEGER PRIMARY KEY, name TEXT, parent INTEGER DEFAULT 0, pos REAL)"));
             db.transaction();
             if (bookmarks) {
-                // After Hermod's own, in the other browser's order.
+                // The next place in a folder: after what's in it.
+                QHash<qint64, double> nextPos;
+                const auto place = [&](qint64 folder) {
+                    if (!nextPos.contains(folder)) {
+                        QSqlQuery m(db);
+                        m.prepare(str("SELECT MAX(p) FROM (SELECT COALESCE(pos, 0) AS p FROM folders WHERE parent = ?"
+                                      " UNION ALL SELECT COALESCE(pos, added) FROM bookmarks WHERE folder = ?)"));
+                        m.addBindValue(folder);
+                        m.addBindValue(folder);
+                        nextPos.insert(folder, m.exec() && m.next() && !m.value(0).isNull() ? m.value(0).toDouble() + 1 : 1);
+                    }
+                    const double p = nextPos.value(folder);
+                    nextPos[folder] = p + 1;
+                    return p;
+                };
+                // A folder path's id, made when a new bookmark first needs it.
+                QHash<QString, qint64> folderIds;
+                const auto folderOf = [&](const QStringList &path) {
+                    const QStringList full = topFolder.isEmpty() ? path : QStringList { topFolder } + path;
+                    qint64 parent = 0;
+                    QString key;
+                    for (const QString &segment : full) {
+                        const QString name = segment.trimmed().isEmpty() ? str("Folder") : segment.trimmed();
+                        key += name + QChar(0x1f);
+                        if (folderIds.contains(key)) {
+                            parent = folderIds.value(key);
+                            continue;
+                        }
+                        QSqlQuery f(db);
+                        f.prepare(str("SELECT id FROM folders WHERE parent = ? AND name = ? ORDER BY id LIMIT 1"));
+                        f.addBindValue(parent);
+                        f.addBindValue(name);
+                        qint64 id = 0;
+                        if (f.exec() && f.next()) {
+                            id = f.value(0).toLongLong();
+                        } else {
+                            f.prepare(str("INSERT INTO folders (name, parent, pos) VALUES (?, ?, ?)"));
+                            f.addBindValue(name);
+                            f.addBindValue(parent);
+                            f.addBindValue(place(parent));
+                            if (f.exec())
+                                id = f.lastInsertId().toLongLong();
+                        }
+                        folderIds.insert(key, id);
+                        parent = id;
+                    }
+                    return parent;
+                };
+                // In the other browser's order; a bookmark Hermod has stays as it is.
                 const qint64 base = QDateTime::currentMSecsSinceEpoch();
-                q.prepare(str("INSERT OR IGNORE INTO bookmarks (url, title, added) VALUES (?, ?, ?)"));
+                QSqlQuery exists(db);
+                exists.prepare(str("SELECT 1 FROM bookmarks WHERE url = ?"));
+                q.prepare(str("INSERT OR IGNORE INTO bookmarks (url, title, added, folder, pos) VALUES (?, ?, ?, ?, ?)"));
                 for (qsizetype i = 0; i < data.bookmarks.size(); ++i) {
-                    q.addBindValue(data.bookmarks.at(i).url);
-                    q.addBindValue(data.bookmarks.at(i).title);
+                    const Bookmark &b = data.bookmarks.at(i);
+                    exists.addBindValue(b.url);
+                    if (exists.exec() && exists.next())
+                        continue;
+                    const qint64 folder = folderOf(b.folders);
+                    q.addBindValue(b.url);
+                    q.addBindValue(b.title);
                     q.addBindValue(base + i);
+                    q.addBindValue(folder);
+                    q.addBindValue(place(folder));
                     if (q.exec())
                         w.bookmarks += q.numRowsAffected() > 0 ? 1 : 0;
                     else if (w.error.isEmpty())
@@ -800,7 +962,7 @@ void Importer::run(const QString &name, std::function<Import::Data()> read, bool
         if (!data.error.isEmpty() && data.bookmarks.isEmpty() && data.history.isEmpty()) {
             r.insert(QStringLiteral("error"), data.error);
         } else {
-            const Import::Written w = Import::write(database, data, bookmarks, history);
+            const Import::Written w = Import::write(database, data, bookmarks, history, QStringLiteral("From ") + name);
             if (bookmarks)
                 r.insert(QStringLiteral("bookmarks"), w.bookmarks);
             if (history)

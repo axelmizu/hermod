@@ -469,3 +469,85 @@ points DBUS_SESSION_BUS_ADDRESS nowhere so no real keyring is asked. Offscreen,
 Hermod imported a made-up signed-in profile whose encrypted files were made
 with the openssl tool, from a stand-in Secret Service on the test bus (locked,
 unlock accepted, and unlock cancelled).
+
+## Bookmark folders, reader view, reading list, screenshots, tab previews (0.1.6)
+
+**Bookmark folders** (Store.qml): bookmarks gained a folder (0 is the top,
+which is what the bookmarks bar shows) and a position; a folders table holds
+each folder's name, parent and position. Folders and bookmarks of one folder
+share the positions, so they can be mixed and moved up or down; old bookmarks
+without a position keep the order they were added in (COALESCE(pos, added)).
+The database is changed in place at start (ALTER TABLE), and the importer
+does the same, since it can run before Store ever opened the file. A folder
+on the bookmarks bar opens a menu of what's in it, with "Open all in new
+tabs". The bookmarks panel became a manager: a path to go back up, a new
+folder button, a search through every folder, and a menu on each row (open,
+edit or rename, move up or down, delete; a folder's menu says what is deleted
+with it, which serves as the confirmation). The star and Ctrl+D bookmark the
+page at once (into the bookmarks bar) and open BookmarkEditor below the star:
+name, address and folder, a new folder in place, and Remove. Imports keep the
+other browser's folders, under one folder named "From <browser>" (or after
+the file); the other browser's bookmarks toolbar is the top of that folder,
+and folders of the same name are used again on a later import. Firefox's
+menu, other and mobile roots become "Bookmarks menu", "Other bookmarks" and
+"Mobile bookmarks"; Chromium's take the name stored in the file.
+
+**Reader view** (Tab.openReader, ReaderView.qml, src/reader.cpp): Mozilla
+Readability 0.6.0 (data/readability, bundled through hermod.qrc) runs in
+WebEngineScript.ApplicationWorld, a JavaScript world of Hermod's own: it sees
+the page's document but not the page's scripts, which can't see or change it.
+700 ms after a page loads (or a web app changes its address),
+isProbablyReaderable decides whether the book button shows in the address bar.
+Opening it parses a copy of the document; Reader::page puts the article (its
+title, site, byline and minutes to read, at 230 words a minute) into a page of
+Hermod's colours, which a second WebEngineView over the tab loads with
+loadHtml and the page's address as its base. The article is the page's own
+HTML, so: JavaScript is off in that view (Qt's setting stops the page's
+world only, so Hermod's world still changes the font), its
+Content-Security-Policy lets nothing but pictures and media load, and
+Reader::clean takes out scripts, frames, plug-ins and meta, base and link
+elements (a meta refresh would take the view elsewhere). The view takes no
+navigation once loaded: a clicked link is rejected and opened in the tab
+itself, which closes reader view. loadHtml makes a base64 data: URL and
+Chromium takes URLs up to 2 MiB, so the page must stay under 1.5 MB: pictures
+inside the article (data: URLs) are dropped first, then reader view says the
+page is too long. Text size is the view's zoom and the font a data attribute
+on the page, both kept in Prefs for every page. Reader view isn't kept with
+the session; going to another page closes it.
+
+**Reading list** (ReadingListView.qml, Store's reading table): pages kept to
+read later, unread first. Add the current page from the panel or the page's
+menu, or a link from its menu. Opening one marks it read; its row menu also
+opens it in reader view (the tab loads the page, then opens reader view,
+Tab.readerWanted). Adding a page that's there already makes it unread again.
+
+**Screenshots** (ScreenshotOverlay.qml, Backend.saveScreenshot): an overlay
+over the tab darkens it; drag over a part, or take all that shows (the
+button, or Enter). The tab is grabbed with grabToImage at the screen's pixel
+ratio, cut to the part in C++, saved as "Screenshot <date time> <site>.png"
+in Downloads (never over another file) and copied to the clipboard. The
+grab is of the Tab item, so reader view, the new-tab page and warnings are
+taken as they show; the overlay isn't in it. Qt can't draw the part of a page
+that is scrolled out of sight, so there is no full-page screenshot.
+
+**Tab previews** (TabPreview.qml, Tab.captureThumbnail): Chromium doesn't
+draw a page that isn't showing, so the picture is taken while the tab shows:
+1.2 s after it loads or is shown, every 15 s, and as it is switched away
+from; a 360 px grabToImage, kept as the grab result (its image:// URL works
+as long as it lives), in memory only, so private tabs leave nothing behind.
+The card shows after the pointer rests 600 ms on a tab, then follows it from
+tab to tab at once; a click hides it until the pointer leaves. The current
+tab's card has no picture. With "Show a preview when pointing at a tab" off,
+the plain tooltip comes back.
+
+Testing: Store's folder functions in the panels, offscreen, with made-up
+folders (move up, delete with contents, a bookmark moved into a new folder
+from the editor); tests/import-test.cpp checks the folder paths read from
+Firefox, Chromium, XBEL and HTML files and the folders written, and
+tests/reader-test.cpp the reader page (escaping, cleaning, colours, the size
+limit). Reader view, the reading list and the link click were checked
+offscreen through the DevTools protocol: the page's handlers didn't run in
+reader view, a link opened in the tab. Offscreen grabs leave out web pages,
+so previews and screenshots were checked with Hermod as a client of a
+headless Weston (GL renderer): the saved PNG was the part dragged over, at
+the right size.

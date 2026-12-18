@@ -181,6 +181,11 @@ Flickable {
             checked: Prefs.values.bookmarksBar
             onToggled: Prefs.values.bookmarksBar = !Prefs.values.bookmarksBar
         }
+        Toggle {
+            text: "Show a preview when pointing at a tab"
+            checked: Prefs.values.tabPreviews
+            onToggled: Prefs.values.tabPreviews = !Prefs.values.tabPreviews
+        }
         Text {
             Layout.fillWidth: true
             Layout.leftMargin: 8

@@ -10,6 +10,7 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -21,6 +22,9 @@ struct Bookmark
 {
     QString url;
     QString title;
+    // The folders it's in, from the top of the other browser (its bookmarks
+    // toolbar is the top): { "Other bookmarks", "Recipes" }.
+    QStringList folders;
 };
 
 struct Page
@@ -84,7 +88,10 @@ struct Written
 };
 // Adds data to Hermod's database file (the one Store.qml uses), keeping what
 // is there: a page's visit count and last visit become the larger of the two.
-Written write(const QString &databaseFile, const Data &data, bool bookmarks, bool history);
+// New bookmarks go in topFolder ("From Firefox"; empty: the top), in their
+// folders; a folder of the same name there already is used again.
+Written write(const QString &databaseFile, const Data &data, bool bookmarks, bool history,
+              const QString &topFolder = QString());
 
 } // namespace Import
 

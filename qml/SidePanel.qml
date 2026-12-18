@@ -11,7 +11,7 @@ Rectangle {
     readonly property bool shown: page !== ""
     property string shownPage: ""
     readonly property var titles: ({
-        "history": "History", "bookmarks": "Bookmarks",
+        "history": "History", "bookmarks": "Bookmarks", "readinglist": "Reading list",
         "downloads": "Downloads", "extensions": "Extensions", "adblock": "Ad blocking", "settings": "Settings",
         "import": "Import from another browser", "permissions": "Site permissions"
     })
@@ -63,6 +63,7 @@ Rectangle {
             active: panel.visible
             sourceComponent: panel.shownPage === "history" ? historyView
                            : panel.shownPage === "bookmarks" ? bookmarksView
+                           : panel.shownPage === "readinglist" ? readingListView
                            : panel.shownPage === "downloads" ? downloadsView
                            : panel.shownPage === "extensions" ? extensionsView
                            : panel.shownPage === "adblock" ? adblockView
@@ -74,6 +75,7 @@ Rectangle {
 
     Component { id: historyView; HistoryView { browser: panel.browser } }
     Component { id: bookmarksView; BookmarksView { browser: panel.browser } }
+    Component { id: readingListView; ReadingListView { browser: panel.browser } }
     Component { id: downloadsView; DownloadsView { browser: panel.browser } }
     Component { id: extensionsView; ExtensionsView { browser: panel.browser } }
     Component { id: adblockView; AdBlockView { browser: panel.browser } }

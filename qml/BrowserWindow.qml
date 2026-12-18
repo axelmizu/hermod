@@ -57,8 +57,11 @@ Window {
         return t
     }
     function activate(t, keepFocus) {
-        if (currentTab && currentTab !== t)
+        if (currentTab && currentTab !== t) {
+            // Its last picture, for its card, before it stops being drawn.
+            currentTab.captureThumbnail()
             currentTab.visible = false
+        }
         currentTab = t
         if (!t)
             return
@@ -257,17 +260,54 @@ Window {
         request.openIn(t.view)
     }
 
-    function toggleBookmark() {
+    // The star or Ctrl+D: the page is bookmarked (on the bookmarks bar) and
+    // the editor opens below the star to name it, move it or take it back.
+    function bookmarkPage() {
         const t = currentTab
         if (!t || t.isNewTab)
             return
-        if (Store.isBookmarked(t.url)) {
-            Store.removeBookmark(t.url)
-            showNotice("Bookmark removed")
-        } else {
-            Store.addBookmark(t.url, t.title)
-            showNotice("Bookmarked")
+        const isNew = !Store.isBookmarked(t.url)
+        if (isNew)
+            Store.addBookmark(t.url, t.title, 0)
+        const p = addressBar.starPoint()
+        bookmarkEditor.editBookmark(t.url, true, isNew, p.x, p.y)
+    }
+    function toggleReader() {
+        if (currentTab)
+            currentTab.toggleReader()
+    }
+    // From the reading list: the page, then its reader view.
+    function openInReader(url) {
+        openUrl(url)
+        if (currentTab)
+            currentTab.readerWanted = true
+    }
+    function addToReadingList(url, title) {
+        const again = Store.inReadingList(url)
+        Store.addToReadingList(url, title)
+        showNotice(again ? "It's in the reading list, as unread" : "Added to the reading list")
+    }
+    // A folder of the bookmarks bar: a menu of what's in it; a folder in it
+    // opens its own menu in the same place.
+    function showFolderMenu(folder, x, y) {
+        const items = []
+        const urls = []
+        for (const item of Store.folderItems(folder)) {
+            if (item.kind === "folder") {
+                items.push({ text: item.name, icon: "folder", action: () => win.showFolderMenu(item.id, x, y) })
+            } else {
+                urls.push(item.url)
+                items.push({ text: item.title || Backend.host(item.url), icon: "star", action: () => win.openUrl(item.url) })
+            }
         }
+        if (items.length === 0)
+            items.push({ text: "This folder is empty", icon: "folder", enabled: false, action: () => {} })
+        if (urls.length > 1) {
+            items.push({ separator: true })
+            items.push({ text: "Open all " + urls.length + " in new tabs", icon: "plus", enabled: urls.length <= 40,
+                         action: () => urls.forEach((u, i) => win.openInNewTab(u, i > 0)) })
+        }
+        showMenu(x, y, items)
     }
 
     function zoom(step) {
@@ -408,19 +448,56 @@ Window {
     // A short message; with actionText it has a button, and stays until it
     // is used or closed. A short message over one with a button hides it
     // only for a moment.
-    function showNotice(message, actionText, action) {
-        if (!action && notice.action && notice.opacity > 0)
+    // A notice with an action stays until it's closed, unless brief.
+    function showNotice(message, actionText, action, brief) {
+        if (!action && notice.action && !notice.brief && notice.opacity > 0)
             notice.waiting = { message: noticeText.text, actionText: notice.actionText, action: notice.action }
         else if (action)
             notice.waiting = null
         noticeText.text = message
         notice.actionText = actionText || ""
         notice.action = action || null
+        notice.brief = !!brief
         notice.opacity = 1
-        if (notice.action)
+        noticeTimer.interval = notice.action ? 7000 : 3200
+        if (notice.action && !notice.brief)
             noticeTimer.stop()
         else
             noticeTimer.restart()
+    }
+
+    // ---- a tab's card (TabPreview), shown when the pointer rests on it; it
+    // follows the pointer to the next tab at once.
+    property var previewWanted: null   // { tab, chip }
+    function tabHover(t, chip, on) {
+        if (on) {
+            previewWanted = { tab: t, chip: chip }
+            previewHide.stop()
+            if (tabPreview.tab)
+                tabPreview.showFor(t, chip)
+            else if (Prefs.values.tabPreviews)
+                previewDelay.restart()
+        } else if (previewWanted && previewWanted.tab === t) {
+            previewWanted = null
+            previewDelay.stop()
+            previewHide.restart()
+        }
+    }
+    Timer {
+        id: previewDelay
+        interval: 600
+        onTriggered: if (win.previewWanted) tabPreview.showFor(win.previewWanted.tab, win.previewWanted.chip)
+    }
+    Timer {
+        id: previewHide
+        interval: 150
+        onTriggered: if (!win.previewWanted) tabPreview.tab = null
+    }
+
+    // ---- screenshots (ScreenshotOverlay)
+    function takeScreenshot() {
+        if (currentTab)
+            screenshotOverlay.start(currentTab)
     }
 
     // ---- right-click menu of a page
@@ -438,6 +515,8 @@ Window {
                        { text: "Open link in new window", icon: "window", action: () => app.newWindow([link], false) },
                        { text: "Open link in private window", icon: "private", action: () => app.newWindow([link], true) },
                        { text: "Copy link address", icon: "copy", action: () => v.triggerWebAction(WebEngineView.CopyLinkToClipboard) },
+                       { text: "Add link to reading list", icon: "glasses", enabled: Store.recordable(link),
+                         action: () => addToReadingList(link, request.linkText.trim()) },
                        { text: "Download link", icon: "download", action: () => v.triggerWebAction(WebEngineView.DownloadLinkToDisk) },
                        sep)
         }
@@ -468,6 +547,9 @@ Window {
                        { text: "Forward", icon: "forward", enabled: v.canGoForward, action: () => v.goForward() },
                        { text: "Reload", icon: "reload", action: () => v.reload() },
                        sep,
+                       { text: "Add page to reading list", icon: "glasses", enabled: Store.recordable(tab.url),
+                         action: () => addToReadingList(tab.url, tab.title) },
+                       { text: "Take a screenshot", icon: "camera", action: () => takeScreenshot() },
                        { text: "Print…", icon: "file", action: () => printPage(tab) },
                        { text: "Save page as PDF", icon: "file", action: () => savePdf() },
                        { text: "View page source", icon: "", action: () => openInNewTab("view-source:" + tab.url, false) })
@@ -590,6 +672,7 @@ Window {
                             onCloseRequested: win.closeTab(modelData)
                             onDropped: function (dx, dy) { win.tabDropped(modelData, dx, dy) }
                             onMenuRequested: function (x, y) { win.showTabMenu(modelData, x, y) }
+                            onHoverChanged: function (on) { win.tabHover(modelData, this, on) }
                         }
                     }
                     IconButton {
@@ -746,7 +829,7 @@ Window {
                 id: bookmarksBar
                 readonly property var items: {
                     Store.bookmarksVersion
-                    return Store.bookmarks()
+                    return Store.folderItems(0)
                 }
                 Layout.fillWidth: true
                 Layout.preferredHeight: 32
@@ -774,16 +857,16 @@ Window {
                             spacing: 6
                             Icon {
                                 anchors.verticalCenter: parent.verticalCenter
-                                name: "star"
-                                filled: true
+                                name: modelData.kind === "folder" ? "folder" : "star"
+                                filled: modelData.kind !== "folder"
                                 size: 11
-                                color: Theme.accent
+                                color: modelData.kind === "folder" ? Theme.subtext : Theme.accent
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: Math.min(implicitWidth, 160)
                                 elide: Text.ElideRight
-                                text: modelData.title || Backend.host(modelData.url)
+                                text: modelData.kind === "folder" ? modelData.name : (modelData.title || Backend.host(modelData.url))
                                 color: Theme.text
                                 font.pixelSize: Theme.px(12)
                             }
@@ -794,13 +877,17 @@ Window {
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                             onClicked: function (mouse) {
-                                if (mouse.button === Qt.MiddleButton)
+                                if (modelData.kind === "folder") {
+                                    const p = parent.mapToItem(null, 0, parent.height + 4)
+                                    win.showFolderMenu(modelData.id, p.x, p.y)
+                                } else if (mouse.button === Qt.MiddleButton) {
                                     win.openInNewTab(modelData.url, true)
-                                else
+                                } else {
                                     win.openUrl(modelData.url)
+                                }
                             }
                         }
-                        Tip { text: modelData.url; shown: bookmarkArea.containsMouse }
+                        Tip { text: modelData.kind === "folder" ? modelData.name : modelData.url; shown: bookmarkArea.containsMouse }
                     }
                 }
             }
@@ -826,6 +913,11 @@ Window {
                     }
                     FindBar {
                         id: findBar
+                        browser: win
+                    }
+                    ScreenshotOverlay {
+                        id: screenshotOverlay
+                        anchors.fill: parent
                         browser: win
                     }
                 }
@@ -861,6 +953,7 @@ Window {
         property string actionText: ""
         property var action: null
         property var waiting: null
+        property bool brief: false
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 26
@@ -925,6 +1018,16 @@ Window {
         id: pageMenu
     }
 
+    BookmarkEditor {
+        id: bookmarkEditor
+        browser: win
+    }
+
+    TabPreview {
+        id: tabPreview
+        browser: win
+    }
+
     TabSearch {
         id: tabSearch
         browser: win
@@ -970,7 +1073,9 @@ Window {
     Shortcut { sequences: ["Alt+Right", StandardKey.Forward]; onActivated: if (win.view) win.view.goForward() }
     Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: if (win.view) win.view.reload() }
     Shortcut { sequences: ["Ctrl+Shift+R", "Shift+F5"]; onActivated: if (win.view) win.view.triggerWebAction(WebEngineView.ReloadAndBypassCache) }
-    Shortcut { sequence: "Ctrl+D"; onActivated: win.toggleBookmark() }
+    Shortcut { sequence: "Ctrl+D"; onActivated: win.bookmarkPage() }
+    Shortcut { sequences: ["F9", "Ctrl+Alt+R"]; onActivated: win.toggleReader() }
+    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.takeScreenshot() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
     Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.togglePanel("bookmarks") }
     Shortcut { sequence: "Ctrl+J"; onActivated: win.togglePanel("downloads") }
@@ -1045,11 +1150,14 @@ Window {
                 target.showTabMenu(t, 200, 40)
         } else if (action === "closePrivate") {
             app.windows.filter(w => w.privateMode).forEach(w => w.close())
+        } else if (action === "hover") {
+            const p = step.argument.split(",").map(Number)
+            Backend.hoverForTest(target, p[0], p[1])
         } else if (action === "click" || action === "drag") {
             const p = step.argument.split(",").map(Number)
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
         } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate", "togglePin", "showTabSearch",
-                    "toggleSiteDark", "clearSiteData", "toggleBookmark"].indexOf(action) >= 0) {
+                    "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader", "takeScreenshot"].indexOf(action) >= 0) {
             target[action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
         } else {
             console.warn("HERMOD_TEST_STEPS: unknown action", step.action)
