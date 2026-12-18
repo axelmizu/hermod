@@ -1,6 +1,7 @@
 // HTTPS-only mode: shown when a site asked for over http:// doesn't offer a
 // secure (https://) connection. Going back is the main choice; continuing
-// allows the site unsecured until Hermod closes.
+// allows the site unsecured until Hermod closes (from a private window,
+// until the last private window closes).
 import QtQuick
 import QtQuick.Layouts
 import Hermod
@@ -67,7 +68,7 @@ Rectangle {
                 text: "Continue to the unsecured site"
                 onClicked: {
                     const url = warning.insecureUrl
-                    warning.tab.browser.app.allowHttp(warning.host)
+                    warning.tab.browser.app.allowHttp(warning.host, warning.tab.isPrivate)
                     warning.hide()
                     warning.tab.view.url = url
                 }

@@ -40,10 +40,15 @@ QtObject {
         return out
     }
     // Private windows start from the saved level; their own changes are
-    // kept in memory only, for every private tab, until Hermod closes.
+    // kept in memory only, for every private tab, until the private session
+    // ends (Main.endPrivateSession).
     property var _privateZooms: ({})
     function zoomFor(host, isPrivate) {
         return (isPrivate && _privateZooms[host]) || _zooms[host] || 1
+    }
+    function forgetPrivateZooms() {
+        _privateZooms = ({})
+        zoomVersion++
     }
     function setPrivateZoom(host, factor) {
         const zooms = Object.assign({}, _privateZooms)

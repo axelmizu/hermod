@@ -1,6 +1,6 @@
 // Site permissions: what each site was allowed or blocked. Qt keeps the
 // answers for notifications, location, the clipboard and local fonts (on
-// disk; for private windows in memory until Hermod closes) and asks for the
+// disk; for private windows in memory, until the last one closes) and asks for the
 // camera, microphone, screen and mouse lock every time. Here they can be
 // switched or forgotten, so the site has to ask again.
 import QtQuick
@@ -72,7 +72,7 @@ Flickable {
             Layout.leftMargin: 8
             wrapMode: Text.WordWrap
             text: view.browser && view.browser.privateMode
-                  ? "Private windows' answers to sites. They're never saved, and are gone when Hermod closes."
+                  ? "Private windows' answers to sites. They're never saved, and are gone when you close the last private window."
                   : "What you allowed or blocked for each site. Switch it here, or forget it so the site has to ask again. Camera and microphone are asked for every time."
             color: Theme.subtext
             font.pixelSize: Theme.px(12)

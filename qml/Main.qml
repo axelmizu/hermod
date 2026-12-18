@@ -28,21 +28,95 @@ QtObject {
         persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
         persistentPermissionsPolicy: WebEngineProfile.PersistentPermissionsPolicy.StoreOnDisk
     }
-    // Private windows: no storage name, so it is kept in memory only and
-    // gone when Hermod closes.
-    property WebEngineProfilePrototype privatePrototype: WebEngineProfilePrototype {
-        persistentPermissionsPolicy: WebEngineProfile.PersistentPermissionsPolicy.StoreInMemory
-    }
     property var persistentProfile: null
-    property var privateProfile: null
 
-    // HTTPS-only mode: sites the user chose to open unsecured anyway, until
-    // Hermod closes ({ host: true }).
+    // ---- private windows: one session for all of them, kept in memory only
+    // (an off-the-record profile, made by a prototype of its own, as Qt
+    // wants since 6.9). When the last private window closes the
+    // session ends: its cookies, site storage, cache, permissions and zoom
+    // go with its profile, and the next private window starts a new one.
+    property var privateProfile: null
+    property var privatePrototype: null
+    property int privateSession: 0
+    property Component privatePrototypeComponent: Component {
+        WebEngineProfilePrototype {
+            persistentPermissionsPolicy: WebEngineProfile.PersistentPermissionsPolicy.StoreInMemory
+        }
+    }
+    // Ended sessions whose profile is still to be thrown away: [{ session, prototype }].
+    // A download still running (or paused) keeps its profile until it ends.
+    property var endedPrivateSessions: []
+    function startPrivateSession() {
+        if (!privateProfile) {
+            privateSession++
+            const prototype = privatePrototypeComponent.createObject(app)
+            privateProfile = setUpProfile(prototype.instance())
+            privatePrototype = prototype
+            AdBlock.attach(privateProfile)
+        }
+        return privateProfile
+    }
+    function endPrivateSession() {
+        if (!privateProfile)
+            return
+        endedPrivateSessions = endedPrivateSessions.concat([{ session: privateSession, prototype: privatePrototype }])
+        privateProfile = null
+        privatePrototype = null
+        privateHttpAllowed = ({})
+        Store.forgetPrivateZooms()
+        Notifier.closePrivate()
+        if (Backend.debugConsole())
+            console.log("[private] session", privateSession, "ended")
+        disposeTimer.restart()
+    }
+    // After the windows and their developer tools are gone (they go on the
+    // next turn of the event loop).
+    property Timer disposeTimer: Timer {
+        interval: 1000
+        onTriggered: app.disposeEndedPrivateSessions()
+    }
+    function disposeEndedPrivateSessions() {
+        const running = s => {
+            for (let i = 0; i < downloads.count; i++) {
+                const e = downloads.get(i)
+                if (e.session === s.session && (e.status === "progress" || e.status === "paused"))
+                    return true
+            }
+            return false
+        }
+        endedPrivateSessions = endedPrivateSessions.filter(s => {
+            if (running(s))
+                return true
+            // Its downloads leave the list (the files stay in Downloads).
+            for (let i = downloads.count - 1; i >= 0; i--) {
+                if (downloads.get(i).session === s.session) {
+                    delete downloadObjects[downloads.get(i).did]
+                    downloads.remove(i)
+                }
+            }
+            s.prototype.destroy() // and with it its profile
+            if (Backend.debugConsole())
+                console.log("[private] session", s.session, "thrown away")
+            return false
+        })
+        refreshDownloadStats()
+    }
+
+    // HTTPS-only mode: sites the user chose to open unsecured anyway
+    // ({ host: true }), until Hermod closes; from a private window, until
+    // its session ends.
     property var httpAllowed: ({})
-    function allowHttp(host) {
-        const allowed = Object.assign({}, httpAllowed)
+    property var privateHttpAllowed: ({})
+    function allowHttp(host, isPrivate) {
+        const allowed = Object.assign({}, isPrivate ? privateHttpAllowed : httpAllowed)
         allowed[host] = true
-        httpAllowed = allowed
+        if (isPrivate)
+            privateHttpAllowed = allowed
+        else
+            httpAllowed = allowed
+    }
+    function isHttpAllowed(host, isPrivate) {
+        return httpAllowed[host] === true || (isPrivate && privateHttpAllowed[host] === true)
     }
 
     // ---- extensions (normal windows only: Qt has none for private profiles)
@@ -219,9 +293,11 @@ QtObject {
     // the Qt web engine in their user agent; the rest of it is Chrome's.
     function setUpProfile(profile) {
         profile.httpUserAgent = profile.httpUserAgent.replace(/ QtWebEngine\/\S+/, "")
-        profile.downloadRequested.connect(app.startDownload)
+        const isPrivate = profile.offTheRecord
+        const session = isPrivate ? privateSession : 0
+        profile.downloadRequested.connect(d => app.startDownload(d, session))
         // Sites' notifications go to the desktop's notification service.
-        profile.presentNotification.connect(notification => Notifier.present(notification))
+        profile.presentNotification.connect(notification => Notifier.present(notification, isPrivate))
         return profile
     }
 
@@ -266,7 +342,9 @@ QtObject {
     // ---- windows
 
     function newWindow(urls, isPrivate) {
-        const w = windowComponent.createObject(null, { app: app, privateMode: isPrivate })
+        const w = windowComponent.createObject(null, {
+            app: app, privateMode: isPrivate, profile: isPrivate ? startPrivateSession() : persistentProfile
+        })
         windows = windows.concat([w])
         if (urls && urls.length > 0)
             for (let i = 0; i < urls.length; i++)
@@ -281,7 +359,7 @@ QtObject {
     function moveTabToNewWindow(t, from) {
         if (from.tabs.length < 2)
             return null
-        const w = windowComponent.createObject(null, { app: app, privateMode: from.privateMode })
+        const w = windowComponent.createObject(null, { app: app, privateMode: from.privateMode, profile: from.profile })
         windows = windows.concat([w])
         from.detachTab(t)
         w.adoptTab(t)
@@ -305,6 +383,8 @@ QtObject {
         if (lastNormalWindow === w)
             lastNormalWindow = windows.filter(x => !x.privateMode).pop() || null
         Qt.callLater(() => w.destroy())
+        if (w.privateMode && !windows.some(x => x.privateMode))
+            endPrivateSession()
     }
     function quit() {
         const w = lastNormalWindow
@@ -360,7 +440,8 @@ QtObject {
         activeDownloads = active
         downloadProgress = total > 0 ? received / total : 0
     }
-    function startDownload(d) {
+    // session: the private session it belongs to, 0 for normal windows.
+    function startDownload(d, session) {
         if (Backend.debugConsole())
             console.log("[downloads] started", d.downloadFileName)
         const id = nextDownloadId++
@@ -369,7 +450,7 @@ QtObject {
         downloads.insert(0, {
             did: id, fileName: d.downloadFileName, dir: d.downloadDirectory,
             received: Number(d.receivedBytes), total: Number(d.totalBytes),
-            status: "progress", reason: ""
+            status: "progress", reason: "", session: session || 0
         })
         const update = function () {
             const i = downloadIndex(id)
@@ -403,6 +484,9 @@ QtObject {
             const away = !windows.some(w => w.active) || Backend.testGrants().indexOf("download-notifications") >= 0
             if (away)
                 Notifier.downloadFinished(d.downloadDirectory + "/" + d.downloadFileName, ok, ok ? "" : failureText(d.interruptReason))
+            // The last download of an ended private session lets it go.
+            if (endedPrivateSessions.length > 0)
+                disposeTimer.restart()
         }
         d.receivedBytesChanged.connect(update)
         d.totalBytesChanged.connect(update)
@@ -465,9 +549,7 @@ QtObject {
 
     Component.onCompleted: {
         persistentProfile = setUpProfile(persistentPrototype.instance())
-        privateProfile = setUpProfile(privatePrototype.instance())
         AdBlock.attach(persistentProfile)
-        AdBlock.attach(privateProfile)
         setUpExtensions()
         if (startupMode === "private")
             newWindow(startupUrls, true)

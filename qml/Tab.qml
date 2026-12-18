@@ -264,7 +264,7 @@ Item {
             if (!request.isMainFrame || !Prefs.values.httpsOnly || !/^http:\/\//i.test(u) || request.hasFormData)
                 return
             const host = Backend.host(u)
-            if (Backend.isLocalHost(host) || tab.browser.app.httpAllowed[host])
+            if (Backend.isLocalHost(host) || tab.browser.app.isHttpAllowed(host, tab.isPrivate))
                 return
             request.reject()
             if (tab.upgradingHost === host) {

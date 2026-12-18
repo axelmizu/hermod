@@ -257,7 +257,7 @@ were tested on a private bus (dbus-run-session) against a stand-in server.
 permissions): the normal profile's persistentPermissionsPolicy is
 StoreOnDisk, so answers to the permission bar outlive Hermod
 (~/.local/share/valkyrieos/hermod/QtWebEngine/hermod/permissions.json);
-private windows keep StoreInMemory. Qt only stores some kinds
+private windows keep them in memory, for their session. Qt only stores some kinds
 (QWebEnginePermission::isPersistent): notifications, location, the
 clipboard and local fonts. The camera, microphone, screen sharing and
 mouse lock are asked for every time, as before. The page lists
@@ -281,7 +281,7 @@ of a site (host) is saved and every tab of that site follows a change;
 Ctrl+0 deletes the row. It's applied when the address changes and when the
 page has loaded, not when loading starts (that redraws the old page at the
 new size). Private windows start from the saved level and share their own
-changes in memory, never saved.
+changes in memory for their session, never saved.
 
 **Printing** (src/printer.cpp; Ctrl+P, the menu, the page menu, or a page's
 window.print()): through the desktop's print portal
@@ -301,7 +301,8 @@ http:// navigation without form data is held back and asked for over https://
 instead (port 80 becomes 443; other ports are kept). If the https:// load
 fails, has a bad certificate or is redirected back to http://, the tab shows a
 warning with Go back (or Close tab) and "Continue to the unsecured site",
-which allows that host over http:// until Hermod closes. The tab title and
+which allows that host over http:// until Hermod closes (from a private
+window: for its session, and not in normal windows). The tab title and
 address bar show the http:// address that was held back. Left alone: hosts on
 the user's computer or network (src/https.cpp: loopback, private, link-local
 and 100.64.0.0/10 addresses, names without a dot, and .localhost, .local,
@@ -317,6 +318,22 @@ isFinished (it could be resumed), so the end is watched on the state as well.
 Qt's own text for interrupt reason 38 says the user canceled it, so Hermod
 words the reasons itself (Main.failureText).
 
+**Private sessions** (Main.startPrivateSession/endPrivateSession): all
+private windows share one off-the-record WebEngineProfile, made when the
+first one opens (by a WebEngineProfilePrototype of its own, as Qt wants since
+6.9; destroying the prototype destroys its profile). When the last one closes
+the session ends: the profile is destroyed (with it go its cookies, site storage, cache, permissions and
+visited links; Qt has no call to clear site storage, so the profile itself
+goes), and its private zoom levels, "Continue" choices and notifications
+on the desktop are dropped. The next private window gets a new profile.
+Before 0.1.3 one private profile lived until Hermod quit, though the
+private new-tab page already said closing them all forgets everything.
+A window is given its profile when it's made (BrowserWindow.profile is
+required), so a closing window's tabs never switch profile. The old profile
+is destroyed a second later, once windows and developer tools are gone; a
+private download still running (or paused) keeps it until the download ends.
+Its downloads then leave the downloads list (the files stay in Downloads).
+
 **Import page** (from PR #3, between 0.1.2 and 0.1.3): a browser installed but
 never opened is named, with a note to open it first; the page looks again
 when Hermod comes back to the front.
@@ -325,11 +342,13 @@ Testing: `meson test -C build` also checks the local-host rules, the https://
 address and the paper choice (tests/https-print-test.cpp). Offscreen runs:
 HERMOD_TEST_STEPS="ms:action:argument;..." runs actions in the first window
 at set times (click:x,y, drag:x1,y1,x2,y2, zoom:1, printPage,
-moveCurrentTab:-1, selectTab:n, togglePanel:<page>, navigate:<url>); mouse
+moveCurrentTab:-1, selectTab:n, togglePanel:<page>, navigate:<url>,
+openPrivate:<url>, closePrivate, and private.<action> for the newest
+private window); mouse
 input goes through qt_handleMouseEvent, as Qt's own tests do (events sent
 straight to the window lose the moves). HERMOD_TEST_GRANT=download-
 notifications notifies even with Hermod in front. HERMOD_DEBUG_CONSOLE=1 logs
-[tabs], [https], [print] and [downloads] lines. These were tested on a
+[tabs], [https], [print], [private] and [downloads] lines. These were tested on a
 private bus whose config has no service directories (so nothing real is
 started) with stand-in notification and print portal services; HTTPS-only
 through a local proxy that sends every host to 127.0.0.1 (Chromium's

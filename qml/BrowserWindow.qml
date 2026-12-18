@@ -11,7 +11,9 @@ Window {
 
     required property var app
     property bool privateMode: false
-    readonly property var profile: privateMode ? app.privateProfile : app.persistentProfile
+    // Given when the window is made: a private window keeps the session it
+    // started in.
+    required property var profile
 
     property var tabs: []
     property var currentTab: null
@@ -876,11 +878,24 @@ Window {
         if (Backend.debugConsole())
             console.log("[test] step", step.action, step.argument)
         const n = Number(step.argument)
-        if (step.action === "click" || step.action === "drag") {
+        // openPrivate:<url> and closePrivate act on private windows;
+        // private.<action> runs an action in the newest private window.
+        let target = win, action = step.action
+        if (action.startsWith("private.")) {
+            target = app.windows.filter(w => w.privateMode).pop()
+            action = action.substring(8)
+            if (!target)
+                return
+        }
+        if (action === "openPrivate") {
+            app.newWindow([step.argument], true)
+        } else if (action === "closePrivate") {
+            app.windows.filter(w => w.privateMode).forEach(w => w.close())
+        } else if (action === "click" || action === "drag") {
             const p = step.argument.split(",").map(Number)
-            Backend.dragForTest(win, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
-        } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate"].indexOf(step.action) >= 0) {
-            win[step.action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
+            Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
+        } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate"].indexOf(action) >= 0) {
+            target[action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
         } else {
             console.warn("HERMOD_TEST_STEPS: unknown action", step.action)
         }

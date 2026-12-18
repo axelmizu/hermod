@@ -18,8 +18,11 @@ public:
     explicit Notifier(QObject *parent = nullptr);
     ~Notifier() override;
 
-    // From WebEngineProfile.presentNotification.
-    Q_INVOKABLE void present(QWebEngineNotification *notification);
+    // From WebEngineProfile.presentNotification (fromPrivate: a private
+    // window's profile).
+    Q_INVOKABLE void present(QWebEngineNotification *notification, bool fromPrivate = false);
+    // The private session ended: its sites' notifications leave the desktop.
+    Q_INVOKABLE void closePrivate();
     // A download that finished (ok) or failed. Clicking a finished one
     // opens the file, and it has a "Show in folder" button; clicking a
     // failed one shows Hermod's downloads.
@@ -41,6 +44,7 @@ private:
         QWebEngineNotification *notification = nullptr;
         QString key; // origin and tag: a notification with the same replaces this one
         QString icon;
+        bool fromPrivate = false;
     };
     void forget(uint id);
     void closeOnDesktop(uint id);

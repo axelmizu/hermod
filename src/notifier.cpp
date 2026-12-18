@@ -48,7 +48,7 @@ Notifier::~Notifier()
     QDir(m_iconDir).removeRecursively();
 }
 
-void Notifier::present(QWebEngineNotification *notification)
+void Notifier::present(QWebEngineNotification *notification, bool fromPrivate)
 {
     if (!notification)
         return;
@@ -96,7 +96,7 @@ void Notifier::present(QWebEngineNotification *notification)
 
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
     QPointer<QWebEngineNotification> guard(notification);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, guard, key, icon] {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, guard, key, icon, fromPrivate] {
         watcher->deleteLater();
         const QDBusPendingReply<uint> reply = *watcher;
         if (reply.isError() || !guard) {
@@ -109,7 +109,7 @@ void Notifier::present(QWebEngineNotification *notification)
             return;
         }
         const uint id = reply.value();
-        m_shown.insert(id, { guard.data(), key, icon });
+        m_shown.insert(id, { guard.data(), key, icon, fromPrivate });
         if (!key.isEmpty())
             m_byKey.insert(key, id);
         guard->show();
@@ -169,6 +169,17 @@ void Notifier::notificationClosed(uint id, uint /*reason*/)
     shown.notification->disconnect(this);
     shown.notification->close();
     forget(id);
+}
+
+void Notifier::closePrivate()
+{
+    const QList<uint> ids = m_shown.keys();
+    for (const uint id : ids) {
+        if (m_shown.value(id).fromPrivate) {
+            closeOnDesktop(id);
+            forget(id);
+        }
+    }
 }
 
 void Notifier::closeOnDesktop(uint id)
