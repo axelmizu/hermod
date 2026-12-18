@@ -173,6 +173,25 @@ int main(int argc, char **argv)
     check(has("Falkon//falkon") && has("qutebrowser//qutebrowser") && has("GNOME Web//epiphany") && has("Konqueror//xbel"),
           "Falkon, qutebrowser, GNOME Web, Konqueror", found);
 
+    // ---- installed, but never opened: Chrome as a program and a Flatpak,
+    // Chromium as a Flatpak; Brave and Opera have profiles; Vivaldi's file
+    // isn't executable, so it isn't a program.
+    const QString bin = h("bin"), flatpaks = h("flatpak/app"), snaps = h("snap-root");
+    for (const char *name : { "google-chrome-stable", "brave", "vivaldi-stable" }) {
+        writeFile(bin + QLatin1Char('/') + s(name), "#!/bin/sh\n");
+        if (s(name) != s("vivaldi-stable"))
+            QFile::setPermissions(bin + QLatin1Char('/') + s(name), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    for (const char *id : { "com.google.Chrome", "org.chromium.Chromium" })
+        QDir().mkpath(flatpaks + QLatin1Char('/') + s(id));
+    QDir().mkpath(snaps + s("/opera"));
+    const QStringList installed = Import::installedBrowsers({ bin }, { flatpaks, h("no-such-dir") }, snaps);
+    check(installed == QStringList { s("Google Chrome"), s("Chromium"), s("Brave") }, "installed browsers",
+          installed.join(QLatin1Char(',')));
+    const QStringList unopened = Import::unopenedBrowsers(installed, sources);
+    check(unopened == QStringList { s("Google Chrome"), s("Chromium") }, "installed but never opened",
+          unopened.join(QLatin1Char(',')));
+
     // ---- reading them
     Import::Data d = Import::readFirefox(ff + s("/abc.default-release"));
     check(urls(d.bookmarks) == QStringList { s("https://c.example/"), s("https://d.example/"), s("https://a.example/"),
