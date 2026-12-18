@@ -111,7 +111,7 @@ Flickable {
         spacing: 6
 
         Note {
-            text: "Bring your bookmarks and history over from the other browsers on this computer. Nothing changes in the other browser, and bookmarks Hermod already has aren't added twice."
+            text: "Bring your bookmarks and history over from the other browsers on this computer. Nothing changes in the other browser. Bookmarks go in a folder named after it, in their own folders, and bookmarks Hermod already has aren't added twice."
         }
 
         Heading { text: "What to bring" }

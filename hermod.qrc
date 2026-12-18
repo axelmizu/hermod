@@ -39,6 +39,7 @@
         <file>qml/HttpsWarning.qml</file>
         <file>qml/PermissionsView.qml</file>
         <file>qml/TabSearch.qml</file>
+        <file>qml/BookmarkEditor.qml</file>
         <file alias="store-shim.js">data/store-shim.js</file>
         <file alias="icons/org.valkyrieos.Browser.svg">data/org.valkyrieos.Browser.svg</file>
   </qresource>

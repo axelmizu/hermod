@@ -257,17 +257,39 @@ Window {
         request.openIn(t.view)
     }
 
-    function toggleBookmark() {
+    // The star or Ctrl+D: the page is bookmarked (on the bookmarks bar) and
+    // the editor opens below the star to name it, move it or take it back.
+    function bookmarkPage() {
         const t = currentTab
         if (!t || t.isNewTab)
             return
-        if (Store.isBookmarked(t.url)) {
-            Store.removeBookmark(t.url)
-            showNotice("Bookmark removed")
-        } else {
-            Store.addBookmark(t.url, t.title)
-            showNotice("Bookmarked")
+        const isNew = !Store.isBookmarked(t.url)
+        if (isNew)
+            Store.addBookmark(t.url, t.title, 0)
+        const p = addressBar.starPoint()
+        bookmarkEditor.editBookmark(t.url, true, isNew, p.x, p.y)
+    }
+    // A folder of the bookmarks bar: a menu of what's in it; a folder in it
+    // opens its own menu in the same place.
+    function showFolderMenu(folder, x, y) {
+        const items = []
+        const urls = []
+        for (const item of Store.folderItems(folder)) {
+            if (item.kind === "folder") {
+                items.push({ text: item.name, icon: "folder", action: () => win.showFolderMenu(item.id, x, y) })
+            } else {
+                urls.push(item.url)
+                items.push({ text: item.title || Backend.host(item.url), icon: "star", action: () => win.openUrl(item.url) })
+            }
         }
+        if (items.length === 0)
+            items.push({ text: "This folder is empty", icon: "folder", enabled: false, action: () => {} })
+        if (urls.length > 1) {
+            items.push({ separator: true })
+            items.push({ text: "Open all " + urls.length + " in new tabs", icon: "plus", enabled: urls.length <= 40,
+                         action: () => urls.forEach((u, i) => win.openInNewTab(u, i > 0)) })
+        }
+        showMenu(x, y, items)
     }
 
     function zoom(step) {
@@ -746,7 +768,7 @@ Window {
                 id: bookmarksBar
                 readonly property var items: {
                     Store.bookmarksVersion
-                    return Store.bookmarks()
+                    return Store.folderItems(0)
                 }
                 Layout.fillWidth: true
                 Layout.preferredHeight: 32
@@ -774,16 +796,16 @@ Window {
                             spacing: 6
                             Icon {
                                 anchors.verticalCenter: parent.verticalCenter
-                                name: "star"
-                                filled: true
+                                name: modelData.kind === "folder" ? "folder" : "star"
+                                filled: modelData.kind !== "folder"
                                 size: 11
-                                color: Theme.accent
+                                color: modelData.kind === "folder" ? Theme.subtext : Theme.accent
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: Math.min(implicitWidth, 160)
                                 elide: Text.ElideRight
-                                text: modelData.title || Backend.host(modelData.url)
+                                text: modelData.kind === "folder" ? modelData.name : (modelData.title || Backend.host(modelData.url))
                                 color: Theme.text
                                 font.pixelSize: Theme.px(12)
                             }
@@ -794,13 +816,17 @@ Window {
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                             onClicked: function (mouse) {
-                                if (mouse.button === Qt.MiddleButton)
+                                if (modelData.kind === "folder") {
+                                    const p = parent.mapToItem(null, 0, parent.height + 4)
+                                    win.showFolderMenu(modelData.id, p.x, p.y)
+                                } else if (mouse.button === Qt.MiddleButton) {
                                     win.openInNewTab(modelData.url, true)
-                                else
+                                } else {
                                     win.openUrl(modelData.url)
+                                }
                             }
                         }
-                        Tip { text: modelData.url; shown: bookmarkArea.containsMouse }
+                        Tip { text: modelData.kind === "folder" ? modelData.name : modelData.url; shown: bookmarkArea.containsMouse }
                     }
                 }
             }
@@ -925,6 +951,11 @@ Window {
         id: pageMenu
     }
 
+    BookmarkEditor {
+        id: bookmarkEditor
+        browser: win
+    }
+
     TabSearch {
         id: tabSearch
         browser: win
@@ -970,7 +1001,7 @@ Window {
     Shortcut { sequences: ["Alt+Right", StandardKey.Forward]; onActivated: if (win.view) win.view.goForward() }
     Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: if (win.view) win.view.reload() }
     Shortcut { sequences: ["Ctrl+Shift+R", "Shift+F5"]; onActivated: if (win.view) win.view.triggerWebAction(WebEngineView.ReloadAndBypassCache) }
-    Shortcut { sequence: "Ctrl+D"; onActivated: win.toggleBookmark() }
+    Shortcut { sequence: "Ctrl+D"; onActivated: win.bookmarkPage() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
     Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.togglePanel("bookmarks") }
     Shortcut { sequence: "Ctrl+J"; onActivated: win.togglePanel("downloads") }
@@ -1049,7 +1080,7 @@ Window {
             const p = step.argument.split(",").map(Number)
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
         } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate", "togglePin", "showTabSearch",
-                    "toggleSiteDark", "clearSiteData", "toggleBookmark"].indexOf(action) >= 0) {
+                    "toggleSiteDark", "clearSiteData", "bookmarkPage"].indexOf(action) >= 0) {
             target[action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
         } else {
             console.warn("HERMOD_TEST_STEPS: unknown action", step.action)

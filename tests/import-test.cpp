@@ -60,6 +60,15 @@ static QStringList urls(const QList<Import::Bookmark> &list)
     return out;
 }
 
+// Each bookmark's folders: "Menu/Folder" ("" at the top).
+static QStringList paths(const QList<Import::Bookmark> &list)
+{
+    QStringList out;
+    for (const Import::Bookmark &b : list)
+        out << b.folders.join(QLatin1Char('/'));
+    return out;
+}
+
 static QString describe(const QList<Import::Source> &sources)
 {
     QStringList out;
@@ -203,11 +212,15 @@ int main(int argc, char **argv)
     check(d.history.size() == 2 && d.history.at(0).url == s("https://b.example/") && d.history.at(0).lastMs == 1700000100000LL
                   && d.history.at(1).visits == 3,
           "Firefox history: newest first, in ms, no hidden pages");
+    check(paths(d.bookmarks) == QStringList { s(""), s(""), s("Bookmarks menu/A folder"), s("Bookmarks menu"), s("Other bookmarks") },
+          "Firefox folders: the toolbar at the top", paths(d.bookmarks).join(s(" | ")));
 
     d = Import::readChromium(brave + s("/Default"));
     check(urls(d.bookmarks) == QStringList { s("https://x.example/"), s("https://y.example/"), s("https://z.example/") },
           "Chromium bookmarks: bar, folders, other; no repeats", urls(d.bookmarks).join(s(" ")));
     check(d.bookmarks.at(2).title == s("https://z.example/"), "untitled bookmark gets its address");
+    check(paths(d.bookmarks) == QStringList { s(""), s("F"), s("Other bookmarks") }, "Chromium folders: the bar at the top",
+          paths(d.bookmarks).join(s(" | ")));
     check(d.history.size() == 1 && d.history.at(0).lastMs == 1700000000000LL && d.history.at(0).visits == 7,
           "Chromium history: 1601 time to ms, no chrome:// pages",
           d.history.isEmpty() ? s("none") : QString::number(d.history.at(0).lastMs));
@@ -232,17 +245,22 @@ int main(int argc, char **argv)
     check(d.bookmarks.size() == 2 && d.bookmarks.at(0).url == s("https://k.example/a?b=1&c=2")
                   && d.bookmarks.at(0).title == s("K & co") && d.bookmarks.at(1).title == s("https://k2.example/"),
           "XBEL bookmarks", urls(d.bookmarks).join(s(" ")));
+    check(paths(d.bookmarks) == QStringList { s("Stuff"), s("Stuff") }, "XBEL folders", paths(d.bookmarks).join(s(" | ")));
 
     const QString html = tmp.path() + s("/bookmarks.html");
     writeFile(html, "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE><DL><p>\n"
+                    "<DT><H3 ADD_DATE=\"1\" PERSONAL_TOOLBAR_FOLDER=\"true\">Bookmarks bar</H3><DL><p>\n"
                     "<DT><H3>Folder</H3><DL><p>\n"
                     "<DT><A HREF=\"https://h1.example/?a=1&amp;b=2\" ADD_DATE=\"1\" ICON=\"data:x\">Caf&eacute; &amp; <b>Bar</b> &#8211; &#x263A;</A>\n"
-                    "</DL><p>\n<DT><a href=\"javascript:void(0)\">JS</a>\n"
-                    "<DT><A HREF=\"https://h2.example/\">\n  Two\n</A>\n</DL>\n");
+                    "</DL><p>\n</DL><p>\n<DT><a href=\"javascript:void(0)\">JS</a>\n"
+                    "<DT><H3>Other &amp; more</H3><DL><p>\n<DT><H3>Inner</H3><DL><p></DL><p>\n"
+                    "<DT><A HREF=\"https://h2.example/\">\n  Two\n</A>\n</DL><p>\n</DL>\n");
     d = Import::readBookmarksFile(html);
     check(d.bookmarks.size() == 2 && d.bookmarks.at(0).url == s("https://h1.example/?a=1&b=2")
                   && d.bookmarks.at(1).title == s("Two"),
           "HTML bookmarks", urls(d.bookmarks).join(s(" ")));
+    check(paths(d.bookmarks) == QStringList { s("Folder"), s("Other & more") },
+          "HTML folders: the toolbar folder is the top, an empty folder closes", paths(d.bookmarks).join(s(" | ")));
     check(!d.bookmarks.isEmpty() && d.bookmarks.at(0).title == QString::fromUtf8("Caf&eacute; & Bar \u2013 \u263A"),
           "HTML titles: tags dropped, numeric and basic references decoded",
           d.bookmarks.isEmpty() ? QString() : d.bookmarks.at(0).title);
@@ -282,6 +300,17 @@ int main(int argc, char **argv)
             order << q.value(1).toString();
         check(order == QStringList { s("Mine"), s("D bookmark"), s("A bookmark"), s("B bookmark"), s("E bookmark") },
               "bookmarks: Hermod's own first, its title kept, then the import in order", order.join(s(", ")));
+        // Folders: written under the top folder given (none here), made once.
+        q.exec(s("SELECT f.name, COALESCE(p.name, ''), (SELECT COUNT(*) FROM bookmarks b WHERE b.folder = f.id)"
+                 " FROM folders f LEFT JOIN folders p ON p.id = f.parent ORDER BY f.id"));
+        QStringList folders;
+        while (q.next())
+            folders << q.value(0).toString() + s("<") + q.value(1).toString() + s(":") + q.value(2).toString();
+        check(folders == QStringList { s("Bookmarks menu<:1"), s("A folder<Bookmarks menu:1"), s("Other bookmarks<:1") },
+              "folders made for the import, each once, with its bookmarks", folders.join(s(", ")));
+        q.exec(s("SELECT folder FROM bookmarks WHERE url = 'https://c.example/'"));
+        q.next();
+        check(q.value(0).toInt() == 0, "a bookmark Hermod had stays where it was");
         db.close();
     }
     QSqlDatabase::removeDatabase(s("verify"));
@@ -289,6 +318,34 @@ int main(int argc, char **argv)
     // Only history, from a source the user unticked bookmarks for.
     w = Import::write(store, Import::readChromium(brave + s("/Default")), false, true);
     check(w.bookmarks == 0 && w.history == 1, "history only");
+
+    // Into a "From Brave" folder, which is made once; the bar's bookmarks go
+    // straight in it, the others in their folders.
+    {
+        const QString fresh = tmp.path() + s("/fresh.sqlite");
+        w = Import::write(fresh, Import::readChromium(brave + s("/Default")), true, false, s("From Brave"));
+        Import::Data more;
+        more.bookmarks = { { s("https://later.example/"), s("Later"), { s("F") } } };
+        Import::Written w2 = Import::write(fresh, more, true, false, s("From Brave"));
+        QSqlDatabase db = QSqlDatabase::addDatabase(s("QSQLITE"), s("verify2"));
+        db.setDatabaseName(fresh);
+        db.open();
+        QSqlQuery q(db);
+        q.exec(s("SELECT b.title, COALESCE(f.name, ''), COALESCE(p.name, '') FROM bookmarks b"
+                 " LEFT JOIN folders f ON f.id = b.folder LEFT JOIN folders p ON p.id = f.parent ORDER BY b.rowid"));
+        QStringList where;
+        while (q.next())
+            where << q.value(0).toString() + s("@") + q.value(2).toString() + s("/") + q.value(1).toString();
+        check(w.bookmarks == 3 && w2.bookmarks == 1
+                      && where == QStringList { s("X site@/From Brave"), s("Y site@From Brave/F"),
+                                                s("https://z.example/@From Brave/Other bookmarks"), s("Later@From Brave/F") },
+              "into a new database, under a top folder, folders used again", where.join(s(", ")));
+        q.exec(s("SELECT COUNT(*) FROM folders WHERE name = 'From Brave'"));
+        q.next();
+        check(q.value(0).toInt() == 1, "the top folder is made once");
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(s("verify2"));
 
     // ---- Chrome signed in to a Google account keeps the account's bookmarks
     // in AccountBookmarks (since 2025), and encrypted copies of both files

@@ -15,6 +15,10 @@ Rectangle {
     readonly property string url: tab ? (tab.blockedUrl || tab.url) : ""
     readonly property string scheme: url.indexOf(":") > 0 ? url.substring(0, url.indexOf(":")) : ""
     readonly property string display: Backend.displayUrl(url)
+    // Below the star, in the window: where the bookmark editor opens.
+    function starPoint() {
+        return starButton.mapToItem(null, starButton.width, starButton.height + 6)
+    }
     readonly property bool bookmarked: {
         Store.bookmarksVersion
         return url !== "" && Store.isBookmarked(url)
@@ -178,14 +182,15 @@ Rectangle {
         }
 
         IconButton {
+            id: starButton
             visible: bar.tab ? !bar.tab.isNewTab : false
             implicitWidth: 28
             implicitHeight: 28
             icon: "star"
             filled: bar.bookmarked
             iconColor: bar.bookmarked ? Theme.accent : Theme.subtext
-            tip: bar.bookmarked ? "Remove the bookmark" : "Bookmark this page (Ctrl+D)"
-            onClicked: bar.browser.toggleBookmark()
+            tip: bar.bookmarked ? "Edit the bookmark (Ctrl+D)" : "Bookmark this page (Ctrl+D)"
+            onClicked: bar.browser.bookmarkPage()
         }
     }
 

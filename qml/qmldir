@@ -34,3 +34,4 @@ ImportView 1.0 ImportView.qml
 HttpsWarning 1.0 HttpsWarning.qml
 PermissionsView 1.0 PermissionsView.qml
 TabSearch 1.0 TabSearch.qml
+BookmarkEditor 1.0 BookmarkEditor.qml

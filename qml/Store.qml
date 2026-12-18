@@ -1,5 +1,5 @@
-// History, bookmarks, the open tabs, and each site's zoom and dark mode
-// choice, in a small SQLite database
+// History, bookmarks and their folders, the reading list, the open tabs, and
+// each site's zoom and dark mode choice, in a small SQLite database
 // (~/.local/share/valkyrieos/hermod/QML/OfflineStorage). Private windows
 // never write here.
 pragma Singleton
@@ -14,6 +14,7 @@ QtObject {
     property int bookmarksVersion: 0
     property int zoomVersion: 0
     property int darkVersion: 0
+    property int readingVersion: 0
 
     readonly property var _db: {
         // The name is from before the browser was renamed (it was Heimdall):
@@ -34,6 +35,20 @@ QtObject {
                 if (columns.indexOf(column) < 0)
                     tx.executeSql("ALTER TABLE session ADD COLUMN " + column + " INTEGER DEFAULT 0")
             tx.executeSql("CREATE TABLE IF NOT EXISTS zoom (host TEXT PRIMARY KEY, factor REAL)")
+            // Since 0.1.6: bookmarks are in folders (0: the top, shown on the
+            // bookmarks bar), in the order of pos (folders and bookmarks of
+            // one folder share it). The importer (src/importer.cpp) writes
+            // these too.
+            const bookmarkColumns = []
+            const bookmarkInfo = tx.executeSql("PRAGMA table_info(bookmarks)")
+            for (let i = 0; i < bookmarkInfo.rows.length; i++)
+                bookmarkColumns.push(bookmarkInfo.rows.item(i).name)
+            if (bookmarkColumns.indexOf("folder") < 0)
+                tx.executeSql("ALTER TABLE bookmarks ADD COLUMN folder INTEGER DEFAULT 0")
+            if (bookmarkColumns.indexOf("pos") < 0)
+                tx.executeSql("ALTER TABLE bookmarks ADD COLUMN pos REAL")
+            tx.executeSql("CREATE TABLE IF NOT EXISTS folders (id INTEGER PRIMARY KEY, name TEXT, parent INTEGER DEFAULT 0, pos REAL)")
+            tx.executeSql("CREATE TABLE IF NOT EXISTS reading (url TEXT PRIMARY KEY, title TEXT, added INTEGER, read INTEGER DEFAULT 0)")
             tx.executeSql("CREATE TABLE IF NOT EXISTS dark (host TEXT PRIMARY KEY, dark INTEGER)")
             tx.executeSql("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT)")
         })
@@ -215,32 +230,245 @@ QtObject {
         historyVersion++
     }
 
-    // ---- bookmarks
+    // ---- bookmarks, in folders. Folder 0 is the top: what's in it is on
+    // the bookmarks bar. Folders and bookmarks of a folder are in the order
+    // of pos (imported or old bookmarks without one: when they were added).
 
+    // Every bookmark, with its folder (for searching).
     function bookmarks() {
         let rows = []
         db().readTransaction(function (tx) {
-            rows = _rows(tx.executeSql("SELECT url, title FROM bookmarks ORDER BY added"))
+            rows = _rows(tx.executeSql("SELECT url, title, folder FROM bookmarks ORDER BY COALESCE(pos, added)"))
         })
         return rows
     }
-    function isBookmarked(url) {
-        let found = false
+    // What's in a folder: { kind: "folder", id, name } and
+    // { kind: "bookmark", url, title }, in order.
+    function folderItems(folder) {
+        let rows = []
         db().readTransaction(function (tx) {
-            found = tx.executeSql("SELECT 1 FROM bookmarks WHERE url = ?", [url]).rows.length > 0
+            rows = _rows(tx.executeSql(
+                "SELECT 'folder' AS kind, id, name, NULL AS url, NULL AS title, COALESCE(pos, 0) AS p FROM folders WHERE parent = ? "
+                + "UNION ALL SELECT 'bookmark', NULL, NULL, url, title, COALESCE(pos, added) FROM bookmarks WHERE folder = ? "
+                + "ORDER BY p", [folder, folder]))
+        })
+        return rows.map(r => r.kind === "folder" ? { kind: "folder", id: r.id, name: r.name }
+                                                  : { kind: "bookmark", url: r.url, title: r.title })
+    }
+    // Every folder as { id, name, parent, depth }, each under its parent, in
+    // order (for choosing one). Folder 0 isn't in it.
+    function allFolders() {
+        let rows = []
+        db().readTransaction(function (tx) {
+            rows = _rows(tx.executeSql("SELECT id, name, parent FROM folders ORDER BY COALESCE(pos, 0)"))
+        })
+        const out = []
+        const walk = (parent, depth) => {
+            for (const f of rows.filter(r => r.parent === parent)) {
+                out.push({ id: f.id, name: f.name, parent: f.parent, depth: depth })
+                if (depth < 30)
+                    walk(f.id, depth + 1)
+            }
+        }
+        walk(0, 0)
+        return out
+    }
+    function folderName(id) {
+        if (!id)
+            return "Bookmarks bar"
+        let name = ""
+        db().readTransaction(function (tx) {
+            const rs = tx.executeSql("SELECT name FROM folders WHERE id = ?", [id])
+            if (rs.rows.length > 0)
+                name = rs.rows.item(0).name
+        })
+        return name
+    }
+    // [{ id, name }] from the top down to id (the top itself not included).
+    function folderPath(id) {
+        const out = []
+        const folders = allFolders()
+        let f = folders.find(x => x.id === id)
+        while (f && out.length < 32) {
+            out.unshift({ id: f.id, name: f.name })
+            f = folders.find(x => x.id === f.parent)
+        }
+        return out
+    }
+    // id and every folder inside it.
+    function _folderTree(id) {
+        const folders = allFolders()
+        const out = [id]
+        for (let i = 0; i < out.length; i++)
+            for (const f of folders)
+                if (f.parent === out[i] && out.indexOf(f.id) < 0)
+                    out.push(f.id)
+        return out
+    }
+    // How many bookmarks and folders are inside a folder, at any depth.
+    function folderCounts(id) {
+        const tree = _folderTree(id)
+        let bookmarks = 0
+        db().readTransaction(function (tx) {
+            bookmarks = tx.executeSql("SELECT COUNT(*) AS n FROM bookmarks WHERE folder IN (" + tree.map(() => "?").join(",") + ")",
+                                      tree).rows.item(0).n
+        })
+        return { bookmarks: bookmarks, folders: tree.length - 1 }
+    }
+    function _nextPos(tx, folder) {
+        const rs = tx.executeSql("SELECT MAX(p) AS m FROM (SELECT COALESCE(pos, 0) AS p FROM folders WHERE parent = ? "
+                                 + "UNION ALL SELECT COALESCE(pos, added) FROM bookmarks WHERE folder = ?)", [folder, folder])
+        const max = rs.rows.length > 0 ? rs.rows.item(0).m : null
+        return max === null || max === undefined ? 1 : max + 1
+    }
+
+    // The bookmark of url ({ url, title, folder }), or null.
+    function bookmark(url) {
+        let found = null
+        db().readTransaction(function (tx) {
+            const rs = tx.executeSql("SELECT url, title, folder FROM bookmarks WHERE url = ?", [url])
+            if (rs.rows.length > 0)
+                found = rs.rows.item(0)
         })
         return found
     }
-    function addBookmark(url, title) {
+    function isBookmarked(url) {
+        return bookmark(url) !== null
+    }
+    // A new bookmark goes last in its folder; an existing one keeps its place.
+    function addBookmark(url, title, folder) {
         db().transaction(function (tx) {
-            tx.executeSql("INSERT OR REPLACE INTO bookmarks (url, title, added) VALUES (?, ?, ?)",
-                          [url, title || url, Date.now()])
+            const f = folder || 0
+            if (tx.executeSql("SELECT 1 FROM bookmarks WHERE url = ?", [url]).rows.length > 0)
+                tx.executeSql("UPDATE bookmarks SET title = ? WHERE url = ?", [title || url, url])
+            else
+                tx.executeSql("INSERT INTO bookmarks (url, title, added, folder, pos) VALUES (?, ?, ?, ?, ?)",
+                              [url, title || url, Date.now(), f, _nextPos(tx, f)])
         })
         bookmarksVersion++
+    }
+    // A new address or name; a changed folder puts it last there. Returns
+    // false if another bookmark has the new address already.
+    function updateBookmark(url, newUrl, title, folder) {
+        let ok = true
+        db().transaction(function (tx) {
+            const rs = tx.executeSql("SELECT folder FROM bookmarks WHERE url = ?", [url])
+            if (rs.rows.length === 0) {
+                ok = false
+                return
+            }
+            if (newUrl !== url && tx.executeSql("SELECT 1 FROM bookmarks WHERE url = ?", [newUrl]).rows.length > 0) {
+                ok = false
+                return
+            }
+            const moved = rs.rows.item(0).folder !== folder
+            tx.executeSql("UPDATE bookmarks SET url = ?, title = ? WHERE url = ?", [newUrl, title || newUrl, url])
+            if (moved)
+                tx.executeSql("UPDATE bookmarks SET folder = ?, pos = ? WHERE url = ?", [folder, _nextPos(tx, folder), newUrl])
+        })
+        bookmarksVersion++
+        return ok
     }
     function removeBookmark(url) {
         db().transaction(function (tx) { tx.executeSql("DELETE FROM bookmarks WHERE url = ?", [url]) })
         bookmarksVersion++
+    }
+    function addFolder(name, parent) {
+        let id = 0
+        db().transaction(function (tx) {
+            const p = parent || 0
+            id = Number(tx.executeSql("INSERT INTO folders (name, parent, pos) VALUES (?, ?, ?)",
+                                      [name, p, _nextPos(tx, p)]).insertId)
+        })
+        bookmarksVersion++
+        return id
+    }
+    function renameFolder(id, name) {
+        db().transaction(function (tx) { tx.executeSql("UPDATE folders SET name = ? WHERE id = ?", [name, id]) })
+        bookmarksVersion++
+    }
+    // Into parent, last; never into itself or a folder inside it.
+    function moveFolder(id, parent) {
+        if (_folderTree(id).indexOf(parent) >= 0)
+            return false
+        db().transaction(function (tx) {
+            tx.executeSql("UPDATE folders SET parent = ?, pos = ? WHERE id = ?", [parent, _nextPos(tx, parent), id])
+        })
+        bookmarksVersion++
+        return true
+    }
+    // The folder and everything in it.
+    function removeFolder(id) {
+        const tree = _folderTree(id)
+        const marks = tree.map(() => "?").join(",")
+        db().transaction(function (tx) {
+            tx.executeSql("DELETE FROM bookmarks WHERE folder IN (" + marks + ")", tree)
+            tx.executeSql("DELETE FROM folders WHERE id IN (" + marks + ")", tree)
+        })
+        bookmarksVersion++
+    }
+    // Moves a folder ({ kind: "folder", id }) or bookmark ({ kind:
+    // "bookmark", url }) one place up (step -1) or down (1) in its folder.
+    function shiftItem(item, step) {
+        let folder = 0
+        db().readTransaction(function (tx) {
+            const rs = item.kind === "folder" ? tx.executeSql("SELECT parent AS f FROM folders WHERE id = ?", [item.id])
+                                              : tx.executeSql("SELECT folder AS f FROM bookmarks WHERE url = ?", [item.url])
+            if (rs.rows.length > 0)
+                folder = rs.rows.item(0).f
+        })
+        const items = folderItems(folder)
+        const i = items.findIndex(x => x.kind === item.kind && (x.kind === "folder" ? x.id === item.id : x.url === item.url))
+        const j = i + step
+        if (i < 0 || j < 0 || j >= items.length)
+            return
+        const t = items[i]
+        items[i] = items[j]
+        items[j] = t
+        // Every item of the folder gets a new place: 1, 2, 3...
+        db().transaction(function (tx) {
+            items.forEach((x, n) => {
+                if (x.kind === "folder")
+                    tx.executeSql("UPDATE folders SET pos = ? WHERE id = ?", [n + 1, x.id])
+                else
+                    tx.executeSql("UPDATE bookmarks SET pos = ? WHERE url = ?", [n + 1, x.url])
+            })
+        })
+        bookmarksVersion++
+    }
+
+    // ---- the reading list: pages to read later, unread first
+
+    function readingList() {
+        let rows = []
+        db().readTransaction(function (tx) {
+            rows = _rows(tx.executeSql("SELECT url, title, added, read FROM reading ORDER BY read, added DESC"))
+        })
+        return rows.map(r => ({ url: r.url, title: r.title, added: r.added, read: r.read === 1 }))
+    }
+    function inReadingList(url) {
+        let found = false
+        db().readTransaction(function (tx) {
+            found = tx.executeSql("SELECT 1 FROM reading WHERE url = ?", [url]).rows.length > 0
+        })
+        return found
+    }
+    function addToReadingList(url, title) {
+        if (!recordable(url))
+            return
+        db().transaction(function (tx) {
+            tx.executeSql("INSERT INTO reading (url, title, added, read) VALUES (?, ?, ?, 0) "
+                          + "ON CONFLICT(url) DO UPDATE SET read = 0, title = excluded.title", [url, title || url, Date.now()])
+        })
+        readingVersion++
+    }
+    function setRead(url, read) {
+        db().transaction(function (tx) { tx.executeSql("UPDATE reading SET read = ? WHERE url = ?", [read ? 1 : 0, url]) })
+        readingVersion++
+    }
+    function removeFromReadingList(url) {
+        db().transaction(function (tx) { tx.executeSql("DELETE FROM reading WHERE url = ?", [url]) })
+        readingVersion++
     }
 
     // ---- address bar suggestions: bookmarks first, then pages visited often
