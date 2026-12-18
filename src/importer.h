@@ -53,6 +53,14 @@ struct Source
 // Where to look. home is the home folder (a test passes its own).
 QList<Source> findSources(const QString &home);
 
+// The browsers installed here: a program in binDirs (empty: PATH), a Flatpak
+// in one of flatpakDirs, or a Snap in snapDir. Only installs whose data
+// findSources knows where to look for.
+QStringList installedBrowsers(const QStringList &binDirs, const QStringList &flatpakDirs, const QString &snapDir);
+// Those of installed with no source found: a browser saves nothing until it
+// has been opened, so a just-installed one has nothing to import yet.
+QStringList unopenedBrowsers(const QStringList &installed, const QList<Source> &found);
+
 // The newest history entries read from one source.
 constexpr int historyLimit = 50000;
 
@@ -91,6 +99,8 @@ public:
 
     // [{ id, browser, profile, bookmarks, history }], found again on each call.
     Q_INVOKABLE QVariantList sources();
+    // Browsers installed here with nothing to import yet (never opened).
+    Q_INVOKABLE QStringList unopened();
     // Imports in the background; ends with finished.
     Q_INVOKABLE void start(const QString &sourceId, bool bookmarks, bool history);
     // A bookmarks file the user picked (a path or file:// URL).

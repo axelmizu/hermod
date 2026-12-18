@@ -238,6 +238,9 @@ after Hermod's own; bookmarks Hermod has are skipped. A page in both keeps
 Hermod's title and takes the larger visit count and later visit, so importing
 twice changes nothing. Written straight into Store.qml's SQLite file (the MD5
 of "heimdall") on a worker thread. Saved passwords aren't imported.
+A browser installed (a program in PATH, a Flatpak or a Snap) but never opened
+has no profile yet: the import page names it and says to open it first, and
+looks again whenever Hermod comes back to the front.
 
 Testing: `meson test -C build` runs the importer on made-up profiles of each
 kind (tests/import-test.cpp). Switches for offscreen runs: HERMOD_TAB_SLEEP=

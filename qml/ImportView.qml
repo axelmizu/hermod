@@ -9,7 +9,8 @@ Flickable {
     id: view
 
     property var browser
-    property var sources: Importer.sources()
+    property var sources: []
+    property var unopened: []
     property bool withBookmarks: true
     property bool withHistory: true
     property string result: ""
@@ -56,8 +57,23 @@ Flickable {
              : source.bookmarks ? "Bookmarks" : "History"
     }
     function plural(n, one, many) { return n.toLocaleString(Qt.locale(), "f", 0) + " " + (n === 1 ? one : many) }
+    function names(list) {
+        return list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]
+    }
+
+    // Looked for again when Hermod comes back to the front: someone who has
+    // just opened a browser for the first time finds it listed.
+    function refresh() {
+        if (Importer.busy)
+            return
+        sources = Importer.sources()
+        unopened = Importer.unopened()
+    }
+    readonly property bool windowActive: Window.active
+    onWindowActiveChanged: if (windowActive) refresh()
 
     Component.onCompleted: {
+        refresh()
         const wanted = Backend.importAtStartup()
         const source = wanted ? sources.find(s => s.browser === wanted) : null
         if (source)
@@ -146,7 +162,15 @@ Flickable {
             }
         }
         Note {
-            visible: view.sources.length === 0
+            visible: view.unopened.length > 0
+            text: view.names(view.unopened)
+                  + (view.unopened.length === 1 ? " is installed but hasn't been opened yet, so there's nothing to bring over from it."
+                                                : " are installed but haven't been opened yet, so there's nothing to bring over from them.")
+                  + " A browser saves bookmarks and history only once it's been opened: open "
+                  + (view.unopened.length === 1 ? "it" : "them") + ", then come back here."
+        }
+        Note {
+            visible: view.sources.length === 0 && view.unopened.length === 0
             text: "No other browser's bookmarks or history were found. Hermod looks for Firefox, LibreWolf, Floorp, Waterfox, Zen, Chrome, Chromium, Brave, Vivaldi, Edge, Opera, Falkon, qutebrowser, GNOME Web and Konqueror, including Flatpak and Snap installs."
         }
 

@@ -12,6 +12,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QUrl>
@@ -538,6 +539,69 @@ QList<Source> findSources(const QString &home)
     return out;
 }
 
+// How each browser is installed: its programs, Flatpak app ids and Snaps.
+// Only the installs whose folders findSources looks in.
+struct Install
+{
+    const char *browser; // as findSources names it
+    std::vector<const char *> programs;
+    std::vector<const char *> flatpaks;
+    std::vector<const char *> snaps;
+};
+
+static const std::vector<Install> installs = {
+    { "Firefox", { "firefox", "firefox-esr", "firefox-developer-edition", "firefox-nightly" }, { "org.mozilla.firefox" }, { "firefox" } },
+    { "LibreWolf", { "librewolf" }, { "io.gitlab.librewolf-community" }, {} },
+    { "Floorp", { "floorp" }, { "one.ablaze.floorp" }, {} },
+    { "Waterfox", { "waterfox" }, { "net.waterfox.waterfox" }, {} },
+    { "Zen", { "zen-browser" }, { "app.zen_browser.zen" }, {} },
+    { "Mullvad Browser", { "mullvad-browser" }, { "net.mullvad.MullvadBrowser" }, {} },
+    { "Google Chrome", { "google-chrome-stable", "google-chrome" }, { "com.google.Chrome" }, {} },
+    { "Google Chrome Beta", { "google-chrome-beta" }, {}, {} },
+    { "Google Chrome Dev", { "google-chrome-unstable" }, {}, {} },
+    { "Chromium", { "chromium", "chromium-browser" },
+      { "org.chromium.Chromium", "io.github.ungoogled_software.ungoogled_chromium" }, { "chromium" } },
+    { "Brave", { "brave", "brave-browser", "brave-browser-beta", "brave-browser-nightly" }, { "com.brave.Browser" }, {} },
+    { "Vivaldi", { "vivaldi-stable", "vivaldi", "vivaldi-snapshot" }, { "com.vivaldi.Vivaldi" }, {} },
+    { "Microsoft Edge", { "microsoft-edge-stable", "microsoft-edge-beta", "microsoft-edge-dev" }, { "com.microsoft.Edge" }, {} },
+    { "Opera", { "opera", "opera-beta", "opera-developer" }, { "com.opera.Opera" }, {} },
+    { "Yandex Browser", { "yandex-browser", "yandex-browser-stable" }, {}, {} },
+    { "Thorium", { "thorium-browser" }, {}, {} },
+    { "Falkon", { "falkon" }, { "org.kde.falkon" }, {} },
+    { "qutebrowser", { "qutebrowser" }, { "org.qutebrowser.qutebrowser" }, {} },
+    { "GNOME Web", { "epiphany" }, { "org.gnome.Epiphany" }, {} },
+    { "Konqueror", { "konqueror" }, {}, {} },
+};
+
+QStringList installedBrowsers(const QStringList &binDirs, const QStringList &flatpakDirs, const QString &snapDir)
+{
+    QStringList out;
+    for (const Install &i : installs) {
+        const bool program = std::any_of(i.programs.cbegin(), i.programs.cend(), [&](const char *p) {
+            return !QStandardPaths::findExecutable(str(p), binDirs).isEmpty();
+        });
+        const bool flatpak = std::any_of(i.flatpaks.cbegin(), i.flatpaks.cend(), [&](const char *id) {
+            return std::any_of(flatpakDirs.cbegin(), flatpakDirs.cend(),
+                               [&](const QString &dir) { return QFileInfo(dir + QLatin1Char('/') + str(id)).isDir(); });
+        });
+        const bool snap = !snapDir.isEmpty() && std::any_of(i.snaps.cbegin(), i.snaps.cend(), [&](const char *name) {
+            return QFileInfo(snapDir + QLatin1Char('/') + str(name)).isDir();
+        });
+        if (program || flatpak || snap)
+            out.append(str(i.browser));
+    }
+    return out;
+}
+
+QStringList unopenedBrowsers(const QStringList &installed, const QList<Source> &found)
+{
+    QStringList out;
+    for (const QString &browser : installed)
+        if (std::none_of(found.cbegin(), found.cend(), [&](const Source &s) { return s.browser == browser; }))
+            out.append(browser);
+    return out;
+}
+
 Data readSource(const Source &s)
 {
     if (s.kind == str("firefox"))
@@ -643,6 +707,15 @@ QVariantList Importer::sources()
                                  { QStringLiteral("bookmarks"), s.bookmarks },
                                  { QStringLiteral("history"), s.history } });
     return out;
+}
+
+QStringList Importer::unopened()
+{
+    const QString home = QDir::homePath();
+    const QStringList installed = Import::installedBrowsers(
+            {}, { home + QStringLiteral("/.local/share/flatpak/app"), QStringLiteral("/var/lib/flatpak/app") },
+            QStringLiteral("/snap"));
+    return Import::unopenedBrowsers(installed, Import::findSources(home));
 }
 
 void Importer::start(const QString &sourceId, bool bookmarks, bool history)
