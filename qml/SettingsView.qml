@@ -190,6 +190,26 @@ Flickable {
             font.pixelSize: Theme.px(12)
         }
 
+        Heading { text: "Dark mode for websites" }
+        Choice {
+            text: "Only on sites I choose"
+            selected: Prefs.values.darkWebsites !== "all"
+            onPicked: Prefs.values.darkWebsites = "off"
+        }
+        Choice {
+            text: "On every site, except ones I turn it off for"
+            selected: Prefs.values.darkWebsites === "all"
+            onPicked: Prefs.values.darkWebsites = "all"
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Hermod darkens a site's colours. Turn it on or off for a site in the menu, or with the button at the left of the address bar."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+
         Heading { text: "Default browser" }
         Text {
             Layout.fillWidth: true
@@ -239,6 +259,32 @@ Flickable {
             Layout.leftMargin: 8
             wrapMode: Text.WordWrap
             text: "Hermod asks every site for a secure (HTTPS) connection, and warns you before opening one that doesn't have it. Sites on your own network, like your router, are left as they are."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Toggle {
+            text: "Block other sites' cookies"
+            checked: Prefs.values.blockThirdPartyCookies
+            onToggled: Prefs.values.blockThirdPartyCookies = !Prefs.values.blockThirdPartyCookies
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Other sites inside a page, mostly ads and trackers, can't keep cookies, so they can't follow you from site to site. If a sign-in or a video inside a page stops working, allow them for that site with the button at the left of the address bar."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Toggle {
+            text: "Ask sites not to sell or share my data"
+            checked: Prefs.values.gpc
+            onToggled: Prefs.values.gpc = !Prefs.values.gpc
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Hermod sends Global Privacy Control with every visit. In some places, like California and Colorado, sites must follow it by law."
             color: Theme.subtext
             font.pixelSize: Theme.px(12)
         }

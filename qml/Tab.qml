@@ -14,6 +14,8 @@ Item {
     property string hoveredLink: ""
     property bool crashed: false
     property alias view: web
+    // Pinned: small, at the left of the tab strip, reopened at every start.
+    property bool pinned: false
 
     readonly property string url: web.url.toString()
     readonly property bool isNewTab: url === ""
@@ -26,6 +28,49 @@ Item {
 
     anchors.fill: parent
     visible: false
+
+    // The open tabs are saved as they change (Main.saveSessionSoon).
+    function sessionChanged() {
+        if (!isPrivate && browser)
+            browser.app.saveSessionSoon()
+    }
+    onUrlChanged: sessionChanged()
+    onTitleChanged: sessionChanged()
+    onPinnedChanged: sessionChanged()
+
+    // ---- dark mode for websites, only where the user chose it
+    // (Prefs.values.darkWebsites, Store.isDark): Chromium darkens the page.
+    readonly property bool darkMode: {
+        Store.darkVersion
+        return !isNewTab && Store.isDark(Backend.host(url), isPrivate, Prefs.values.darkWebsites === "all")
+    }
+    onDarkModeChanged: if (Backend.debugConsole()) console.log("[dark]", url, darkMode ? "on" : "off")
+    function setDarkMode(on) {
+        if (!isNewTab)
+            Store.setDark(Backend.host(url), on, isPrivate, Prefs.values.darkWebsites === "all")
+    }
+
+    // ---- Global Privacy Control (Prefs.values.gpc): pages see
+    // navigator.globalPrivacyControl; the Sec-GPC header is AdBlock's.
+    function applyGpc() {
+        const scripts = web.userScripts
+        for (const old of scripts.find("hermod-gpc"))
+            scripts.remove(old)
+        if (!Prefs.values.gpc)
+            return
+        const script = WebEngine.script()
+        script.name = "hermod-gpc"
+        script.sourceCode = "Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', "
+                + "{ get: () => true, configurable: true, enumerable: true });"
+        script.injectionPoint = WebEngineScript.DocumentCreation
+        script.worldId = WebEngineScript.MainWorld
+        script.runsOnSubFrames = true
+        scripts.insert(script)
+    }
+    Connections {
+        target: Prefs.values
+        function onGpcChanged() { tab.applyGpc() }
+    }
 
     // ---- sleeping: a tab out of sight for a while is frozen (its scripts
     // pause), and later unloaded (it reloads when shown again).
@@ -224,6 +269,7 @@ Item {
         settings.pdfViewerEnabled: true
         settings.scrollAnimatorEnabled: true
         settings.screenCaptureEnabled: true
+        settings.forceDarkMode: tab.darkMode
 
         onLoadingChanged: function (info) {
             if (info.status === WebEngineView.LoadStartedStatus) {
@@ -348,6 +394,7 @@ Item {
         }
 
         Component.onCompleted: {
+            tab.applyGpc()
             if (tab.initialUrl !== "") {
                 tab.applyCosmetics(tab.initialUrl)
                 tab.applyStoreScript(tab.initialUrl)

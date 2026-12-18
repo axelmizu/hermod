@@ -10,7 +10,10 @@ and bookmarks and history can be imported from Firefox, Chrome and most other
 Linux browsers. It asks every site for a secure connection, remembers each
 site's zoom and permissions, prints through the desktop's print dialog, lets
 you drag tabs to reorder them or into a window of their own, and tells you
-when a download finishes.
+when a download finishes. Open tabs are saved as you go, so they can come
+back after a crash; tabs can be pinned and searched; dark mode can be turned
+on for the websites you choose; other sites' cookies are blocked and sites
+are asked not to sell your data (Global Privacy Control).
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -21,7 +24,7 @@ history and bookmarks.
 
 Needs Qt 6 (base, declarative, webengine, multimedia, svg), libpsl, meson and a C++17 compiler.
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
-mode's rules and the paper choice for printing.
+mode's rules, the paper choice for printing and the cookie site rules.
 
 ```sh
 meson setup build --prefix /usr

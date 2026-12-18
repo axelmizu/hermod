@@ -23,6 +23,15 @@ QtObject {
         // http:// pages are asked for over https://, with a warning before
         // a site without it (Tab, HttpsWarning).
         property bool httpsOnly: true
+        // Dark mode for websites: "off" (only sites you choose) or "all"
+        // (except sites you choose); Store keeps the choices.
+        property string darkWebsites: "off"
+        // Global Privacy Control: tells sites not to sell or share your data.
+        property bool gpc: true
+        // Cookies of other sites inside a page (trackers, mostly) are refused,
+        // except on sites in thirdPartyCookieSites (comma-separated).
+        property bool blockThirdPartyCookies: true
+        property string thirdPartyCookieSites: ""
         // Ids of the extensions switched on, comma-separated. Qt loads every
         // installed extension switched off, so Hermod switches these on.
         property string enabledExtensions: ""

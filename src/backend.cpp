@@ -259,6 +259,22 @@ void Backend::dragForTest(QObject *object, qreal x1, qreal y1, qreal x2, qreal y
     send(QEvent::MouseButtonRelease, { x2, y2 }, Qt::LeftButton, Qt::NoButton);
 }
 
+void Backend::typeForTest(QObject *object, const QString &text) const
+{
+    auto *window = qobject_cast<QWindow *>(object);
+    if (!window)
+        return;
+    for (const QChar c : text) {
+        const bool enter = c == QLatin1Char('\n');
+        const int key = enter ? int(Qt::Key_Return) : int(c.toUpper().unicode());
+        const QString typed = enter ? QString() : QString(c);
+        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier, typed);
+        QGuiApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, typed);
+        QGuiApplication::sendEvent(window, &release);
+    }
+}
+
 QString Backend::origin(const QString &url) const
 {
     return QUrl(url).adjusted(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment | QUrl::RemoveUserInfo)

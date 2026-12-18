@@ -354,3 +354,84 @@ started) with stand-in notification and print portal services; HTTPS-only
 through a local proxy that sends every host to 127.0.0.1 (Chromium's
 --host-resolver-rules can't be used: QTWEBENGINE_CHROMIUM_FLAGS is split on
 spaces).
+
+## Saving tabs as you go, pinned tabs, tab search, dark mode for websites, privacy (0.1.4)
+
+**Saving tabs as you go** (Store.saveSession, Main.saveSessionSoon): the tabs
+of every normal window (address, title, pinned, the window's current tab, and
+which window) are saved 1.5 s after a change, when a normal window closes, and
+when Hermod quits. Before 0.1.4 they were saved only when the last window
+closed, so a crash lost them. Ctrl+Q, the menu and SIGTERM, SIGINT or SIGHUP
+all quit the same way: every window is saved first, then they close. A signal
+handler can't call Qt, so main.cpp writes a byte to a socket pair and
+Backend.quitRequested is sent from the event loop. "Continue where you left
+off" reopens every window. Private windows are never saved.
+
+**Restore after a crash**: Store's table state holds running=1 while Hermod
+runs (startRun at start, endRun when it quits). If it's still 1 at the next
+start, the last run didn't end properly (a crash, kill -9, power loss). With
+"Open a new tab" at start, Hermod then offers "Restore N tabs" in a notice at
+the bottom of the window; with "Continue where you left off" the tabs open
+anyway.
+
+**Pinned tabs** (right-click a tab → Pin tab; BrowserWindow.pinTab): a pinned
+tab is a 40 px icon at the start of the strip. It moves only among pinned
+tabs, and new tabs never open among them. Pinned tabs come back at every
+start, whatever the start setting, in the first window. A window that becomes
+the only normal window again (Hermod started private, or the last normal
+window closed while a private one stayed open) gets them too, so its first
+save doesn't drop them. The tab menu also mutes a tab, moves it to a new
+window or closes it. Private tabs can be pinned but aren't saved.
+
+**Tab search** (TabSearch.qml; Ctrl+Shift+A, the search button next to +, or
+the menu): lists the tabs of every window of the same kind (this window's
+first) and the recently closed tabs. Typed words filter by title and address.
+Enter or a click goes to the tab (raising its window) or reopens a closed one.
+
+**Dark mode for websites** (Settings → Dark mode for websites; Tab.darkMode,
+WebEngineSettings.forceDarkMode): Chromium's automatic dark mode, which
+darkens a light page's colours. It's a choice, not automatic. "Only on sites
+I choose" (the default) turns it on per site with the switch in the menu or
+the site popup. "On every site, except ones I turn it off for" turns it on
+everywhere, and the same switch turns it off for a site. Choices are saved
+per host in the table dark(host, dark); a choice equal to the default is
+deleted. Private windows start from the saved choices and keep their own
+changes in memory for the session. Pages aren't told the user prefers dark
+(prefers-color-scheme stays light), so a site's own dark theme isn't chosen
+for it.
+
+**Global Privacy Control** (Settings → Privacy → Ask sites not to sell or
+share my data; on by default): every request carries "Sec-GPC: 1", set in
+AdBlock's request interceptor, which sees every request even with ad blocking
+off. Pages see navigator.globalPrivacyControl = true, from a user script that
+runs at document creation in every frame.
+
+**Other sites' cookies** (Settings → Privacy → Block other sites' cookies; on
+by default; src/sitedata.cpp): the cookie store's filter refuses a cookie
+when Chromium marks the request third-party (a frame or resource from another
+site), unless the page's site is in the exceptions list
+(thirdPartyCookieSites, set with "Block other sites' cookies here" in the
+site popup). Before 0.1.4 Hermod kept Qt's default and allowed them. A site
+is the registrable domain from libpsl (www.bbc.co.uk → bbc.co.uk). An address
+is its own site: libpsl reads 127.0.0.1 as a name, whose "site" would be 0.1.
+
+**Clear cookies and site data** (the site popup): deletes the cookies of the
+page's site (the domain and every name under it), then clears the page
+origin's localStorage, sessionStorage, IndexedDB, Cache Storage and service
+workers by a script in an isolated world, and reloads. Qt deletes cookies
+only one by one, so SiteData keeps each profile's cookie list from
+cookieAdded/cookieRemoved. Qt has no call to clear one site's storage, so
+storage of other names under the site (another subdomain) is left. Settings →
+Clear cookies still clears every site.
+
+Testing: `meson test -C build` also checks the site rules
+(tests/sitedata-test.cpp). Offscreen runs, besides the 0.1.3 actions:
+togglePin, showTabSearch, type:<text> ("\\n" is Enter), tabMenu:n,
+closeCurrent, toggleSiteDark, clearSiteData, openWindow:<url> and closeNormal;
+HERMOD_DEBUG_CONSOLE=1 adds [session], [dark], [sitedata] and [tabs] search
+lines. The crash offer was tested by killing Hermod with SIGKILL, a normal end
+with SIGTERM. Dark mode was checked on pixels from a screenshot of the page
+through Chromium's remote debugging (QTWEBENGINE_REMOTE_DEBUGGING). GPC was
+checked with a local server that reports the header in a page and its frame.
+Other sites' cookies were checked with a frame from https://secure.test
+through the local proxy.
