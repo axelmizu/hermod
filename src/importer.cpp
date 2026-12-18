@@ -1,4 +1,5 @@
 #include "importer.h"
+#include "safestorage.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -120,12 +121,9 @@ void walkJson(const QJsonObject &node, QList<Bookmark> &out, QSet<QString> &seen
         walkJson(child.toObject(), out, seen);
 }
 
-QString jsonBookmarks(const QString &file, const QStringList &order, QList<Bookmark> &out)
+// The "roots" of a bookmarks.json; seen skips bookmarks read already.
+void jsonBookmarks(const QJsonObject &roots, const QStringList &order, QList<Bookmark> &out, QSet<QString> &seen)
 {
-    QFile f(file);
-    if (!f.open(QIODevice::ReadOnly))
-        return str("%1 can't be read.").arg(QFileInfo(file).fileName());
-    const QJsonObject roots = QJsonDocument::fromJson(f.readAll()).object().value(str("roots")).toObject();
     QStringList keys;
     for (const QString &k : order)
         if (roots.contains(k))
@@ -133,10 +131,23 @@ QString jsonBookmarks(const QString &file, const QStringList &order, QList<Bookm
     for (const QString &k : roots.keys())
         if (!keys.contains(k) && !k.contains(str("trash"), Qt::CaseInsensitive))
             keys << k;
-    QSet<QString> seen;
     for (const QString &k : std::as_const(keys))
         if (roots.value(k).isObject())
             walkJson(roots.value(k).toObject(), out, seen);
+}
+
+QJsonObject jsonRoots(const QByteArray &json)
+{
+    return QJsonDocument::fromJson(json).object().value(str("roots")).toObject();
+}
+
+QString jsonBookmarksFile(const QString &file, const QStringList &order, QList<Bookmark> &out)
+{
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly))
+        return str("%1 can't be read.").arg(QFileInfo(file).fileName());
+    QSet<QString> seen;
+    jsonBookmarks(jsonRoots(f.readAll()), order, out, seen);
     return QString();
 }
 
@@ -245,14 +256,51 @@ Data readFirefox(const QString &profileDir)
 
 // ---- Chrome, Chromium, Brave, Vivaldi, Edge, Opera, ... (Bookmarks, History)
 
-Data readChromium(const QString &profileDir)
+// A profile's bookmark files: the computer's own, and since 2025 those of
+// the Google account it's signed in to (often the only ones). Each also has
+// an encrypted copy, and Chrome is moving to keeping only that.
+static const std::pair<const char *, const char *> chromiumBookmarkFiles[] = {
+    { "Bookmarks", "EncryptedBookmarks2" },
+    { "AccountBookmarks", "EncryptedAccountBookmarks2" },
+};
+
+Data readChromium(const QString &profileDir, const std::function<QList<QByteArray>(QString *error)> &secrets)
 {
     Data data;
-    const QString bookmarks = profileDir + str("/Bookmarks");
-    if (QFileInfo::exists(bookmarks)) {
-        const QString e = jsonBookmarks(bookmarks, { str("bookmark_bar"), str("other"), str("synced") }, data.bookmarks);
-        if (!e.isEmpty())
-            data.error = e;
+    QSet<QString> seen;
+    QList<QByteArray> keys;
+    bool asked = false;
+    QString keyError;
+    for (const auto &[clear, encrypted] : chromiumBookmarkFiles) {
+        const QString clearFile = profileDir + QLatin1Char('/') + QLatin1String(clear);
+        const QString encryptedFile = profileDir + QLatin1Char('/') + QLatin1String(encrypted);
+        QByteArray json;
+        if (QFileInfo::exists(clearFile)) {
+            QFile f(clearFile);
+            if (!f.open(QIODevice::ReadOnly)) {
+                data.error = str("%1 can't be read.").arg(QLatin1String(clear));
+                continue;
+            }
+            json = f.readAll();
+        } else if (QFileInfo::exists(encryptedFile)) {
+            QFile f(encryptedFile);
+            const QByteArray blob = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+            // The keyring is asked only for a "v11" file, once.
+            if (blob.startsWith("v11") && !asked && secrets) {
+                asked = true;
+                keys = secrets(&keyError);
+            }
+            json = SafeStorage::decrypt(blob, keys, [](const QByteArray &plain) { return !jsonRoots(plain).isEmpty(); });
+            if (json.isNull()) {
+                qWarning("import: %s couldn't be decrypted: %s", encrypted,
+                         qPrintable(keyError.isEmpty() ? str("no key opens it") : keyError));
+                data.error = str("The bookmarks are encrypted, and the key to them couldn't be read from the desktop's keyring.");
+                continue;
+            }
+        } else {
+            continue;
+        }
+        jsonBookmarks(jsonRoots(json), { str("bookmark_bar"), str("other"), str("synced") }, data.bookmarks, seen);
     }
     if (QFileInfo::exists(profileDir + str("/History"))) {
         Copy history(profileDir + str("/History"));
@@ -279,7 +327,7 @@ Data readFalkon(const QString &profileDir)
 {
     Data data;
     if (QFileInfo::exists(profileDir + str("/bookmarks.json")))
-        data.error = jsonBookmarks(profileDir + str("/bookmarks.json"),
+        data.error = jsonBookmarksFile(profileDir + str("/bookmarks.json"),
                                    { str("bookmark_bar"), str("bookmark_menu"), str("other"), str("unsorted") },
                                    data.bookmarks);
     if (QFileInfo::exists(profileDir + str("/browsedata.db"))) {
@@ -481,7 +529,10 @@ QList<Source> findSources(const QString &home)
         { "Thorium", { h(".config/thorium") } },
     };
     const auto chromiumSource = [&](const char *browser, const QString &path, const QString &name) {
-        const bool b = QFileInfo::exists(path + str("/Bookmarks"));
+        bool b = false;
+        for (const auto &[clear, encrypted] : chromiumBookmarkFiles)
+            b = b || QFileInfo::exists(path + QLatin1Char('/') + QLatin1String(clear))
+                    || QFileInfo::exists(path + QLatin1Char('/') + QLatin1String(encrypted));
         const bool hi = QFileInfo::exists(path + str("/History"));
         add({ {}, str(browser), name, str("chromium"), path, {}, b, hi });
     };
@@ -607,7 +658,7 @@ Data readSource(const Source &s)
     if (s.kind == str("firefox"))
         return readFirefox(s.path);
     if (s.kind == str("chromium"))
-        return readChromium(s.path);
+        return readChromium(s.path, [browser = s.browser](QString *error) { return SafeStorage::secrets(browser, error); });
     if (s.kind == str("falkon"))
         return readFalkon(s.path);
     if (s.kind == str("qutebrowser"))
@@ -756,6 +807,10 @@ void Importer::run(const QString &name, std::function<Import::Data()> read, bool
                 r.insert(QStringLiteral("history"), w.history);
             if (!w.error.isEmpty())
                 r.insert(QStringLiteral("error"), w.error);
+            // Some of it couldn't be read (the bookmarks, say): said after
+            // what was imported.
+            else if (!data.error.isEmpty())
+                r.insert(QStringLiteral("note"), data.error);
         }
         *result = r;
     });

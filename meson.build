@@ -7,17 +7,19 @@ qt6 = import('qt6')
 qt_dep = dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Qml', 'Quick', 'DBus', 'Sql',
                                      'WebEngineCore', 'WebEngineQuick'])
 psl_dep = dependency('libpsl')
+# Decrypting Chromium's encrypted bookmarks (src/safestorage.cpp).
+crypto_dep = dependency('libcrypto')
 
 app_id = 'org.valkyrieos.Browser'
 
-moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h'],
+moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
 executable('valkyrie-browser',
   'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
-  'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', moc, resources,
-  dependencies: [qt_dep, psl_dep],
+  'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', moc, resources,
+  dependencies: [qt_dep, psl_dep, crypto_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
   install: true)
@@ -47,9 +49,9 @@ wallpaper_test = executable('wallpaper-test', 'tests/wallpaper-test.cpp', 'src/w
 test('wallpaper', wallpaper_test)
 
 # Importing from other browsers, on made-up profiles of each kind.
-import_test = executable('import-test', 'tests/import-test.cpp', 'src/importer.cpp',
-  qt6.compile_moc(headers: 'src/importer.h', dependencies: dependency('qt6', modules: ['Core', 'Sql'])),
-  dependencies: dependency('qt6', modules: ['Core', 'Sql']),
+import_test = executable('import-test', 'tests/import-test.cpp', 'src/importer.cpp', 'src/safestorage.cpp',
+  qt6.compile_moc(headers: ['src/importer.h', 'src/safestorage.h'], dependencies: dependency('qt6', modules: ['Core', 'Sql', 'DBus'])),
+  dependencies: [dependency('qt6', modules: ['Core', 'Sql', 'DBus']), crypto_dep],
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('import', import_test)
