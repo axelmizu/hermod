@@ -39,13 +39,17 @@ Window {
 
     onActiveChanged: if (active) app.windowActivated(win)
     onClosing: app.windowClosing(win)
+    // The open tabs are saved as they change (Main.saveSessionSoon).
+    onTabsChanged: if (!privateMode) app.saveSessionSoon()
+    onCurrentTabChanged: if (!privateMode) app.saveSessionSoon()
 
     // ---- tabs
 
     function newTab(url, background, afterCurrent, forRequest) {
         const t = tabComponent.createObject(content, { browser: win, profile: win.profile, initialUrl: url || "" })
         const list = tabs.slice()
-        const pos = afterCurrent && currentTab ? list.indexOf(currentTab) + 1 : list.length
+        // Never among the pinned tabs.
+        const pos = Math.max(pinnedCount, afterCurrent && currentTab ? list.indexOf(currentTab) + 1 : list.length)
         list.splice(pos, 0, t)
         tabs = list
         if (!background || !currentTab)
@@ -87,10 +91,80 @@ Window {
         if (list.length === 0)
             win.close()
     }
-    // Moves t to position to in the tab strip.
+    // ---- pinned tabs: small, at the left, reopened at every start.
+    readonly property int pinnedCount: tabs.filter(t => t.pinned).length
+    function pinTab(t, on) {
+        if (!t || t.pinned === on || t.isNewTab && on)
+            return
+        const others = tabs.filter(x => x !== t)
+        const pinned = others.filter(x => x.pinned)
+        t.pinned = on
+        // Last of the pinned ones, or first of the others.
+        const list = others.slice()
+        list.splice(pinned.length, 0, t)
+        tabs = list
+        tabStrip.positionViewAtIndex(tabs.indexOf(t), ListView.Contain)
+        if (Backend.debugConsole())
+            console.log("[tabs]", on ? "pinned" : "unpinned", t.url, "order:", tabs.map(x => (x.pinned ? "*" : "") + x.url).join(" | "))
+    }
+    function togglePin() {
+        if (currentTab)
+            pinTab(currentTab, !currentTab.pinned)
+    }
+    // Right-click on a tab.
+    function showTabMenu(t, x, y) {
+        const items = []
+        if (!t.isNewTab)
+            items.push({ text: t.pinned ? "Unpin tab" : "Pin tab", icon: "pin", action: () => win.pinTab(t, !t.pinned) })
+        if (t.view)
+            items.push({ text: t.view.audioMuted ? "Turn the sound on" : "Mute tab", icon: t.view.audioMuted ? "speaker" : "mute",
+                         action: () => { t.view.audioMuted = !t.view.audioMuted } })
+        items.push({ text: "Move to a new window", icon: "window", enabled: tabs.length > 1, action: () => win.app.moveTabToNewWindow(t, win) })
+        items.push({ separator: true })
+        items.push({ text: "Close tab", icon: "close", action: () => win.closeTab(t) })
+        showMenu(x, y, items)
+    }
+    function showTabSearch() { tabSearch.show() }
+
+    // ---- the current site: dark mode, cookies and stored data
+    function toggleSiteDark() {
+        if (currentTab && !currentTab.isNewTab)
+            currentTab.setDarkMode(!currentTab.darkMode)
+    }
+    // Deletes the site's cookies (example.com and its sub-sites) and this
+    // page's stored data (local storage, databases, caches, service
+    // workers), then reloads.
+    function clearSiteData() {
+        const t = currentTab
+        if (!t || t.isNewTab)
+            return
+        const host = Backend.host(t.url)
+        const cookies = SiteData.clearCookies(profile, host)
+        t.view.runJavaScript("(async () => {"
+            + " try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}"
+            + " try { if (indexedDB.databases) for (const d of await indexedDB.databases()) indexedDB.deleteDatabase(d.name); } catch (e) {}"
+            + " try { for (const k of await caches.keys()) await caches.delete(k); } catch (e) {}"
+            + " try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (e) {}"
+            + " })()", WebEngineScript.ApplicationWorld)
+        if (Backend.debugConsole())
+            console.log("[sitedata] cleared", host, "cookies:", cookies)
+        clearReload.tab = t
+        clearReload.restart()
+        showNotice("Cookies and site data of " + SiteData.siteOf(host) + " cleared")
+    }
+    Timer {
+        id: clearReload
+        property var tab: null
+        interval: 600
+        onTriggered: if (tab && tab.view) tab.view.reload()
+    }
+
+    // Moves t to position to in the tab strip (pinned tabs stay among the
+    // pinned ones, the others after them).
     function moveTab(t, to) {
         const from = tabs.indexOf(t)
-        to = Math.max(0, Math.min(tabs.length - 1, to))
+        to = t.pinned ? Math.max(0, Math.min(pinnedCount - 1, to))
+                      : Math.max(pinnedCount, Math.min(tabs.length - 1, to))
         if (from < 0 || from === to)
             return
         const list = tabs.slice()
@@ -112,7 +186,7 @@ Window {
             app.moveTabToNewWindow(t, win)
             return
         }
-        const step = tabStrip.tabWidth + tabStrip.spacing
+        const step = (t.pinned ? tabStrip.pinnedWidth : tabStrip.tabWidth) + tabStrip.spacing
         moveTab(t, tabs.indexOf(t) + Math.round(dx / step))
     }
     // Takes t out of this window, without closing it (it is moving).
@@ -153,7 +227,7 @@ Window {
             activate(tabs[(tabs.indexOf(currentTab) + step + tabs.length) % tabs.length])
     }
     function sessionTabs() {
-        return tabs.filter(t => !t.isNewTab).map(t => ({ url: t.url, title: t.title }))
+        return tabs.filter(t => !t.isNewTab).map(t => ({ url: t.url, title: t.title, pinned: t.pinned, active: t === currentTab }))
     }
 
     // ---- navigation
@@ -331,10 +405,22 @@ Window {
         ])
     }
 
-    function showNotice(message) {
+    // A short message; with actionText it has a button, and stays until it
+    // is used or closed. A short message over one with a button hides it
+    // only for a moment.
+    function showNotice(message, actionText, action) {
+        if (!action && notice.action && notice.opacity > 0)
+            notice.waiting = { message: noticeText.text, actionText: notice.actionText, action: notice.action }
+        else if (action)
+            notice.waiting = null
         noticeText.text = message
+        notice.actionText = actionText || ""
+        notice.action = action || null
         notice.opacity = 1
-        noticeTimer.restart()
+        if (notice.action)
+            noticeTimer.stop()
+        else
+            noticeTimer.restart()
     }
 
     // ---- right-click menu of a page
@@ -481,10 +567,14 @@ Window {
 
                     ListView {
                         id: tabStrip
-                        readonly property real tabWidth: Math.max(120, Math.min(232, (header.width - 260) / Math.max(1, count) - spacing))
+                        readonly property real pinnedWidth: 40
+                        readonly property int unpinnedCount: count - win.pinnedCount
+                        readonly property real tabWidth: Math.max(120, Math.min(232, (header.width - 300 - win.pinnedCount * (pinnedWidth + spacing))
+                                                                                    / Math.max(1, unpinnedCount) - spacing))
                         Layout.fillHeight: true
                         Layout.leftMargin: 4
-                        Layout.preferredWidth: Math.min(count * (tabWidth + spacing), header.width - 250)
+                        Layout.preferredWidth: Math.min(win.pinnedCount * (pinnedWidth + spacing) + unpinnedCount * (tabWidth + spacing),
+                                                        header.width - 290)
                         orientation: ListView.Horizontal
                         spacing: 4
                         clip: true
@@ -492,19 +582,26 @@ Window {
                         boundsBehavior: Flickable.StopAtBounds
                         model: win.tabs
                         delegate: TabChip {
-                            width: tabStrip.tabWidth
+                            width: modelData.pinned ? tabStrip.pinnedWidth : tabStrip.tabWidth
                             y: (tabStrip.height - height) / 2
                             tab: modelData
                             current: modelData === win.currentTab
                             onActivated: win.activate(modelData)
                             onCloseRequested: win.closeTab(modelData)
                             onDropped: function (dx, dy) { win.tabDropped(modelData, dx, dy) }
+                            onMenuRequested: function (x, y) { win.showTabMenu(modelData, x, y) }
                         }
                     }
                     IconButton {
                         icon: "plus"
                         tip: "New tab (Ctrl+T)"
                         onClicked: win.newTab("")
+                    }
+                    IconButton {
+                        icon: "search"
+                        iconSize: 14
+                        tip: "Search tabs (Ctrl+Shift+A)"
+                        onClicked: win.showTabSearch()
                     }
                     Item {
                         Layout.fillWidth: true
@@ -761,33 +858,76 @@ Window {
     // Short messages at the bottom ("Bookmarked", downloads, …)
     Rectangle {
         id: notice
+        property string actionText: ""
+        property var action: null
+        property var waiting: null
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 26
         z: 20
-        width: noticeText.implicitWidth + 32
-        height: 38
+        width: noticeRow.implicitWidth + (notice.action ? 16 : 32)
+        height: notice.action ? 46 : 38
         radius: 10
         color: Theme.raised
         border.color: Theme.border
         opacity: 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.animMed } }
-        Text {
-            id: noticeText
+        Row {
+            id: noticeRow
             anchors.centerIn: parent
-            color: Theme.text
-            font.pixelSize: Theme.px(13)
+            spacing: 10
+            Text {
+                id: noticeText
+                anchors.verticalCenter: parent.verticalCenter
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            Btn {
+                visible: notice.action !== null
+                anchors.verticalCenter: parent.verticalCenter
+                primary: true
+                text: notice.actionText
+                onClicked: {
+                    const act = notice.action
+                    notice.action = null
+                    notice.opacity = 0
+                    act()
+                }
+            }
+            IconButton {
+                visible: notice.action !== null
+                anchors.verticalCenter: parent.verticalCenter
+                icon: "close"
+                iconSize: 12
+                tip: "Close"
+                onClicked: {
+                    notice.action = null
+                    notice.opacity = 0
+                }
+            }
         }
         Timer {
             id: noticeTimer
             interval: 3200
-            onTriggered: notice.opacity = 0
+            onTriggered: {
+                const w = notice.waiting
+                notice.waiting = null
+                if (w)
+                    win.showNotice(w.message, w.actionText, w.action)
+                else
+                    notice.opacity = 0
+            }
         }
     }
 
     PageMenu {
         id: pageMenu
+    }
+
+    TabSearch {
+        id: tabSearch
+        browser: win
     }
 
     // ---- resizing from the edges
@@ -847,6 +987,7 @@ Window {
     Shortcut { sequence: "Ctrl+P"; onActivated: win.printPage() }
     Shortcut { sequence: "Ctrl+Shift+PgUp"; onActivated: win.moveCurrentTab(-1) }
     Shortcut { sequence: "Ctrl+Shift+PgDown"; onActivated: win.moveCurrentTab(1) }
+    Shortcut { sequence: "Ctrl+Shift+A"; onActivated: win.showTabSearch() }
     Shortcut { sequence: "Ctrl+U"; onActivated: if (win.currentTab && !win.currentTab.isNewTab) win.openInNewTab("view-source:" + win.currentTab.url, false) }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.app.quit() }
     Shortcut { sequences: ["F12", "Ctrl+Shift+I"]; onActivated: win.toggleDevTools() }
@@ -889,12 +1030,26 @@ Window {
         }
         if (action === "openPrivate") {
             app.newWindow([step.argument], true)
+        } else if (action === "openWindow") {
+            app.newWindow(step.argument ? [step.argument] : [], false)
+        } else if (action === "closeNormal") {
+            app.windows.filter(w => !w.privateMode).forEach(w => w.close())
+        } else if (action === "type") {
+            Backend.typeForTest(target, step.argument.replace(/\\n/g, "\n"))
+        } else if (action === "closeCurrent") {
+            if (target.currentTab)
+                target.closeTab(target.currentTab)
+        } else if (action === "tabMenu") {
+            const t = target.tabs[n]
+            if (t)
+                target.showTabMenu(t, 200, 40)
         } else if (action === "closePrivate") {
             app.windows.filter(w => w.privateMode).forEach(w => w.close())
         } else if (action === "click" || action === "drag") {
             const p = step.argument.split(",").map(Number)
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
-        } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate"].indexOf(action) >= 0) {
+        } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate", "togglePin", "showTabSearch",
+                    "toggleSiteDark", "clearSiteData", "toggleBookmark"].indexOf(action) >= 0) {
             target[action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
         } else {
             console.warn("HERMOD_TEST_STEPS: unknown action", step.action)

@@ -63,6 +63,9 @@ public:
     // Sites where the user switched ad blocking off (by host, with subdomains).
     Q_INVOKABLE bool isSiteAllowed(const QString &url) const;
     Q_INVOKABLE void setSiteAllowed(const QString &urlOrHost, bool allowed);
+    // Global Privacy Control: every request says "Sec-GPC: 1" (the request
+    // interceptor is AdBlock's; a profile has only one).
+    Q_INVOKABLE void setGpc(bool on) { m_gpc.store(on, std::memory_order_relaxed); }
     // Requests blocked for the page at pageUrl since it last started loading.
     Q_INVOKABLE int blockedCount(const QString &pageUrl) const;
     Q_INVOKABLE void resetCount(const QString &pageUrl);
@@ -90,6 +93,7 @@ private:
 
     bool m_enabled = true;
     std::atomic<bool> m_enabledFlag { true };
+    std::atomic<bool> m_gpc { true };
     QList<int> m_enabledLists;
     QStringList m_allowed;
     QHash<int, qint64> m_updated;

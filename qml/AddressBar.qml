@@ -295,6 +295,75 @@ Rectangle {
                         ? "Don't type passwords or card numbers here: others on the network could read or change what you send to " + Backend.host(bar.url) + "."
                         : Backend.displayUrl(bar.url)
             }
+
+            // ---- this site: dark mode, other sites' cookies, its data
+            readonly property bool isWeb: bar.scheme === "https" || bar.scheme === "http"
+            Rectangle {
+                visible: parent.isWeb
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                implicitHeight: 1
+                color: Theme.alpha(Theme.border, 0.9)
+            }
+            RowLayout {
+                visible: parent.isWeb
+                Layout.fillWidth: true
+                spacing: 10
+                Icon { name: "moon"; size: 15; color: Theme.subtext }
+                Text {
+                    Layout.fillWidth: true
+                    text: "Dark mode on this site"
+                    color: Theme.text
+                    font.pixelSize: Theme.px(13)
+                }
+                ToggleSwitch {
+                    checked: bar.tab ? bar.tab.darkMode : false
+                    onToggled: bar.browser.toggleSiteDark()
+                }
+            }
+            RowLayout {
+                id: cookieRow
+                readonly property bool allowedHere: {
+                    Prefs.values.thirdPartyCookieSites
+                    return bar.browser ? bar.browser.app.thirdPartyAllowed(Backend.host(bar.url)) : false
+                }
+                visible: parent.isWeb && Prefs.values.blockThirdPartyCookies
+                Layout.fillWidth: true
+                spacing: 10
+                Icon { name: "shield"; size: 15; color: Theme.subtext }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Block other sites' cookies here"
+                        color: Theme.text
+                        font.pixelSize: Theme.px(13)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: cookieRow.allowedHere ? "Allowed on " + SiteData.siteOf(Backend.host(bar.url)) + ": turn it back on if you don't need it"
+                                                    : "If a sign-in or a video inside this page doesn't work, turn this off"
+                        color: Theme.subtext
+                        font.pixelSize: Theme.px(11)
+                    }
+                }
+                ToggleSwitch {
+                    checked: !cookieRow.allowedHere
+                    onToggled: bar.browser.app.setThirdPartyAllowed(Backend.host(bar.url), !cookieRow.allowedHere)
+                }
+            }
+            Btn {
+                visible: parent.isWeb
+                Layout.topMargin: 2
+                danger: true
+                text: "Clear cookies and site data"
+                onClicked: {
+                    siteInfo.close()
+                    bar.browser.clearSiteData()
+                }
+            }
         }
     }
 }

@@ -41,6 +41,7 @@ Popup {
         MenuRow { Layout.fillWidth: true; icon: "plus"; text: "New tab"; shortcut: "Ctrl+T"; onTriggered: menu.run(() => menu.browser.newTab("")) }
         MenuRow { Layout.fillWidth: true; icon: "window"; text: "New window"; shortcut: "Ctrl+N"; onTriggered: menu.run(() => menu.browser.app.newWindow([], false)) }
         MenuRow { Layout.fillWidth: true; icon: "private"; text: "New private window"; shortcut: "Ctrl+Shift+N"; onTriggered: menu.run(() => menu.browser.app.newWindow([], true)) }
+        MenuRow { Layout.fillWidth: true; icon: "search"; text: "Search tabs"; shortcut: "Ctrl+Shift+A"; onTriggered: menu.run(() => menu.browser.showTabSearch()) }
         Separator {}
 
         RowLayout {
@@ -66,6 +67,27 @@ Popup {
             IconButton { icon: "plus"; tip: "Zoom in (Ctrl++)"; enabled: menu.tab && !menu.tab.isNewTab; onClicked: menu.browser.zoom(1) }
             Rectangle { implicitWidth: 1; implicitHeight: 18; color: Theme.alpha(Theme.border, 0.9) }
             IconButton { icon: "expand"; tip: "Full screen (F11)"; onClicked: menu.run(() => menu.browser.toggleFullScreen()) }
+        }
+        // Dark mode for websites is the user's choice, site by site
+        // (or every site, in Settings).
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            implicitHeight: 34
+            spacing: 10
+            visible: menu.tab ? !menu.tab.isNewTab : false
+            Icon { name: "moon"; size: 16; color: Theme.subtext }
+            Text {
+                Layout.fillWidth: true
+                text: "Dark mode on this site"
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            ToggleSwitch {
+                checked: menu.tab ? menu.tab.darkMode : false
+                onToggled: menu.browser.toggleSiteDark()
+            }
         }
         Separator {}
 

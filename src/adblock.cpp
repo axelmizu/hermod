@@ -1250,6 +1250,8 @@ quint8 AdBlocker::pageFlags(const std::shared_ptr<const FilterEngine> &engine, c
 
 void AdBlocker::interceptRequest(QWebEngineUrlRequestInfo &info)
 {
+    if (m_gpc.load(std::memory_order_relaxed))
+        info.setHttpHeader(QByteArrayLiteral("Sec-GPC"), QByteArrayLiteral("1"));
     if (!m_enabledFlag.load(std::memory_order_relaxed))
         return;
     const auto type = info.resourceType();

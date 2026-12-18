@@ -54,6 +54,8 @@ public:
     Q_INVOKABLE QVariantList testSteps() const;
     // A mouse press at one point of window, moves to the other, release.
     Q_INVOKABLE void dragForTest(QObject *window, qreal x1, qreal y1, qreal x2, qreal y2) const;
+    // Types text into window's focused item ("\n" is Return).
+    Q_INVOKABLE void typeForTest(QObject *window, const QString &text) const;
 
     // Address bar text to a URL: a web address, a local path, or a search
     // with searchTemplate (%s is replaced by the text).
@@ -108,6 +110,8 @@ signals:
     // From a second start: open these URLs. mode is "tab",
     // "window" or "private".
     void openRequested(const QStringList &urls, const QString &mode);
+    // SIGTERM, SIGINT or SIGHUP: Hermod should quit (Main.quit saves first).
+    void quitRequested();
 
 private:
     QNetworkAccessManager *m_network = nullptr;

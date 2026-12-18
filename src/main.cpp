@@ -9,6 +9,7 @@
 #include "importer.h"
 #include "notifier.h"
 #include "printer.h"
+#include "sitedata.h"
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -20,10 +21,42 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
+#include <QSocketNotifier>
 #include <QStandardPaths>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 
+#include <csignal>
+#include <sys/socket.h>
 #include <unistd.h>
+
+// SIGTERM, SIGINT or SIGHUP (a shutdown, a logout, Ctrl+C) quit Hermod the
+// normal way, so it saves the open tabs and doesn't take it for a crash.
+// The handler only writes a byte; the quitting happens in the event loop.
+static int signalSockets[2] = { -1, -1 };
+
+static void onQuitSignal(int)
+{
+    const char byte = 1;
+    [[maybe_unused]] const ssize_t written = ::write(signalSockets[1], &byte, 1);
+}
+
+static void quitOnSignals(QGuiApplication &app, Backend &backend)
+{
+    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, signalSockets) != 0)
+        return;
+    auto *notifier = new QSocketNotifier(signalSockets[0], QSocketNotifier::Read, &app);
+    QObject::connect(notifier, &QSocketNotifier::activated, &app, [&backend] {
+        char byte;
+        [[maybe_unused]] const ssize_t got = ::read(signalSockets[0], &byte, 1);
+        emit backend.quitRequested();
+    });
+    struct sigaction action {};
+    action.sa_handler = onQuitSignal;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESTART;
+    for (const int sig : { SIGTERM, SIGINT, SIGHUP })
+        sigaction(sig, &action, nullptr);
+}
 
 // The browser was called Heimdall before 0.1.0, which is also the name of
 // the ValkyrieOS lock screen. Its settings, cookies, extensions, history and
@@ -154,12 +187,14 @@ int main(int argc, char *argv[])
     Notifier notifier;
     Printer printer;
     Importer importer;
+    SiteData siteData;
 
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Backend", &backend);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "AdBlock", &adblock);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Notifier", &notifier);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Printer", &printer);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Importer", &importer);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "SiteData", &siteData);
 
     QQmlApplicationEngine engine;
     // Store.qml's database (QtQuick.LocalStorage names its file after the
@@ -171,5 +206,8 @@ int main(int argc, char *argv[])
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
+    // From here Main.qml answers Backend.quitRequested; before, a signal
+    // ends Hermod the default way.
+    quitOnSignals(app, backend);
     return app.exec();
 }

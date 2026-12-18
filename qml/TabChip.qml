@@ -13,6 +13,10 @@ Rectangle {
     signal closeRequested()
     // Dragged and let go dx, dy away from where it was (BrowserWindow.tabDropped).
     signal dropped(real dx, real dy)
+    // Right-click, at x, y in the window.
+    signal menuRequested(real x, real y)
+    // A pinned tab shows only the site's icon.
+    readonly property bool pinned: tab ? tab.pinned : false
 
     // Where the drag is now; a chip pulled well out of the strip follows the
     // pointer down too, to show it will leave the window.
@@ -41,11 +45,13 @@ Rectangle {
         id: area
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         onPressed: function (mouse) {
             chip.pressedAt = mapToItem(null, mouse.x, mouse.y)
             if (mouse.button === Qt.LeftButton)
                 chip.activated()
+            else if (mouse.button === Qt.RightButton)
+                chip.menuRequested(chip.pressedAt.x, chip.pressedAt.y)
         }
         onClicked: function (mouse) {
             if (mouse.button === Qt.MiddleButton)
@@ -83,10 +89,10 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 10
+        anchors.leftMargin: chip.pinned ? (chip.width - 16) / 2 : 10
         // A sleeping tab (Tab.rest) fades; it wakes when opened.
         opacity: chip.tab && chip.tab.asleep && !chip.current ? 0.55 : 1
-        anchors.rightMargin: 4
+        anchors.rightMargin: chip.pinned ? 0 : 4
         spacing: 7
 
         Item {
@@ -128,6 +134,7 @@ Rectangle {
 
         Text {
             Layout.fillWidth: true
+            visible: !chip.pinned
             text: chip.tab ? chip.tab.title : ""
             elide: Text.ElideRight
             color: chip.current ? Theme.text : Theme.subtext
@@ -135,7 +142,7 @@ Rectangle {
         }
 
         IconButton {
-            visible: chip.view ? (chip.view.recentlyAudible || chip.view.audioMuted) : false
+            visible: !chip.pinned && (chip.view ? (chip.view.recentlyAudible || chip.view.audioMuted) : false)
             implicitWidth: 22
             implicitHeight: 22
             radius: 6
@@ -147,6 +154,7 @@ Rectangle {
         }
 
         IconButton {
+            visible: !chip.pinned
             implicitWidth: 22
             implicitHeight: 22
             radius: 6
