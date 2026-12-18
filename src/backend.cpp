@@ -1,5 +1,6 @@
 #include "backend.h"
 
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -38,11 +39,17 @@ Backend::Backend(QObject *parent)
         reload();
     });
     reload();
+
+    m_wallpaperTimer.setInterval(60 * 1000);
+    connect(&m_wallpaperTimer, &QTimer::timeout, this, &Backend::updateWallpaper);
+    m_wallpaperTimer.start();
+    updateWallpaper();
 }
 
 void Backend::reload()
 {
     QVariantMap os;
+    QStringList folders;
     QFile f(m_path);
     if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
         while (!f.atEnd()) {
@@ -50,18 +57,52 @@ void Backend::reload()
             const qsizetype eq = line.indexOf(QLatin1Char('='));
             if (line.isEmpty() || line.startsWith(QLatin1Char('#')) || eq <= 0)
                 continue;
-            os.insert(line.left(eq).trimmed(), line.mid(eq + 1).trimmed());
+            const QString key = line.left(eq).trimmed();
+            const QString value = line.mid(eq + 1).trimmed();
+            if (key == QLatin1String("wallpaper_folder")) {
+                if (!value.isEmpty())
+                    folders << value;
+                continue;
+            }
+            os.insert(key, value);
         }
     }
-    if (os == m_os)
+    if (os == m_os && folders == m_wallpaperFolders)
         return;
+    const bool osChanged = os != m_os;
     m_os = os;
+    m_wallpaperFolders = folders;
+    updateWallpaper();
+    if (!osChanged)
+        return;
 
     // Sites that offer a dark look use it when the OS theme is dark.
     const bool light = os.value(QStringLiteral("theme")).toString() == QLatin1String("light");
     QGuiApplication::styleHints()->setColorScheme(light ? Qt::ColorScheme::Light
                                                         : Qt::ColorScheme::Dark);
     emit osSettingsChanged();
+}
+
+void Backend::updateWallpaper()
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    const Wallpaper wallpaper = resolveWallpaper(m_os, m_wallpaperFolders, WallpaperPlaces::standard(),
+                                                 now.toSecsSinceEpoch(), now.time().hour());
+    if (wallpaper == m_wallpaper)
+        return;
+    m_wallpaper = wallpaper;
+    emit wallpaperChanged();
+}
+
+QVariantMap Backend::wallpaper() const
+{
+    const auto url = [](const QString &path) {
+        return path.isEmpty() ? QString() : QUrl::fromLocalFile(path).toString();
+    };
+    return { { QStringLiteral("still"), url(m_wallpaper.still) },
+             { QStringLiteral("animated"),
+               m_wallpaper.still.endsWith(QLatin1String(".gif"), Qt::CaseInsensitive) },
+             { QStringLiteral("video"), url(m_wallpaper.video) } };
 }
 
 QString Backend::version() const
