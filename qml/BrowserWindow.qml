@@ -1173,6 +1173,9 @@ Window {
         } else if (action === "hover") {
             const p = step.argument.split(",").map(Number)
             Backend.hoverForTest(target, p[0], p[1])
+        } else if (action === "mousedown" || action === "mousemove" || action === "mouseup" || action === "mousewheel") {
+            const p = step.argument.split(",").map(Number)
+            Backend.mouseForTest(target, action.substring(5), p[0], p[1])
         } else if (action === "click" || action === "drag") {
             const p = step.argument.split(",").map(Number)
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])

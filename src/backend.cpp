@@ -257,9 +257,33 @@ void Backend::dragForTest(QObject *object, qreal x1, qreal y1, qreal x2, qreal y
     };
     send(QEvent::MouseButtonPress, { x1, y1 }, Qt::LeftButton, Qt::LeftButton);
     constexpr int steps = 24;
-    for (int i = 1; i <= steps; ++i)
+    // Qt Quick's drag and drop (bookmarks) sends its move events through the
+    // event queue: each runs before the next move, as with a real mouse.
+    for (int i = 1; i <= steps; ++i) {
         send(QEvent::MouseMove, { x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps }, Qt::NoButton, Qt::LeftButton);
+        QCoreApplication::processEvents();
+    }
     send(QEvent::MouseButtonRelease, { x2, y2 }, Qt::LeftButton, Qt::NoButton);
+}
+
+void Backend::mouseForTest(QObject *object, const QString &kind, qreal x, qreal y) const
+{
+    auto *window = qobject_cast<QWindow *>(object);
+    if (!window)
+        return;
+    static int timestamp = 800000;
+    timestamp += 16;
+    const QPointF p(x, y);
+    if (kind == QLatin1String("down"))
+        qt_handleMouseEvent(window, p, window->mapToGlobal(p), Qt::LeftButton, Qt::LeftButton, QEvent::MouseButtonPress, Qt::NoModifier, timestamp);
+    else if (kind == QLatin1String("move"))
+        qt_handleMouseEvent(window, p, window->mapToGlobal(p), Qt::LeftButton, Qt::NoButton, QEvent::MouseMove, Qt::NoModifier, timestamp);
+    else if (kind == QLatin1String("up"))
+        qt_handleMouseEvent(window, p, window->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease, Qt::NoModifier, timestamp);
+    else if (kind == QLatin1String("wheel")) {
+        QWheelEvent wheel(p, window->mapToGlobal(p), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(window, &wheel);
+    }
 }
 
 void Backend::hoverForTest(QObject *object, qreal x, qreal y) const

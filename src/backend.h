@@ -56,6 +56,9 @@ public:
     Q_INVOKABLE void dragForTest(QObject *window, qreal x1, qreal y1, qreal x2, qreal y2) const;
     // For HERMOD_TEST_STEPS: the pointer moves to x, y, no button down.
     Q_INVOKABLE void hoverForTest(QObject *window, qreal x, qreal y) const;
+    // One step of a drag ("down", "move" or "up" with the left button), to
+    // look at the window in the middle of it; or "wheel" one notch down.
+    Q_INVOKABLE void mouseForTest(QObject *window, const QString &kind, qreal x, qreal y) const;
     // Types text into window's focused item ("\n" is Return).
     Q_INVOKABLE void typeForTest(QObject *window, const QString &text) const;
 
