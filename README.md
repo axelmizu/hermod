@@ -13,7 +13,10 @@ you drag tabs to reorder them or into a window of their own, and tells you
 when a download finishes. Open tabs are saved as you go, so they can come
 back after a crash; tabs can be pinned and searched; dark mode can be turned
 on for the websites you choose; other sites' cookies are blocked and sites
-are asked not to sell your data (Global Privacy Control).
+are asked not to sell your data (Global Privacy Control). Bookmarks can be
+kept in folders; reader view (F9) shows an article alone, and a reading list
+keeps pages for later; Ctrl+Shift+S takes a screenshot of the page, and
+pointing at a tab shows a preview of it.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -22,9 +25,10 @@ history and bookmarks.
 
 ## Build and install
 
-Needs Qt 6 (base, declarative, webengine, multimedia, svg), libpsl, meson and a C++17 compiler.
+Needs Qt 6 (base, declarative, webengine, multimedia, svg), libpsl, OpenSSL (libcrypto), meson and a C++17 compiler.
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
-mode's rules, the paper choice for printing and the cookie site rules.
+mode's rules, the paper choice for printing, the cookie site rules and reader
+view's page.
 
 ```sh
 meson setup build --prefix /usr
@@ -44,3 +48,6 @@ Qt WebEngine's extension support can and can't do.
 
 Apache License 2.0, see [LICENSE](LICENSE). The ad-blocking filter lists are
 AdGuard's (GPL-3.0); Hermod downloads them at run time and doesn't ship them.
+Reader view uses Mozilla's [Readability](https://github.com/mozilla/readability)
+0.6.0, unchanged in `data/readability` (Apache License 2.0, Copyright (c) 2010
+Arc90 Inc; see [its license](data/readability/LICENSE.md)).
