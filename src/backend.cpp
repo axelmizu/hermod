@@ -2,12 +2,14 @@
 #include "https.h"
 #include "reader.h"
 
+#include <QClipboard>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QMouseEvent>
 
 // Exported by Qt GUI for its test library (declared in qtestmouse.h).
@@ -260,6 +262,17 @@ void Backend::dragForTest(QObject *object, qreal x1, qreal y1, qreal x2, qreal y
     send(QEvent::MouseButtonRelease, { x2, y2 }, Qt::LeftButton, Qt::NoButton);
 }
 
+void Backend::hoverForTest(QObject *object, qreal x, qreal y) const
+{
+    auto *window = qobject_cast<QWindow *>(object);
+    if (!window)
+        return;
+    static int timestamp = 500000;
+    timestamp += 16;
+    qt_handleMouseEvent(window, QPointF(x, y), window->mapToGlobal(QPointF(x, y)), Qt::NoButton, Qt::NoButton,
+                        QEvent::MouseMove, Qt::NoModifier, timestamp);
+}
+
 void Backend::typeForTest(QObject *object, const QString &text) const
 {
     auto *window = qobject_cast<QWindow *>(object);
@@ -343,6 +356,31 @@ void Backend::makeDefaultBrowser() const
 void Backend::showInFolder(const QString &filePath) const
 {
     QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(filePath).absolutePath()));
+}
+
+QString Backend::saveScreenshot(const QVariant &image, const QRectF &rect, const QString &host) const
+{
+    QImage picture = image.value<QImage>();
+    if (picture.isNull())
+        return QString();
+    const QRect part = rect.toAlignedRect() & picture.rect();
+    if (!part.isEmpty() && part != picture.rect())
+        picture = picture.copy(part);
+    const QString dir = downloadsDir();
+    QDir().mkpath(dir);
+    // "Screenshot 2026-12-18 15.04.05 example.com.png", never over another file.
+    QString name = QStringLiteral("Screenshot ") + QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"));
+    QString site = host;
+    site.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9.\\-]")), QStringLiteral("-"));
+    if (!site.isEmpty())
+        name += QLatin1Char(' ') + site.left(80);
+    QString path = dir + QLatin1Char('/') + name + QStringLiteral(".png");
+    for (int n = 2; QFileInfo::exists(path) && n < 1000; ++n)
+        path = dir + QLatin1Char('/') + name + QStringLiteral(" (%1).png").arg(n);
+    if (!picture.save(path, "PNG"))
+        return QString();
+    QGuiApplication::clipboard()->setImage(picture);
+    return path;
 }
 
 bool Backend::fileExists(const QString &filePath) const

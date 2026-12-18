@@ -128,6 +128,28 @@ Item {
         onTriggered: tab.checkReaderable()
     }
 
+    // ---- a picture of the page for its tab's hover card, taken now and then
+    // while the tab shows (one out of sight isn't drawn). Kept in memory.
+    property var thumbnail: null   // the ItemGrabResult, which keeps its url working
+    readonly property url thumbnailUrl: thumbnail ? thumbnail.url : ""
+    function captureThumbnail() {
+        if (!visible || isNewTab || crashed || width < 50 || height < 50 || !Prefs.values.tabPreviews)
+            return
+        tab.grabToImage(function (result) { tab.thumbnail = result }, Qt.size(360, Math.round(360 * height / width)))
+    }
+    Timer {
+        id: thumbnailSoon
+        interval: 1200
+        onTriggered: tab.captureThumbnail()
+    }
+    Timer {
+        interval: 15000
+        repeat: true
+        running: tab.visible && !tab.isNewTab && Prefs.values.tabPreviews
+        onTriggered: tab.captureThumbnail()
+    }
+    onIsNewTabChanged: if (isNewTab) thumbnail = null
+
     // ---- Global Privacy Control (Prefs.values.gpc): pages see
     // navigator.globalPrivacyControl; the Sec-GPC header is AdBlock's.
     function applyGpc() {
@@ -173,6 +195,8 @@ Item {
         // A page must be active before it shows (an unloaded one reloads now).
         if (visible && asleep)
             web.lifecycleState = WebEngineView.LifecycleState.Active
+        if (visible)
+            thumbnailSoon.restart()
     }
     // Sites allowed to send notifications must stay awake to send them, and
     // ones allowed the camera, microphone or screen may be in a call.
@@ -376,6 +400,7 @@ Item {
                 tab.record()
                 tab.ensureCosmetics()
                 readerCheck.restart()
+                thumbnailSoon.restart()
                 if (tab.readerWanted) {
                     tab.readerWanted = false
                     tab.openReader()

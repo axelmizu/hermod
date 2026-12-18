@@ -57,8 +57,11 @@ Window {
         return t
     }
     function activate(t, keepFocus) {
-        if (currentTab && currentTab !== t)
+        if (currentTab && currentTab !== t) {
+            // Its last picture, for its card, before it stops being drawn.
+            currentTab.captureThumbnail()
             currentTab.visible = false
+        }
         currentTab = t
         if (!t)
             return
@@ -445,19 +448,56 @@ Window {
     // A short message; with actionText it has a button, and stays until it
     // is used or closed. A short message over one with a button hides it
     // only for a moment.
-    function showNotice(message, actionText, action) {
-        if (!action && notice.action && notice.opacity > 0)
+    // A notice with an action stays until it's closed, unless brief.
+    function showNotice(message, actionText, action, brief) {
+        if (!action && notice.action && !notice.brief && notice.opacity > 0)
             notice.waiting = { message: noticeText.text, actionText: notice.actionText, action: notice.action }
         else if (action)
             notice.waiting = null
         noticeText.text = message
         notice.actionText = actionText || ""
         notice.action = action || null
+        notice.brief = !!brief
         notice.opacity = 1
-        if (notice.action)
+        noticeTimer.interval = notice.action ? 7000 : 3200
+        if (notice.action && !notice.brief)
             noticeTimer.stop()
         else
             noticeTimer.restart()
+    }
+
+    // ---- a tab's card (TabPreview), shown when the pointer rests on it; it
+    // follows the pointer to the next tab at once.
+    property var previewWanted: null   // { tab, chip }
+    function tabHover(t, chip, on) {
+        if (on) {
+            previewWanted = { tab: t, chip: chip }
+            previewHide.stop()
+            if (tabPreview.tab)
+                tabPreview.showFor(t, chip)
+            else if (Prefs.values.tabPreviews)
+                previewDelay.restart()
+        } else if (previewWanted && previewWanted.tab === t) {
+            previewWanted = null
+            previewDelay.stop()
+            previewHide.restart()
+        }
+    }
+    Timer {
+        id: previewDelay
+        interval: 600
+        onTriggered: if (win.previewWanted) tabPreview.showFor(win.previewWanted.tab, win.previewWanted.chip)
+    }
+    Timer {
+        id: previewHide
+        interval: 150
+        onTriggered: if (!win.previewWanted) tabPreview.tab = null
+    }
+
+    // ---- screenshots (ScreenshotOverlay)
+    function takeScreenshot() {
+        if (currentTab)
+            screenshotOverlay.start(currentTab)
     }
 
     // ---- right-click menu of a page
@@ -509,6 +549,7 @@ Window {
                        sep,
                        { text: "Add page to reading list", icon: "glasses", enabled: Store.recordable(tab.url),
                          action: () => addToReadingList(tab.url, tab.title) },
+                       { text: "Take a screenshot", icon: "camera", action: () => takeScreenshot() },
                        { text: "Print…", icon: "file", action: () => printPage(tab) },
                        { text: "Save page as PDF", icon: "file", action: () => savePdf() },
                        { text: "View page source", icon: "", action: () => openInNewTab("view-source:" + tab.url, false) })
@@ -631,6 +672,7 @@ Window {
                             onCloseRequested: win.closeTab(modelData)
                             onDropped: function (dx, dy) { win.tabDropped(modelData, dx, dy) }
                             onMenuRequested: function (x, y) { win.showTabMenu(modelData, x, y) }
+                            onHoverChanged: function (on) { win.tabHover(modelData, this, on) }
                         }
                     }
                     IconButton {
@@ -873,6 +915,11 @@ Window {
                         id: findBar
                         browser: win
                     }
+                    ScreenshotOverlay {
+                        id: screenshotOverlay
+                        anchors.fill: parent
+                        browser: win
+                    }
                 }
 
                 // Clicking beside an open panel closes it.
@@ -906,6 +953,7 @@ Window {
         property string actionText: ""
         property var action: null
         property var waiting: null
+        property bool brief: false
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 26
@@ -975,6 +1023,11 @@ Window {
         browser: win
     }
 
+    TabPreview {
+        id: tabPreview
+        browser: win
+    }
+
     TabSearch {
         id: tabSearch
         browser: win
@@ -1022,6 +1075,7 @@ Window {
     Shortcut { sequences: ["Ctrl+Shift+R", "Shift+F5"]; onActivated: if (win.view) win.view.triggerWebAction(WebEngineView.ReloadAndBypassCache) }
     Shortcut { sequence: "Ctrl+D"; onActivated: win.bookmarkPage() }
     Shortcut { sequences: ["F9", "Ctrl+Alt+R"]; onActivated: win.toggleReader() }
+    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.takeScreenshot() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
     Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.togglePanel("bookmarks") }
     Shortcut { sequence: "Ctrl+J"; onActivated: win.togglePanel("downloads") }
@@ -1096,11 +1150,14 @@ Window {
                 target.showTabMenu(t, 200, 40)
         } else if (action === "closePrivate") {
             app.windows.filter(w => w.privateMode).forEach(w => w.close())
+        } else if (action === "hover") {
+            const p = step.argument.split(",").map(Number)
+            Backend.hoverForTest(target, p[0], p[1])
         } else if (action === "click" || action === "drag") {
             const p = step.argument.split(",").map(Number)
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
         } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate", "togglePin", "showTabSearch",
-                    "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader"].indexOf(action) >= 0) {
+                    "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader", "takeScreenshot"].indexOf(action) >= 0) {
             target[action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
         } else {
             console.warn("HERMOD_TEST_STEPS: unknown action", step.action)

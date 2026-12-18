@@ -18,6 +18,8 @@ QtObject {
         property string searchEngine: "duckduckgo"
         property string startup: "newtab"      // or "restore"
         property bool bookmarksBar: true
+        // A card with the page's title and a picture of it, when pointing at a tab.
+        property bool tabPreviews: true
         // Tabs out of sight for a while are frozen, then unloaded (Tab.rest).
         property bool sleepTabs: true
         // http:// pages are asked for over https://, with a warning before

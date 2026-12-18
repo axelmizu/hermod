@@ -9,6 +9,11 @@ Rectangle {
 
     property var tab
     property bool current: false
+    // The pointer rests on it (not since a click): the window shows its card.
+    property bool pressedSinceEnter: false
+    readonly property bool hovering: area.containsMouse && !pressedSinceEnter && !dragging
+    signal hoverChanged(bool on)
+    onHoveringChanged: hoverChanged(hovering)
     signal activated()
     signal closeRequested()
     // Dragged and let go dx, dy away from where it was (BrowserWindow.tabDropped).
@@ -46,7 +51,9 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+        onContainsMouseChanged: if (!containsMouse) chip.pressedSinceEnter = false
         onPressed: function (mouse) {
+            chip.pressedSinceEnter = true
             chip.pressedAt = mapToItem(null, mouse.x, mouse.y)
             if (mouse.button === Qt.LeftButton)
                 chip.activated()
@@ -84,7 +91,7 @@ Rectangle {
 
     Tip {
         text: chip.tab ? chip.tab.title + (chip.tab.asleep ? " (sleeping)" : "") : ""
-        shown: area.containsMouse
+        shown: area.containsMouse && !Prefs.values.tabPreviews
     }
 
     RowLayout {

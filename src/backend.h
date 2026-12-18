@@ -54,6 +54,8 @@ public:
     Q_INVOKABLE QVariantList testSteps() const;
     // A mouse press at one point of window, moves to the other, release.
     Q_INVOKABLE void dragForTest(QObject *window, qreal x1, qreal y1, qreal x2, qreal y2) const;
+    // For HERMOD_TEST_STEPS: the pointer moves to x, y, no button down.
+    Q_INVOKABLE void hoverForTest(QObject *window, qreal x, qreal y) const;
     // Types text into window's focused item ("\n" is Return).
     Q_INVOKABLE void typeForTest(QObject *window, const QString &text) const;
 
@@ -81,6 +83,10 @@ public:
     Q_INVOKABLE void makeDefaultBrowser() const;
     Q_INVOKABLE void showInFolder(const QString &filePath) const;
     Q_INVOKABLE bool fileExists(const QString &filePath) const;
+    // A screenshot (an ItemGrabResult's image): the part rect of it (in the
+    // image's pixels; all of it if empty) saved as a PNG in Downloads and
+    // copied. Returns the file, or "" if it couldn't be saved.
+    Q_INVOKABLE QString saveScreenshot(const QVariant &image, const QRectF &rect, const QString &host) const;
 
     // Extensions. prepareExtension takes the file or folder the user picked
     // (a path or file:// URL) and returns { path, error }: a .crx file is
