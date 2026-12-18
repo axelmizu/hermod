@@ -1,5 +1,7 @@
 // "example.com wants to use your camera": Allow or Block. A site gets
-// nothing unless you allow it, and the answer is kept until Hermod closes.
+// nothing unless you allow it. Qt remembers the answer for notifications,
+// location, the clipboard and fonts (in private windows until Hermod
+// closes); camera, microphone, screen and mouse lock are asked every time.
 import QtQuick
 import QtQuick.Layouts
 import QtWebEngine

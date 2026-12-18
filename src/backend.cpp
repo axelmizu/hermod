@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "https.h"
 
 #include <QDateTime>
 #include <QDesktopServices>
@@ -6,6 +7,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QMouseEvent>
+
+// Exported by Qt GUI for its test library (declared in qtestmouse.h).
+Q_GUI_EXPORT void qt_handleMouseEvent(QWindow *window, const QPointF &local, const QPointF &global,
+                                      Qt::MouseButtons state, Qt::MouseButton button,
+                                      QEvent::Type type, Qt::KeyboardModifiers mods, int timestamp);
+#include <QWindow>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QNetworkAccessManager>
@@ -218,10 +226,53 @@ QString Backend::importAtStartup() const
     return qEnvironmentVariable("HERMOD_IMPORT");
 }
 
+QVariantList Backend::testSteps() const
+{
+    QVariantList out;
+    for (const QString &step : qEnvironmentVariable("HERMOD_TEST_STEPS").split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        const QStringList parts = step.split(QLatin1Char(':'));
+        if (parts.size() < 2)
+            continue;
+        out.append(QVariantMap { { QStringLiteral("at"), parts.at(0).toInt() },
+                                 { QStringLiteral("action"), parts.at(1) },
+                                 { QStringLiteral("argument"), parts.mid(2).join(QLatin1Char(':')) } });
+    }
+    return out;
+}
+
+void Backend::dragForTest(QObject *object, qreal x1, qreal y1, qreal x2, qreal y2) const
+{
+    auto *window = qobject_cast<QWindow *>(object);
+    if (!window)
+        return;
+    // Through the window system's input path, as Qt's own tests do (events
+    // sent straight to the window skip the press tracking, and moves are lost).
+    static int timestamp = 1000;
+    const auto send = [window](QEvent::Type type, const QPointF &p, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        timestamp += 16;
+        qt_handleMouseEvent(window, p, window->mapToGlobal(p), buttons, button, type, Qt::NoModifier, timestamp);
+    };
+    send(QEvent::MouseButtonPress, { x1, y1 }, Qt::LeftButton, Qt::LeftButton);
+    constexpr int steps = 24;
+    for (int i = 1; i <= steps; ++i)
+        send(QEvent::MouseMove, { x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps }, Qt::NoButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, { x2, y2 }, Qt::LeftButton, Qt::NoButton);
+}
+
 QString Backend::origin(const QString &url) const
 {
     return QUrl(url).adjusted(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment | QUrl::RemoveUserInfo)
             .toString();
+}
+
+bool Backend::isLocalHost(const QString &host) const
+{
+    return Https::isLocalHost(host);
+}
+
+QString Backend::httpsUrl(const QString &url) const
+{
+    return Https::upgradedUrl(url);
 }
 
 int Backend::tabSleepAfter(const QString &step) const

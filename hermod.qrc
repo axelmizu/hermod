@@ -36,6 +36,8 @@
         <file>qml/StoreBar.qml</file>
         <file>qml/DevTools.qml</file>
         <file>qml/ImportView.qml</file>
+        <file>qml/HttpsWarning.qml</file>
+        <file>qml/PermissionsView.qml</file>
         <file alias="store-shim.js">data/store-shim.js</file>
         <file alias="icons/org.valkyrieos.Browser.svg">data/org.valkyrieos.Browser.svg</file>
   </qresource>

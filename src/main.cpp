@@ -8,6 +8,7 @@
 #include "backend.h"
 #include "importer.h"
 #include "notifier.h"
+#include "printer.h"
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -151,11 +152,13 @@ int main(int argc, char *argv[])
 
     AdBlocker adblock;
     Notifier notifier;
+    Printer printer;
     Importer importer;
 
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Backend", &backend);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "AdBlock", &adblock);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Notifier", &notifier);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Printer", &printer);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Importer", &importer);
 
     QQmlApplicationEngine engine;
