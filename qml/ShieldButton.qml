@@ -1,0 +1,168 @@
+// The ad blocking button on the toolbar: a shield with how many ads and
+// trackers were blocked on this page; click for the on/off switches.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Hermod
+
+IconButton {
+    id: shield
+
+    property var browser
+    property string url
+    readonly property bool isWeb: /^https?:/.test(url)
+    readonly property string host: Backend.host(url)
+    readonly property bool siteAllowed: {
+        AdBlock.allowedSites
+        return isWeb && AdBlock.isSiteAllowed(url)
+    }
+    readonly property bool active: AdBlock.enabled && !siteAllowed
+    readonly property int count: {
+        AdBlock.countsVersion
+        return isWeb ? AdBlock.blockedCount(url) : 0
+    }
+
+    function openPopup() { popup.open() }
+
+    icon: "shield"
+    filled: shield.active
+    iconColor: shield.active ? Theme.accent : Theme.subtext
+    checked: popup.opened
+    tip: popup.opened ? "" : !AdBlock.enabled ? "Ad blocking is off"
+        : shield.siteAllowed ? "Ad blocking is off on this site"
+        : !shield.isWeb ? "Ad blocking is on"
+        : shield.count + (shield.count === 1 ? " ad or tracker blocked" : " ads and trackers blocked")
+    onClicked: popup.opened ? popup.close() : popup.open()
+
+    // How many were blocked on this page
+    Rectangle {
+        visible: shield.active && shield.count > 0
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: -1
+        anchors.bottomMargin: 1
+        height: 14
+        width: Math.max(14, badgeText.implicitWidth + 7)
+        radius: 7
+        color: Theme.accent
+        Text {
+            id: badgeText
+            anchors.centerIn: parent
+            text: shield.count > 99 ? "99+" : shield.count
+            color: Theme.accentInk
+            font.pixelSize: 9
+            font.weight: Font.Bold
+        }
+    }
+
+    Popup {
+        id: popup
+        y: shield.height + 6
+        x: shield.width - width // right edge lined up with the button
+        width: 320
+        padding: 16
+
+        background: Rectangle {
+            color: Theme.surface
+            radius: 12
+            border.color: Theme.border
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 12
+
+            // The main switch: every site
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Icon { name: "shield"; size: 20; filled: AdBlock.enabled; color: AdBlock.enabled ? Theme.accent : Theme.subtext }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Ad blocking"
+                        color: Theme.text
+                        font.pixelSize: Theme.px(15)
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        text: AdBlock.enabled ? "On for every site" : "Off for every site"
+                        color: Theme.subtext
+                        font.pixelSize: Theme.px(11)
+                    }
+                }
+                ToggleSwitch {
+                    checked: AdBlock.enabled
+                    onToggled: {
+                        AdBlock.enabled = !AdBlock.enabled
+                        if (shield.isWeb && shield.browser && shield.browser.view)
+                            shield.browser.view.reload()
+                    }
+                }
+            }
+
+            // This page
+            ColumnLayout {
+                visible: AdBlock.enabled && shield.isWeb
+                spacing: 12
+
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.alpha(Theme.border, 0.9) }
+
+                RowLayout {
+                    spacing: 10
+                    Text {
+                        text: shield.siteAllowed ? "–" : shield.count
+                        color: shield.siteAllowed ? Theme.subtext : Theme.accent
+                        font.pixelSize: 30
+                        font.weight: Font.Light
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        color: Theme.subtext
+                        font.pixelSize: Theme.px(12)
+                        text: shield.siteAllowed ? "Nothing is blocked on this site, as you asked."
+                            : !AdBlock.ready ? (AdBlock.updating ? "Getting AdGuard's filter lists…" : "The filter lists aren't ready yet.")
+                            : (shield.count === 1 ? "ad or tracker" : "ads and trackers") + " blocked on this page"
+                    }
+                }
+
+                RowLayout {
+                    spacing: 10
+                    Text {
+                        Layout.fillWidth: true
+                        elide: Text.ElideMiddle
+                        text: "Block ads on " + shield.host
+                        color: Theme.text
+                        font.pixelSize: Theme.px(13)
+                    }
+                    ToggleSwitch {
+                        checked: !shield.siteAllowed
+                        onToggled: {
+                            AdBlock.setSiteAllowed(shield.url, !shield.siteAllowed)
+                            if (shield.browser && shield.browser.view)
+                                shield.browser.view.reload()
+                        }
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: "Switch it off if this site doesn't work properly or asks you to turn off your ad blocker."
+                    color: Theme.subtext
+                    font.pixelSize: Theme.px(11)
+                }
+            }
+
+            Btn {
+                Layout.fillWidth: true
+                text: "Ad blocking settings"
+                onClicked: {
+                    popup.close()
+                    shield.browser.panelPage = "adblock"
+                }
+            }
+        }
+    }
+}

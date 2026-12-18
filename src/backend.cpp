@@ -1,0 +1,399 @@
+#include "backend.h"
+
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QSaveFile>
+#include <QJsonObject>
+#include <QtEndian>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QStyleHints>
+#include <QUrl>
+#include <QtWebEngineCore/QWebEngineCookieStore>
+#include <QtWebEngineCore/qtwebenginecoreglobal.h>
+#include <QtWebEngineQuick/QQuickWebEngineProfile>
+
+static const char *const kDesktopId = "org.valkyrieos.Browser.desktop";
+
+Backend::Backend(QObject *parent)
+    : QObject(parent)
+    , m_path(QDir::homePath() + QStringLiteral("/.config/valkyrie/settings.conf"))
+{
+    // Watch the folder as well: settings are often saved by replacing the file.
+    m_watcher.addPath(QFileInfo(m_path).absolutePath());
+    if (QFile::exists(m_path))
+        m_watcher.addPath(m_path);
+    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, &Backend::reload);
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this]() {
+        if (QFile::exists(m_path) && !m_watcher.files().contains(m_path))
+            m_watcher.addPath(m_path);
+        reload();
+    });
+    reload();
+}
+
+void Backend::reload()
+{
+    QVariantMap os;
+    QFile f(m_path);
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        while (!f.atEnd()) {
+            const QString line = QString::fromUtf8(f.readLine()).trimmed();
+            const qsizetype eq = line.indexOf(QLatin1Char('='));
+            if (line.isEmpty() || line.startsWith(QLatin1Char('#')) || eq <= 0)
+                continue;
+            os.insert(line.left(eq).trimmed(), line.mid(eq + 1).trimmed());
+        }
+    }
+    if (os == m_os)
+        return;
+    m_os = os;
+
+    // Sites that offer a dark look use it when the OS theme is dark.
+    const bool light = os.value(QStringLiteral("theme")).toString() == QLatin1String("light");
+    QGuiApplication::styleHints()->setColorScheme(light ? Qt::ColorScheme::Light
+                                                        : Qt::ColorScheme::Dark);
+    emit osSettingsChanged();
+}
+
+QString Backend::version() const
+{
+    return QStringLiteral(HERMOD_VERSION);
+}
+
+QString Backend::downloadsDir() const
+{
+    return QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+}
+
+QString Backend::screenshotPath() const
+{
+    return qEnvironmentVariable("HERMOD_SCREENSHOT");
+}
+
+int Backend::screenshotDelay() const
+{
+    bool ok = false;
+    const int ms = qEnvironmentVariableIntValue("HERMOD_SCREENSHOT_DELAY", &ok);
+    return ok && ms > 0 ? ms : 2500;
+}
+
+bool Backend::debugConsole() const
+{
+    return qEnvironmentVariableIntValue("HERMOD_DEBUG_CONSOLE") == 1;
+}
+
+QString Backend::screenshotPanel() const
+{
+    return qEnvironmentVariable("HERMOD_SCREENSHOT_PANEL");
+}
+
+QString Backend::searchUrl(const QString &text, const QString &searchTemplate) const
+{
+    QString tmpl = searchTemplate.contains(QLatin1String("%s"))
+            ? searchTemplate
+            : QStringLiteral("https://duckduckgo.com/?q=%s");
+    return tmpl.replace(QLatin1String("%s"),
+                        QString::fromLatin1(QUrl::toPercentEncoding(text.trimmed())));
+}
+
+QString Backend::inputToUrl(const QString &text, const QString &searchTemplate) const
+{
+    const QString t = text.trimmed();
+    if (t.isEmpty())
+        return QString();
+
+    // A full URL. javascript: is left out on purpose: pasted into the address
+    // bar it runs code in the open page, a common trick of scammers.
+    static const QRegularExpression scheme(
+            QStringLiteral("^(https?|file|ftp|about|view-source|data):"),
+            QRegularExpression::CaseInsensitiveOption);
+    if (scheme.match(t).hasMatch())
+        return QUrl::fromUserInput(t).toString(QUrl::FullyEncoded);
+
+    if (t.startsWith(QLatin1Char('/')) || t.startsWith(QLatin1String("~/"))) {
+        const QString path = t.startsWith(QLatin1Char('~')) ? QDir::homePath() + t.mid(1) : t;
+        return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
+    }
+
+    static const QRegularExpression space(QStringLiteral("\\s"));
+    static const QRegularExpression hostLike(QStringLiteral(
+            "^(localhost|\\d{1,3}(\\.\\d{1,3}){3}|\\[[0-9a-fA-F:]+\\]|"
+            "([a-zA-Z0-9-]+\\.)+[a-zA-Z][a-zA-Z0-9-]+)(:\\d{1,5})?([/?#].*)?$"));
+    if (!t.contains(space)) {
+        const QRegularExpressionMatch m = hostLike.match(t);
+        if (m.hasMatch()) {
+            const QString h = m.captured(1);
+            const bool local = h == QLatin1String("localhost") || h.at(0).isDigit()
+                    || h.startsWith(QLatin1Char('['));
+            return QUrl::fromUserInput(QString::fromLatin1(local ? "http://" : "https://") + t)
+                    .toString(QUrl::FullyEncoded);
+        }
+    }
+    return searchUrl(t, searchTemplate);
+}
+
+QString Backend::displayUrl(const QString &url) const
+{
+    const QUrl u(url);
+    if (!u.isValid() || url.isEmpty())
+        return QString();
+    if (u.scheme() == QLatin1String("https") || u.scheme() == QLatin1String("http")) {
+        QString s = u.toDisplayString(QUrl::RemoveScheme | QUrl::StripTrailingSlash);
+        if (s.startsWith(QLatin1String("//")))
+            s.remove(0, 2);
+        // QUrl keeps the slash of a bare site ("example.com/").
+        if (s.endsWith(QLatin1Char('/')) && u.path() == QLatin1String("/") && !u.hasQuery() && !u.hasFragment())
+            s.chop(1);
+        return s;
+    }
+    if (u.isLocalFile())
+        return u.toLocalFile();
+    return u.toDisplayString();
+}
+
+QString Backend::host(const QString &url) const
+{
+    const QUrl u(url);
+    QString h = u.host();
+    if (h.startsWith(QLatin1String("www.")))
+        h.remove(0, 4);
+    return h.isEmpty() ? u.toDisplayString() : h;
+}
+
+QString Backend::localPath(const QString &url) const
+{
+    return QUrl(url).toLocalFile();
+}
+
+void Backend::clearCookies(QObject *profile) const
+{
+    if (auto *p = qobject_cast<QQuickWebEngineProfile *>(profile))
+        p->cookieStore()->deleteAllCookies();
+}
+
+bool Backend::isDefaultBrowser() const
+{
+    QProcess p;
+    p.start(QStringLiteral("xdg-settings"),
+            { QStringLiteral("get"), QStringLiteral("default-web-browser") });
+    if (!p.waitForFinished(2000))
+        return false;
+    return QString::fromUtf8(p.readAllStandardOutput()).trimmed() == QLatin1String(kDesktopId);
+}
+
+void Backend::makeDefaultBrowser() const
+{
+    QProcess::startDetached(QStringLiteral("xdg-settings"),
+                            { QStringLiteral("set"), QStringLiteral("default-web-browser"),
+                              QString::fromLatin1(kDesktopId) });
+}
+
+void Backend::showInFolder(const QString &filePath) const
+{
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(filePath).absolutePath()));
+}
+
+bool Backend::fileExists(const QString &filePath) const
+{
+    return QFileInfo::exists(filePath);
+}
+
+QString Backend::argumentToUrl(const QString &arg)
+{
+    const QFileInfo fi(arg);
+    if (!arg.contains(QLatin1String("://")) && fi.exists())
+        return QUrl::fromLocalFile(fi.absoluteFilePath()).toString(QUrl::FullyEncoded);
+    return QUrl::fromUserInput(arg).toString(QUrl::FullyEncoded);
+}
+
+// ---- extensions
+
+QVariantMap Backend::prepareExtension(const QString &fileOrUrl) const
+{
+    const QString path = fileOrUrl.startsWith(QLatin1String("file:"))
+            ? QUrl(fileOrUrl).toLocalFile() : fileOrUrl;
+    const QFileInfo fi(path);
+    if (!fi.exists())
+        return { { QStringLiteral("error"), QStringLiteral("The file can't be found.") } };
+    if (fi.isDir()) {
+        if (!QFile::exists(path + QStringLiteral("/manifest.json")))
+            return { { QStringLiteral("error"),
+                       QStringLiteral("That folder isn't an extension: it has no manifest.json.") } };
+        return { { QStringLiteral("path"), path } };
+    }
+
+    QFile in(path);
+    if (!in.open(QIODevice::ReadOnly))
+        return { { QStringLiteral("error"), QStringLiteral("The file can't be read.") } };
+    const QByteArray head = in.read(16);
+    if (head.startsWith("PK"))
+        return { { QStringLiteral("path"), path } };
+    if (!head.startsWith("Cr24") || head.size() < 16)
+        return { { QStringLiteral("error"),
+                   QStringLiteral("That isn't an extension file (.zip or .crx).") } };
+
+    // A .crx file is a zip with a signature in front:
+    // version 3: "Cr24", 3, header size, header;
+    // version 2: "Cr24", 2, key size, signature size, key, signature.
+    const auto u32 = [&head](int at) { return qFromLittleEndian<quint32>(head.constData() + at); };
+    qint64 zipStart;
+    if (u32(4) == 3)
+        zipStart = 12 + qint64(u32(8));
+    else if (u32(4) == 2)
+        zipStart = 16 + qint64(u32(8)) + qint64(u32(12));
+    else
+        return { { QStringLiteral("error"), QStringLiteral("This .crx file version isn't supported.") } };
+    if (zipStart >= in.size() || !in.seek(zipStart))
+        return { { QStringLiteral("error"), QStringLiteral("The .crx file is damaged.") } };
+
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString out = dir + QLatin1Char('/') + fi.completeBaseName() + QStringLiteral(".zip");
+    QFile zip(out);
+    if (!zip.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return { { QStringLiteral("error"), QStringLiteral("Hermod couldn't unpack the .crx file.") } };
+    while (!in.atEnd())
+        zip.write(in.read(1 << 20));
+    return { { QStringLiteral("path"), out } };
+}
+
+static QString localizedText(const QString &dir, const QJsonObject &manifest, const QString &text)
+{
+    if (!text.startsWith(QLatin1String("__MSG_")) || !text.endsWith(QLatin1String("__")))
+        return text;
+    const QString key = text.mid(6, text.size() - 8).toLower();
+    QStringList locales;
+    const QString lang = QLocale().name();                       // e.g. en_US
+    locales << lang << lang.section(QLatin1Char('_'), 0, 0)
+            << manifest.value(QStringLiteral("default_locale")).toString() << QStringLiteral("en");
+    for (const QString &loc : std::as_const(locales)) {
+        QFile f(dir + QStringLiteral("/_locales/") + loc + QStringLiteral("/messages.json"));
+        if (loc.isEmpty() || !f.open(QIODevice::ReadOnly))
+            continue;
+        const QJsonObject messages = QJsonDocument::fromJson(f.readAll()).object();
+        for (auto it = messages.begin(); it != messages.end(); ++it)
+            if (it.key().toLower() == key)
+                return it.value().toObject().value(QStringLiteral("message")).toString();
+    }
+    return text;
+}
+
+QVariantMap Backend::extensionManifest(const QString &dir) const
+{
+    QFile f(dir + QStringLiteral("/manifest.json"));
+    if (dir.isEmpty() || !f.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonObject m = QJsonDocument::fromJson(f.readAll()).object();
+
+    // The toolbar icon: the biggest of action.default_icon, else of icons.
+    QString icon;
+    const QJsonValue actionIcon = m.value(QStringLiteral("action")).toObject().value(QStringLiteral("default_icon"));
+    if (actionIcon.isString()) {
+        icon = actionIcon.toString();
+    } else {
+        for (const QJsonObject &set : { actionIcon.toObject(), m.value(QStringLiteral("icons")).toObject() }) {
+            int best = 0;
+            for (auto it = set.begin(); it != set.end(); ++it)
+                if (it.key().toInt() > best) {
+                    best = it.key().toInt();
+                    icon = it.value().toString();
+                }
+            if (!icon.isEmpty())
+                break;
+        }
+    }
+    QString options = m.value(QStringLiteral("options_page")).toString();
+    if (options.isEmpty())
+        options = m.value(QStringLiteral("options_ui")).toObject().value(QStringLiteral("page")).toString();
+
+    return {
+        { QStringLiteral("name"), localizedText(dir, m, m.value(QStringLiteral("name")).toString()) },
+        { QStringLiteral("description"), localizedText(dir, m, m.value(QStringLiteral("description")).toString()) },
+        { QStringLiteral("version"), m.value(QStringLiteral("version")).toString() },
+        { QStringLiteral("manifestVersion"), m.value(QStringLiteral("manifest_version")).toInt() },
+        { QStringLiteral("icon"), icon.isEmpty() ? QString()
+                                                 : QUrl::fromLocalFile(dir + QLatin1Char('/') + icon).toString() },
+        { QStringLiteral("optionsPage"), options },
+        // Blocking rules (what ad blockers use). In Qt WebEngine 6.140 they
+        // don't work: packaged lists never switch on, adding rules never
+        // finishes, and session rules crash the browser.
+        { QStringLiteral("usesBlockingRules"),
+          m.value(QStringLiteral("permissions")).toArray().contains(QStringLiteral("declarativeNetRequest"))
+                  || m.value(QStringLiteral("permissions")).toArray().contains(QStringLiteral("declarativeNetRequestWithHostAccess")) },
+    };
+}
+
+QString Backend::installAtStartup() const
+{
+    return qEnvironmentVariable("HERMOD_INSTALL_EXTENSION");
+}
+
+void Backend::downloadStoreExtension(const QString &storeId)
+{
+    static const QRegularExpression idPattern(QStringLiteral("^[a-p]{32}$"));
+    if (!idPattern.match(storeId).hasMatch()) {
+        emit storeDownloadFinished(storeId, QString(), QStringLiteral("That isn't a Chrome Web Store extension."));
+        return;
+    }
+    if (!m_network) {
+        m_network = new QNetworkAccessManager(this);
+        m_network->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
+    }
+    // The address Chrome uses to fetch an extension; prodversion is the
+    // Chromium version of Hermod's web engine.
+    QUrl url(QStringLiteral("https://clients2.google.com/service/update2/crx"));
+    url.setQuery(QStringLiteral("response=redirect&prod=chromiumcrx&prodchannel=stable&acceptformat=crx3&prodversion=")
+                 + QString::fromLatin1(qWebEngineChromiumVersion())
+                 + QStringLiteral("&x=id%3D") + storeId + QStringLiteral("%26installsource%3Dondemand%26uc"));
+    QNetworkRequest request(url);
+    request.setTransferTimeout(120000);
+    QNetworkReply *reply = m_network->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, storeId]() {
+        reply->deleteLater();
+        const QByteArray body = reply->readAll();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() != QNetworkReply::NoError) {
+            emit storeDownloadFinished(storeId, QString(),
+                                       QStringLiteral("The download failed: ") + reply->errorString());
+            return;
+        }
+        if (status != 200 || !body.startsWith("Cr24")) {
+            emit storeDownloadFinished(storeId, QString(),
+                                       QStringLiteral("Google didn't offer this extension for download. It may have been taken off the store, or be available only in some countries."));
+            return;
+        }
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        QDir().mkpath(dir);
+        const QString path = dir + QStringLiteral("/store-") + storeId + QStringLiteral(".crx");
+        QSaveFile f(path);
+        if (!f.open(QIODevice::WriteOnly) || f.write(body) != body.size() || !f.commit()) {
+            emit storeDownloadFinished(storeId, QString(), QStringLiteral("Hermod couldn't save the download."));
+            return;
+        }
+        emit storeDownloadFinished(storeId, path, QString());
+    });
+}
+
+QString Backend::storeShim(const QString &installedJson) const
+{
+    static const QString source = []() {
+        QFile f(QStringLiteral(":/store-shim.js"));
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    }();
+    // Only a JSON object may go in.
+    const QJsonDocument doc = QJsonDocument::fromJson(installedJson.toUtf8());
+    const QString installed = doc.isObject() ? QString::fromUtf8(doc.toJson(QJsonDocument::Compact)) : QStringLiteral("{}");
+    QString out = source;
+    out.replace(QStringLiteral("@VERSION@"), QString::fromLatin1(qWebEngineChromiumVersion()));
+    out.replace(QStringLiteral("@INSTALLED@"), installed);
+    return out;
+}

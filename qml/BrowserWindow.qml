@@ -1,0 +1,748 @@
+// A Hermod window: tabs in the title bar, the toolbar with the address
+// bar, an optional bookmarks bar, the pages, and the panels over them.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtWebEngine
+import Hermod
+
+Window {
+    id: win
+
+    required property var app
+    property bool privateMode: false
+    readonly property var profile: privateMode ? app.privateProfile : app.persistentProfile
+
+    property var tabs: []
+    property var currentTab: null
+    property var closedTabs: []
+    property string panelPage: ""
+    property bool pageFullScreen: false
+    property int visibilityBeforeFullScreen: Window.Windowed
+
+    readonly property bool fullScreen: visibility === Window.FullScreen
+    readonly property bool maximized: visibility === Window.Maximized
+    readonly property bool showChrome: !fullScreen
+    readonly property int cornerRadius: (maximized || fullScreen) ? 0 : 12
+    readonly property var view: currentTab ? currentTab.view : null
+
+    width: 1280
+    height: 840
+    minimumWidth: 560
+    minimumHeight: 400
+    visible: true
+    color: "transparent"
+    flags: Qt.Window | Qt.FramelessWindowHint
+    title: (currentTab ? currentTab.title + " — " : "") + (privateMode ? "Hermod (private)" : "Hermod")
+
+    onActiveChanged: if (active) app.windowActivated(win)
+    onClosing: app.windowClosing(win)
+
+    // ---- tabs
+
+    function newTab(url, background, afterCurrent, forRequest) {
+        const t = tabComponent.createObject(content, { browser: win, profile: win.profile, initialUrl: url || "" })
+        const list = tabs.slice()
+        const pos = afterCurrent && currentTab ? list.indexOf(currentTab) + 1 : list.length
+        list.splice(pos, 0, t)
+        tabs = list
+        if (!background || !currentTab)
+            activate(t, forRequest)
+        return t
+    }
+    function activate(t, keepFocus) {
+        if (currentTab && currentTab !== t)
+            currentTab.visible = false
+        currentTab = t
+        if (!t)
+            return
+        t.visible = true
+        tabStrip.positionViewAtIndex(tabs.indexOf(t), ListView.Contain)
+        if (findBar.visible)
+            findBar.close()
+        if (keepFocus)
+            return
+        if (t.isNewTab)
+            addressBar.focusAndSelect()
+        else
+            t.view.forceActiveFocus()
+    }
+    function closeTab(t) {
+        const i = tabs.indexOf(t)
+        if (i < 0)
+            return
+        if (!t.isNewTab && !privateMode)
+            closedTabs = closedTabs.concat([t.url]).slice(-25)
+        const list = tabs.slice()
+        list.splice(i, 1)
+        tabs = list
+        if (currentTab === t)
+            activate(list.length ? list[Math.min(i, list.length - 1)] : null)
+        t.destroy()
+        if (list.length === 0)
+            win.close()
+    }
+    function reopenClosedTab() {
+        if (closedTabs.length === 0)
+            return
+        const url = closedTabs[closedTabs.length - 1]
+        closedTabs = closedTabs.slice(0, -1)
+        newTab(url)
+    }
+    function selectTab(i) {
+        if (i >= 0 && i < tabs.length)
+            activate(tabs[i])
+    }
+    function cycleTab(step) {
+        if (tabs.length > 1)
+            activate(tabs[(tabs.indexOf(currentTab) + step + tabs.length) % tabs.length])
+    }
+    function sessionTabs() {
+        return tabs.filter(t => !t.isNewTab).map(t => ({ url: t.url, title: t.title }))
+    }
+
+    // ---- navigation
+
+    function navigate(text) {
+        const url = Backend.inputToUrl(text, Prefs.searchTemplate())
+        if (url !== "")
+            openUrl(url)
+    }
+    function openUrl(url) {
+        if (!currentTab)
+            newTab(url)
+        else {
+            currentTab.view.url = url
+            currentTab.view.forceActiveFocus()
+        }
+    }
+    function openInNewTab(url, background) { newTab(url, background, true) }
+
+    function handleNewWindow(request, fromTab) {
+        // Pop-ups a page opens on its own, without a click, are blocked.
+        if (!request.userInitiated) {
+            showNotice("Blocked a pop-up from " + Backend.host(fromTab.url))
+            return
+        }
+        const t = newTab("", request.destination === WebEngineNewWindowRequest.InNewBackgroundTab, true, true)
+        request.openIn(t.view)
+    }
+
+    function toggleBookmark() {
+        const t = currentTab
+        if (!t || t.isNewTab)
+            return
+        if (Store.isBookmarked(t.url)) {
+            Store.removeBookmark(t.url)
+            showNotice("Bookmark removed")
+        } else {
+            Store.addBookmark(t.url, t.title)
+            showNotice("Bookmarked")
+        }
+    }
+
+    function zoom(step) {
+        if (!view || currentTab.isNewTab)
+            return
+        const levels = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
+        if (step === 0) {
+            view.zoomFactor = 1
+            return
+        }
+        const z = view.zoomFactor
+        if (step > 0)
+            view.zoomFactor = levels.find(l => l > z + 0.001) || levels[levels.length - 1]
+        else
+            view.zoomFactor = levels.slice().reverse().find(l => l < z - 0.001) || levels[0]
+    }
+
+    function savePdf() {
+        if (!view || currentTab.isNewTab)
+            return
+        const name = (currentTab.title || "page").replace(/[\/\\:*?"<>|]/g, "_").substring(0, 80)
+        view.printToPdf(Backend.downloadsDir + "/" + name + ".pdf")
+    }
+
+    function openFind() {
+        if (currentTab && !currentTab.isNewTab)
+            findBar.open()
+    }
+    function findResult(result) { findBar.result(result) }
+
+    function togglePanel(page) {
+        panelPage = panelPage === page ? "" : page
+    }
+
+    // ---- window
+
+    function toggleMaximized() {
+        if (maximized)
+            showNormal()
+        else
+            showMaximized()
+    }
+    function setPageFullScreen(on) {
+        if (on === pageFullScreen)
+            return
+        pageFullScreen = on
+        if (on) {
+            visibilityBeforeFullScreen = fullScreen ? Window.Windowed : visibility
+            showFullScreen()
+        } else if (visibilityBeforeFullScreen === Window.Maximized) {
+            showMaximized()
+        } else {
+            showNormal()
+        }
+    }
+    function toggleFullScreen() {
+        if (pageFullScreen && view) {
+            view.triggerWebAction(WebEngineView.ExitFullScreen)
+        } else if (fullScreen) {
+            if (visibilityBeforeFullScreen === Window.Maximized)
+                showMaximized()
+            else
+                showNormal()
+        } else {
+            visibilityBeforeFullScreen = visibility
+            showFullScreen()
+        }
+    }
+
+    function showMenu(x, y, items) { pageMenu.openAt(x, y, items) }
+
+    function showExtensionsMenu() {
+        const p = extensionsButton.mapToItem(win.contentItem, 0, extensionsButton.height + 4)
+        showMenu(p.x - 270 + extensionsButton.width, p.y, [
+            { text: "Chrome Web Store", icon: "external", action: () => win.newTab(win.app.chromeWebStoreUrl) },
+            { text: "Manage extensions", icon: "puzzle", action: () => win.togglePanel("extensions") }
+        ])
+    }
+
+    function showNotice(message) {
+        noticeText.text = message
+        notice.opacity = 1
+        noticeTimer.restart()
+    }
+
+    // ---- right-click menu of a page
+
+    function showContextMenu(request, tab) {
+        const v = tab.view
+        const link = request.linkUrl.toString()
+        const media = request.mediaUrl.toString()
+        const selection = request.selectedText
+        const items = []
+        const sep = { separator: true }
+
+        if (link !== "") {
+            items.push({ text: "Open link in new tab", icon: "plus", action: () => openInNewTab(link, true) },
+                       { text: "Open link in new window", icon: "window", action: () => app.newWindow([link], false) },
+                       { text: "Open link in private window", icon: "private", action: () => app.newWindow([link], true) },
+                       { text: "Copy link address", icon: "copy", action: () => v.triggerWebAction(WebEngineView.CopyLinkToClipboard) },
+                       { text: "Download link", icon: "download", action: () => v.triggerWebAction(WebEngineView.DownloadLinkToDisk) },
+                       sep)
+        }
+        if (request.mediaType === ContextMenuRequest.MediaTypeImage) {
+            items.push({ text: "Open image in new tab", icon: "external", action: () => openInNewTab(media, true) },
+                       { text: "Copy image", icon: "copy", action: () => v.triggerWebAction(WebEngineView.CopyImageToClipboard) },
+                       { text: "Copy image address", icon: "copy", action: () => v.triggerWebAction(WebEngineView.CopyImageUrlToClipboard) },
+                       { text: "Save image", icon: "download", action: () => v.triggerWebAction(WebEngineView.DownloadImageToDisk) },
+                       sep)
+        }
+        if (request.isContentEditable) {
+            const f = request.editFlags
+            items.push({ text: "Undo", icon: "back", enabled: !!(f & ContextMenuRequest.CanUndo), action: () => v.triggerWebAction(WebEngineView.Undo) },
+                       { text: "Redo", icon: "forward", enabled: !!(f & ContextMenuRequest.CanRedo), action: () => v.triggerWebAction(WebEngineView.Redo) },
+                       sep,
+                       { text: "Cut", icon: "", enabled: !!(f & ContextMenuRequest.CanCut), action: () => v.triggerWebAction(WebEngineView.Cut) },
+                       { text: "Copy", icon: "copy", enabled: !!(f & ContextMenuRequest.CanCopy), action: () => v.triggerWebAction(WebEngineView.Copy) },
+                       { text: "Paste", icon: "", enabled: !!(f & ContextMenuRequest.CanPaste), action: () => v.triggerWebAction(WebEngineView.Paste) },
+                       { text: "Select all", icon: "", enabled: !!(f & ContextMenuRequest.CanSelectAll), action: () => v.triggerWebAction(WebEngineView.SelectAll) })
+        } else if (selection !== "") {
+            const shown = selection.length > 24 ? selection.substring(0, 24) + "…" : selection
+            items.push({ text: "Copy", icon: "copy", action: () => v.triggerWebAction(WebEngineView.Copy) },
+                       { text: "Search " + Prefs.engine().name + " for “" + shown + "”", icon: "search",
+                         action: () => openInNewTab(Backend.searchUrl(selection, Prefs.searchTemplate()), false) })
+        }
+        if (link === "" && media === "" && selection === "" && !request.isContentEditable) {
+            items.push({ text: "Back", icon: "back", enabled: v.canGoBack, action: () => v.goBack() },
+                       { text: "Forward", icon: "forward", enabled: v.canGoForward, action: () => v.goForward() },
+                       { text: "Reload", icon: "reload", action: () => v.reload() },
+                       sep,
+                       { text: "Save page as PDF", icon: "file", action: () => savePdf() },
+                       { text: "View page source", icon: "", action: () => openInNewTab("view-source:" + tab.url, false) })
+        }
+        while (items.length && items[items.length - 1].separator)
+            items.pop()
+        if (items.length === 0)
+            return
+        const p = v.mapToItem(win.contentItem, request.position.x, request.position.y)
+        pageMenu.openAt(p.x, p.y, items)
+    }
+
+    // ---- layout
+
+    Component {
+        id: tabComponent
+        Tab {}
+    }
+
+    Rectangle {
+        id: frame
+        anchors.fill: parent
+        radius: win.cornerRadius
+        color: Theme.alpha(Theme.bg, Theme.windowOpacity)
+        border.width: win.cornerRadius > 0 ? 1 : 0
+        border.color: win.privateMode ? Theme.alpha(Theme.violet, 0.7) : Theme.alpha(Theme.border, 0.95)
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: frame.border.width
+            spacing: 0
+
+            // Title bar: Hermod's rune, the tabs, and the window buttons.
+            Item {
+                id: header
+                Layout.fillWidth: true
+                Layout.preferredHeight: 44
+                visible: win.showChrome
+
+                DragHandler {
+                    target: null
+                    onActiveChanged: if (active) win.startSystemMove()
+                }
+                TapHandler {
+                    onDoubleTapped: win.toggleMaximized()
+                }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 8
+                    anchors.topMargin: 6
+                    spacing: 6
+
+                    Text {
+                        text: "ᚼ"
+                        color: win.privateMode ? Theme.violet : Theme.accent
+                        font.pixelSize: 20
+                    }
+                    Rectangle {
+                        visible: win.privateMode
+                        implicitHeight: 22
+                        implicitWidth: privateLabel.implicitWidth + 16
+                        radius: 11
+                        color: Theme.alpha(Theme.violet, 0.22)
+                        Text {
+                            id: privateLabel
+                            anchors.centerIn: parent
+                            text: "Private"
+                            color: Theme.violet
+                            font.pixelSize: Theme.px(11)
+                            font.weight: Font.DemiBold
+                        }
+                    }
+
+                    ListView {
+                        id: tabStrip
+                        readonly property real tabWidth: Math.max(120, Math.min(232, (header.width - 260) / Math.max(1, count) - spacing))
+                        Layout.fillHeight: true
+                        Layout.leftMargin: 4
+                        Layout.preferredWidth: Math.min(count * (tabWidth + spacing), header.width - 250)
+                        orientation: ListView.Horizontal
+                        spacing: 4
+                        clip: true
+                        interactive: contentWidth > width
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: win.tabs
+                        delegate: TabChip {
+                            width: tabStrip.tabWidth
+                            y: (tabStrip.height - height) / 2
+                            tab: modelData
+                            current: modelData === win.currentTab
+                            onActivated: win.activate(modelData)
+                            onCloseRequested: win.closeTab(modelData)
+                        }
+                    }
+                    IconButton {
+                        icon: "plus"
+                        tip: "New tab (Ctrl+T)"
+                        onClicked: win.newTab("")
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                    }
+                    IconButton {
+                        icon: "minus"
+                        iconSize: 14
+                        tip: "Minimize"
+                        onClicked: win.showMinimized()
+                    }
+                    IconButton {
+                        icon: win.maximized ? "restore" : "maximize"
+                        iconSize: 13
+                        tip: win.maximized ? "Restore" : "Maximize"
+                        onClicked: win.toggleMaximized()
+                    }
+                    IconButton {
+                        icon: "close"
+                        iconSize: 14
+                        danger: true
+                        tip: "Close window"
+                        onClicked: win.close()
+                    }
+                }
+            }
+
+            // Toolbar
+            Item {
+                id: toolbar
+                Layout.fillWidth: true
+                Layout.preferredHeight: 46
+                visible: win.showChrome
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    spacing: 2
+
+                    IconButton {
+                        icon: "back"
+                        enabled: win.view ? win.view.canGoBack : false
+                        tip: "Back (Alt+Left)"
+                        onClicked: win.view.goBack()
+                    }
+                    IconButton {
+                        icon: "forward"
+                        enabled: win.view ? win.view.canGoForward : false
+                        tip: "Forward (Alt+Right)"
+                        onClicked: win.view.goForward()
+                    }
+                    IconButton {
+                        icon: win.view && win.view.loading ? "close" : "reload"
+                        iconSize: win.view && win.view.loading ? 14 : 16
+                        enabled: win.currentTab ? !win.currentTab.isNewTab : false
+                        tip: win.view && win.view.loading ? "Stop" : "Reload (F5)"
+                        onClicked: win.view.loading ? win.view.stop() : win.view.reload()
+                    }
+                    AddressBar {
+                        id: addressBar
+                        browser: win
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        Layout.rightMargin: 6
+                    }
+                    ShieldButton {
+                        id: shieldButton
+                        browser: win
+                        url: win.currentTab ? win.currentTab.url : ""
+                    }
+                    Repeater {
+                        id: extensionButtons
+                        model: win.privateMode ? [] : win.app.extensions.filter(e => e.enabled)
+                        delegate: ExtensionButton {
+                            ext: modelData
+                            browser: win
+                        }
+                    }
+                    IconButton {
+                        id: extensionsButton
+                        visible: !win.privateMode
+                        icon: "puzzle"
+                        checked: win.panelPage === "extensions"
+                        tip: "Extensions"
+                        onClicked: win.showExtensionsMenu()
+                    }
+                    IconButton {
+                        id: downloadsButton
+                        icon: "download"
+                        checked: win.panelPage === "downloads"
+                        iconColor: win.app.activeDownloads > 0 ? Theme.accent : Theme.text
+                        tip: "Downloads (Ctrl+J)"
+                        onClicked: win.togglePanel("downloads")
+                        Rectangle {
+                            visible: win.app.activeDownloads > 0
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 3
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 18
+                            height: 3
+                            radius: 1.5
+                            color: Theme.alpha(Theme.text, 0.15)
+                            Rectangle {
+                                height: parent.height
+                                radius: 1.5
+                                width: parent.width * win.app.downloadProgress
+                                color: Theme.accent
+                            }
+                        }
+                    }
+                    IconButton {
+                        id: menuButton
+                        icon: "menu"
+                        checked: mainMenu.opened
+                        tip: "Menu"
+                        onClicked: mainMenu.opened ? mainMenu.close() : mainMenu.open()
+                        MainMenu {
+                            id: mainMenu
+                            browser: win
+                            x: menuButton.width - width
+                            y: menuButton.height + 6
+                        }
+                    }
+                }
+
+                // Loading progress
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    height: 2
+                    radius: 1
+                    color: Theme.accent
+                    visible: win.view ? win.view.loading : false
+                    width: win.view ? parent.width * win.view.loadProgress / 100 : 0
+                    Behavior on width { NumberAnimation { duration: Theme.animMed } }
+                }
+            }
+
+            // Bookmarks bar
+            Item {
+                id: bookmarksBar
+                readonly property var items: {
+                    Store.bookmarksVersion
+                    return Store.bookmarks()
+                }
+                Layout.fillWidth: true
+                Layout.preferredHeight: 32
+                visible: win.showChrome && Prefs.values.bookmarksBar && items.length > 0
+
+                ListView {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    orientation: ListView.Horizontal
+                    spacing: 2
+                    clip: true
+                    interactive: contentWidth > width
+                    model: bookmarksBar.items
+                    delegate: Rectangle {
+                        y: 2
+                        height: 26
+                        width: Math.min(bookmarkRow.implicitWidth + 18, 200)
+                        radius: 7
+                        color: bookmarkArea.containsMouse ? Theme.alpha(Theme.text, 0.08) : "transparent"
+                        Row {
+                            id: bookmarkRow
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: 9
+                            spacing: 6
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "star"
+                                filled: true
+                                size: 11
+                                color: Theme.accent
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, 160)
+                                elide: Text.ElideRight
+                                text: modelData.title || Backend.host(modelData.url)
+                                color: Theme.text
+                                font.pixelSize: Theme.px(12)
+                            }
+                        }
+                        MouseArea {
+                            id: bookmarkArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                            onClicked: function (mouse) {
+                                if (mouse.button === Qt.MiddleButton)
+                                    win.openInNewTab(modelData.url, true)
+                                else
+                                    win.openUrl(modelData.url)
+                            }
+                        }
+                        Tip { text: modelData.url; shown: bookmarkArea.containsMouse }
+                    }
+                }
+            }
+
+            // Pages
+            Item {
+                id: contentArea
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                Rectangle {
+                    id: contentCard
+                    anchors.fill: parent
+                    anchors.margins: win.showChrome ? 6 : 0
+                    anchors.topMargin: win.showChrome ? 2 : 0
+                    radius: win.showChrome ? 8 : 0
+                    color: Theme.surface
+                    clip: true
+
+                    Item {
+                        id: content
+                        anchors.fill: parent
+                    }
+                    FindBar {
+                        id: findBar
+                        browser: win
+                    }
+                }
+
+                // Clicking beside an open panel closes it.
+                Rectangle {
+                    anchors.fill: contentCard
+                    radius: contentCard.radius
+                    color: Theme.alpha(Theme.bg, 0.3)
+                    opacity: win.panelPage !== "" ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: Theme.animMed } }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: win.panelPage = ""
+                    }
+                }
+                SidePanel {
+                    browser: win
+                    anchors.top: contentCard.top
+                    anchors.bottom: contentCard.bottom
+                    anchors.right: contentCard.right
+                    anchors.margins: 8
+                    width: Math.min(400, contentCard.width - 48)
+                }
+            }
+        }
+    }
+
+    // Short messages at the bottom ("Bookmarked", downloads, …)
+    Rectangle {
+        id: notice
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 26
+        z: 20
+        width: noticeText.implicitWidth + 32
+        height: 38
+        radius: 10
+        color: Theme.raised
+        border.color: Theme.border
+        opacity: 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.animMed } }
+        Text {
+            id: noticeText
+            anchors.centerIn: parent
+            color: Theme.text
+            font.pixelSize: Theme.px(13)
+        }
+        Timer {
+            id: noticeTimer
+            interval: 3200
+            onTriggered: notice.opacity = 0
+        }
+    }
+
+    PageMenu {
+        id: pageMenu
+    }
+
+    // ---- resizing from the edges
+
+    component Edge: MouseArea {
+        property int edges: 0
+        z: 50
+        enabled: win.visibility === Window.Windowed
+        onPressed: win.startSystemResize(edges)
+    }
+    Edge { edges: Qt.LeftEdge; cursorShape: Qt.SizeHorCursor; width: 5; anchors { left: parent.left; top: parent.top; bottom: parent.bottom; topMargin: 10; bottomMargin: 10 } }
+    Edge { edges: Qt.RightEdge; cursorShape: Qt.SizeHorCursor; width: 5; anchors { right: parent.right; top: parent.top; bottom: parent.bottom; topMargin: 10; bottomMargin: 10 } }
+    Edge { edges: Qt.TopEdge; cursorShape: Qt.SizeVerCursor; height: 4; anchors { top: parent.top; left: parent.left; right: parent.right; leftMargin: 10; rightMargin: 10 } }
+    Edge { edges: Qt.BottomEdge; cursorShape: Qt.SizeVerCursor; height: 5; anchors { bottom: parent.bottom; left: parent.left; right: parent.right; leftMargin: 10; rightMargin: 10 } }
+    Edge { edges: Qt.TopEdge | Qt.LeftEdge; cursorShape: Qt.SizeFDiagCursor; width: 10; height: 10; anchors { top: parent.top; left: parent.left } }
+    Edge { edges: Qt.TopEdge | Qt.RightEdge; cursorShape: Qt.SizeBDiagCursor; width: 10; height: 10; anchors { top: parent.top; right: parent.right } }
+    Edge { edges: Qt.BottomEdge | Qt.LeftEdge; cursorShape: Qt.SizeBDiagCursor; width: 10; height: 10; anchors { bottom: parent.bottom; left: parent.left } }
+    Edge { edges: Qt.BottomEdge | Qt.RightEdge; cursorShape: Qt.SizeFDiagCursor; width: 10; height: 10; anchors { bottom: parent.bottom; right: parent.right } }
+
+    // ---- keyboard shortcuts
+
+    Shortcut { sequence: "Ctrl+T"; onActivated: win.newTab("") }
+    Shortcut { sequences: ["Ctrl+W", "Ctrl+F4"]; onActivated: if (win.currentTab) win.closeTab(win.currentTab) }
+    Shortcut { sequence: "Ctrl+Shift+T"; onActivated: win.reopenClosedTab() }
+    Shortcut { sequence: "Ctrl+N"; onActivated: win.app.newWindow([], false) }
+    Shortcut { sequence: "Ctrl+Shift+N"; onActivated: win.app.newWindow([], true) }
+    Shortcut { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; onActivated: win.cycleTab(1) }
+    Shortcut { sequences: ["Ctrl+Shift+Tab", "Ctrl+Backtab", "Ctrl+PgUp"]; onActivated: win.cycleTab(-1) }
+    Shortcut { sequence: "Ctrl+1"; onActivated: win.selectTab(0) }
+    Shortcut { sequence: "Ctrl+2"; onActivated: win.selectTab(1) }
+    Shortcut { sequence: "Ctrl+3"; onActivated: win.selectTab(2) }
+    Shortcut { sequence: "Ctrl+4"; onActivated: win.selectTab(3) }
+    Shortcut { sequence: "Ctrl+5"; onActivated: win.selectTab(4) }
+    Shortcut { sequence: "Ctrl+6"; onActivated: win.selectTab(5) }
+    Shortcut { sequence: "Ctrl+7"; onActivated: win.selectTab(6) }
+    Shortcut { sequence: "Ctrl+8"; onActivated: win.selectTab(7) }
+    Shortcut { sequence: "Ctrl+9"; onActivated: win.selectTab(win.tabs.length - 1) }
+    Shortcut { sequences: ["Ctrl+L", "Alt+D", "F6"]; onActivated: addressBar.focusAndSelect() }
+    Shortcut { sequences: ["Alt+Left", StandardKey.Back]; onActivated: if (win.view) win.view.goBack() }
+    Shortcut { sequences: ["Alt+Right", StandardKey.Forward]; onActivated: if (win.view) win.view.goForward() }
+    Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: if (win.view) win.view.reload() }
+    Shortcut { sequences: ["Ctrl+Shift+R", "Shift+F5"]; onActivated: if (win.view) win.view.triggerWebAction(WebEngineView.ReloadAndBypassCache) }
+    Shortcut { sequence: "Ctrl+D"; onActivated: win.toggleBookmark() }
+    Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
+    Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.togglePanel("bookmarks") }
+    Shortcut { sequence: "Ctrl+J"; onActivated: win.togglePanel("downloads") }
+    Shortcut { sequence: "Ctrl+,"; onActivated: win.togglePanel("settings") }
+    Shortcut { sequence: "Ctrl+Shift+E"; onActivated: win.togglePanel("extensions") }
+    Shortcut { sequence: "Ctrl+Shift+B"; onActivated: Prefs.values.bookmarksBar = !Prefs.values.bookmarksBar }
+    Shortcut { sequence: "Ctrl+F"; onActivated: win.openFind() }
+    Shortcut { sequences: ["F3", "Ctrl+G"]; onActivated: findBar.visible ? findBar.search(false) : win.openFind() }
+    Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; onActivated: if (findBar.visible) findBar.search(true) }
+    Shortcut { sequences: ["Ctrl+=", "Ctrl++", StandardKey.ZoomIn]; onActivated: win.zoom(1) }
+    Shortcut { sequences: ["Ctrl+-", StandardKey.ZoomOut]; onActivated: win.zoom(-1) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: win.zoom(0) }
+    Shortcut { sequence: "F11"; onActivated: win.toggleFullScreen() }
+    Shortcut { sequence: "Ctrl+P"; onActivated: win.savePdf() }
+    Shortcut { sequence: "Ctrl+U"; onActivated: if (win.currentTab && !win.currentTab.isNewTab) win.openInNewTab("view-source:" + win.currentTab.url, false) }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: win.app.quit() }
+    // Esc leaves a page's full screen (a video, say); otherwise it belongs to the page.
+    Shortcut { sequence: "Escape"; enabled: win.pageFullScreen; onActivated: win.view.triggerWebAction(WebEngineView.ExitFullScreen) }
+
+    // HERMOD_SCREENSHOT: save this window as a picture and quit.
+    Timer {
+        id: extensionPopupTimer
+        interval: screenshotTimer.interval / 2
+        onTriggered: {
+            if (Backend.screenshotPanel === "shield")
+                shieldButton.openPopup()
+            else if (Backend.screenshotPanel === "extmenu")
+                win.showExtensionsMenu()
+            else if (extensionButtons.count > 0)
+                extensionButtons.itemAt(0).openPopup()
+        }
+    }
+    Timer {
+        id: screenshotTimer
+        interval: Backend.screenshotDelay()
+        onTriggered: win.contentItem.grabToImage(function (result) {
+            result.saveToFile(Backend.screenshotPath)
+            Qt.quit()
+        })
+    }
+    Component.onCompleted: {
+        if (Backend.screenshotPath !== "" && app.windows.length <= 1) {
+            if (Backend.screenshotPanel === "menu")
+                Qt.callLater(() => mainMenu.open())
+            else if (["extpopup", "shield", "extmenu"].indexOf(Backend.screenshotPanel) >= 0)
+                extensionPopupTimer.start()
+            else if (Backend.screenshotPanel !== "")
+                panelPage = Backend.screenshotPanel
+            screenshotTimer.start()
+        }
+    }
+}

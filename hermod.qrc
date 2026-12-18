@@ -1,0 +1,40 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/">
+    <file>qml/qmldir</file>
+    <file>qml/AddressBar.qml</file>
+    <file>qml/BookmarksView.qml</file>
+    <file>qml/BrowserWindow.qml</file>
+    <file>qml/Btn.qml</file>
+    <file>qml/CertWarning.qml</file>
+    <file>qml/DownloadsView.qml</file>
+    <file>qml/ExtensionButton.qml</file>
+    <file>qml/ExtensionPopup.qml</file>
+    <file>qml/ExtensionsView.qml</file>
+    <file>qml/FindBar.qml</file>
+    <file>qml/HistoryView.qml</file>
+    <file>qml/IconButton.qml</file>
+    <file>qml/Icon.qml</file>
+    <file>qml/MainMenu.qml</file>
+    <file>qml/Main.qml</file>
+    <file>qml/MenuRow.qml</file>
+    <file>qml/NewTabPage.qml</file>
+    <file>qml/PageMenu.qml</file>
+    <file>qml/PermissionBar.qml</file>
+    <file>qml/Prefs.qml</file>
+    <file>qml/SearchField.qml</file>
+    <file>qml/SettingsView.qml</file>
+    <file>qml/SidePanel.qml</file>
+    <file>qml/Store.qml</file>
+    <file>qml/TabChip.qml</file>
+    <file>qml/Tab.qml</file>
+    <file>qml/Theme.qml</file>
+    <file>qml/Tip.qml</file>
+    <file>qml/ToggleSwitch.qml</file>
+        <file>qml/ShieldButton.qml</file>
+        <file>qml/AdBlockView.qml</file>
+        <file>qml/StoreBar.qml</file>
+        <file alias="store-shim.js">data/store-shim.js</file>
+        <file alias="icons/org.valkyrieos.Browser.svg">data/org.valkyrieos.Browser.svg</file>
+  </qresource>
+</RCC>

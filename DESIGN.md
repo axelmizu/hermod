@@ -1,0 +1,156 @@
+# Hermod — Browser (ValkyrieOS)
+
+Name: Hermod (Hermóðr), the messenger of the gods, who rode between the
+worlds. Follows the OS convention "<Norse name> — <function>". App id and
+desktop file: org.valkyrieos.Browser. Program: valkyrie-browser, with the
+alias hermod (like valkyrie-music and bragi). Logo rune: ᚼ (U+16BC, h).
+The shell already uses runes, e.g. ᚹ.
+
+Until 0.1.0 it was called Heimdall, which is also the name of the
+ValkyrieOS lock screen (valkyrie-lock installs /usr/bin/heimdall). On its
+first start Hermod moves ~/.config/valkyrieos/heimdall.conf and
+~/.local/share/valkyrieos/heimdall (with QtWebEngine/heimdall inside) to the
+new name, unless a Heimdall is still open. The history and bookmarks
+database keeps its old name "heimdall", since its file name comes from it.
+
+## Theme (from valkyrie-settings and quickshell/Theme.qml)
+Read ~/.config/valkyrie/settings.conf (key=value) and watch it:
+theme, accent, text_size (percent), window_opacity (percent).
+Order of each palette: bg, surface, raised, border, text, subtext.
+- dark (default): #0D0F14 #161A22 #222834 #2E3440 #ECEFF4 #A3B1C2
+- aurora: #0F1B22 #142630 #1D3440 #2A4652 #ECEFF4 #A9C6C6
+- light: #ECEFF4 #E5E9F0 #D8DEE9 #C3CCDA #2E3440 #4C566A (inferred)
+- high contrast: #000000 #1A1A1A #262626 #FFFFFF #FFFFFF #E6E6E6 (inferred)
+Accents: ice #88C0D0, aurora #8FBCBB, green #A3BE8C, amber #EBCB8B,
+ember #D08770, crimson #BF616A, violet #B48EAD.
+Fonts: Inter when it is installed, otherwise Noto Sans; JetBrainsMono Nerd Font
+for mono. Radii 8/10/12, font sizes 11-13 px, rows 28-30 px, animations
+140/240/340 ms. Apps are frameless and draw their own header.
+
+## Plan
+C++ main plus QML, built with meson. Qt 6.12 and qt6-webengine.
+No changes to the engine.
+- main.cpp: QtWebEngineQuick::initialize, setDesktopFileName, single
+  instance over QLocalServer (forwards URLs), a Backend QObject (moc)
+  with osSettings and a watcher, clearCookies(profile) and
+  urlFromInput(text).
+- QML: frameless window with tabs in the header and min/max/close;
+  startSystemMove/startSystemResize; address bar with lock icon and
+  suggestions (history and bookmarks in LocalStorage SQLite); QML
+  new-tab page; bookmarks bar; history, bookmarks and downloads panels;
+  find in page; zoom; themed context menu; fullscreen; private window
+  (off-the-record profile); settings in QtCore Settings (search engine,
+  default DuckDuckGo; startup page).
+- Safety: permission prompts denied by default and remembered in memory
+  only; certificate errors rejected, with "continue" only behind
+  Advanced. There is no Safe Browsing, so tell the user to keep Firefox
+  for banking.
+- Installs bin/valkyrie-browser, the bin/hermod alias,
+  share/applications/org.valkyrieos.Browser.desktop and a hicolor icon
+  (in ValkyrieOS from its pacman package, under /usr). Do not set it as
+  the default browser without asking.
+
+## Extensions (added 2026-12-17)
+
+Qt WebEngine 6.10+ has `QWebEngineExtensionManager` (`profile.extensionManager`):
+install from a .zip or folder (Hermod also unpacks .crx), Manifest V3 only,
+not in off-the-record profiles. Installed extensions load **switched off** at
+every start, so Hermod keeps the ids switched on in `enabledExtensions`
+(hermod.conf) and switches them back on as they load. Popups: the
+extension's `actionPopupUrl` in a WebEngineView with the same profile.
+
+What the engine provides (checked with a probe extension, Qt WebEngine 6.140.1):
+alarms, declarativeNetRequest (see below), i18n, management, offscreen, runtime,
+storage, tabs (only `update`), webRequest. Missing: tabs (rest), windows,
+action, contextMenus, scripting, userScripts, webNavigation, cookies, permissions.
+
+declarativeNetRequest is present but broken in 6.140.1, so no MV3 ad blocker
+works (tested with AdGuard 5.6.3 chrome-mv3.zip and a minimal probe):
+- static rulesets from the manifest never switch on (`getEnabledRulesets()` → []);
+- `updateEnabledRulesets` and `updateDynamicRules` never resolve;
+- `updateSessionRules` crashes the browser process (SIGSEGV in libQt6WebEngineCore).
+The Extensions panel warns on extensions that ask for declarativeNetRequest.
+AdGuard additionally stops at startup on `chrome.tabs.onUpdated` (missing).
+Re-test after Qt WebEngine updates.
+
+Test hooks: HERMOD_INSTALL_EXTENSION=<zip|crx|folder> installs at startup;
+HERMOD_DEBUG_CONSOLE=1 prints pages' console messages;
+HERMOD_SCREENSHOT_DELAY=<ms>; HERMOD_SCREENSHOT_PANEL=extensions|extpopup.
+Note: if your DNS already blocks ad domains (Pi-hole and the like), map
+them to real IPs to test blocking, with Chromium's
+"--host-resolver-rules=MAP host ip,..." (quoted inside QTWEBENGINE_CHROMIUM_FLAGS).
+
+## Ad blocking and Chrome Web Store (added 2026-12-17)
+
+**Ad blocking is built in** (src/adblock.cpp), because extensions can't block
+here (declarativeNetRequest is broken in Qt WebEngine 6.140.1, see above).
+- `AdBlocker` is a `QWebEngineUrlRequestInterceptor` on both profiles. It
+  never blocks the page itself. Third-party checks use libpsl.
+- Lists come from AdGuard (GPL-3.0), filters.adtidy.org/extension/chromium/filters/<id>.txt.
+  Base (2) and Tracking Protection (3) are on by default. Social (4),
+  Cookie Notices (18), Popups (19) and Other Annoyances (21) are optional.
+  They are cached in ~/.local/share/valkyrieos/hermod/adblock, checked 3 s
+  after start and then every 6 h, and downloaded again when older than 4 days.
+- Supported rules: `||host^`, patterns with `* ^ | ||`, `@@` exceptions,
+  types, `third-party`, `domain=`, `important`, `badfilter`, page exceptions
+  (`$document`, `$generichide`, `$elemhide`, `$specifichide`, `$urlblock`),
+  and `##`, `#@#`, `#$#` hiding rules.
+- Skipped: regex rules, redirect, removeparam, csp, `$$`, `#?#`
+  extended CSS, and `#%#` scriptlets. So no YouTube video ads.
+- Hiding is one constructed style sheet, added in an isolated world at
+  document creation. If the page loaded before the lists, it is added late.
+- Measured with Base + Tracking: 672k rules, 0.5 s to load on a worker
+  thread, about 51 MB, about 20 µs per request. Requests wait for the first
+  load (at most 3 s).
+- Settings are in hermod.conf `[adblock]`: enabled, lists, allowedSites,
+  updated/<id>.
+- AdGuard's own lists switch off generic hiding on 127.0.0.1 and localhost.
+  To test hiding, map a made-up name: `MAP adtest.example 127.0.0.1` in
+  `--host-resolver-rules`.
+- Result: the 9-script ad test went from 0/9 (no blocking, or the AdGuard
+  extension) to 9/9 blocked, and jQuery still loads.
+
+**Chrome Web Store.** On chromewebstore.google.com/detail/... pages, StoreBar
+offers "Add to Hermod".
+- `Backend::downloadStoreExtension` fetches the CRX the way Chrome does
+  (clients2.google.com/service/update2/crx, prodversion = engine's Chromium
+  version). It is then installed like a file.
+- Qt gives the extension its own id. `Prefs.storeExtensions` maps
+  storeId:extensionId.
+- No automatic updates.
+- Store items Google no longer serves (for example Manifest V2 uBlock
+  Origin) get a clear error. The bar is hidden on the store's /error pages.
+- Tested: Dark Reader installs, but it doesn't run. It needs Chrome
+  extension features Qt lacks.
+- Test hook: HERMOD_INSTALL_EXTENSION=<32-letter store id>. The screenshot
+  panel "shield" opens the shield popup.
+- Toolbar (after user feedback): the ad blocking shield is its own toolbar
+  button with a count badge. It is always shown, and its popup has the main
+  on/off switch plus the per-site switch. A puzzle-piece button opens a menu
+  with "Chrome Web Store" and "Manage extensions" (hidden in private
+  windows). There is also a store button at the top of the Extensions panel
+  and a "Chrome Web Store" row in the ☰ menu.
+- **The store's own button works** (data/store-shim.js).
+  - Why the store said "Item currently unavailable": it installs through
+    `chrome.webstorePrivate`, which only Google Chrome has (and Edge, Brave,
+    Opera, which reimplement it). The store also sees the brand "Chromium",
+    not "Google Chrome".
+  - On chromewebstore.google.com, Hermod adds a stand-in in the page's
+    main world at document creation. It is not added in private windows.
+  - Stand-in answers: getExtensionStatus, getFullChromeVersion,
+    isInIncognitoMode, getReferrerChain, shouldShowEnterprisePromotionBanner,
+    beginInstallWithManifest3 and completeInstall. It also replaces
+    `chrome.management` getAll, get and uninstall with store ids, and the
+    onInstalled/onUninstalled/onEnabled/onDisabled events. The store waits
+    for onInstalled before its button turns into "Remove from Chrome".
+  - Talking to Hermod: the stand-in sends console messages. Tab accepts
+    them only from `userscript:hermod-store` on the store host. Hermod
+    replies with runJavaScript, calling `__hermodStore.reply`.
+  - Every install or removal needs the user's click in StoreBar. A
+    completeInstall that wasn't approved in Hermod is refused.
+  - If the store doesn't call getExtensionStatus within 4 s (Google changed
+    something), StoreBar falls back to its own "Add to Hermod" button.
+  - Tested: add, cancel, remove; the store's button state follows along.
+- Testing: test copies must get their own TMPDIR. Otherwise they find the
+  user's running Hermod (single-instance socket /tmp/hermod-<uid>) and
+  open their URL there.

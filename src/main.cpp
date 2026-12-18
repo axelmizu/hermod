@@ -1,0 +1,162 @@
+// Hermod — Browser, for ValkyrieOS.
+//
+// One process serves every window: a second start hands its URLs
+// to the running one over a local socket and exits, so that two processes
+// never share the same browser profile on disk.
+
+#include "adblock.h"
+#include "backend.h"
+
+#include <QCommandLineParser>
+#include <QDir>
+#include <QFileInfo>
+#include <QFont>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QQmlApplicationEngine>
+#include <QStandardPaths>
+#include <QtWebEngineQuick/qtwebenginequickglobal.h>
+
+#include <unistd.h>
+
+// The browser was called Heimdall before 0.1.0, which is also the name of
+// the ValkyrieOS lock screen. Its settings, cookies, extensions, history and
+// bookmarks move once to the new name. Returns false while a Heimdall is
+// still open, since two browsers must never use the same profile.
+static bool moveFromHeimdall()
+{
+    const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+            + QStringLiteral("/valkyrieos/");
+    const QString oldConfig = config + QStringLiteral("heimdall.conf");
+    const QString newConfig = config + QStringLiteral("hermod.conf");
+    const QString oldData = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+            + QStringLiteral("/valkyrieos/heimdall");
+    const QString newData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+
+    const bool moveConfig = QFileInfo::exists(oldConfig) && !QFileInfo::exists(newConfig);
+    const bool moveData = QFileInfo::exists(oldData) && !QFileInfo::exists(newData);
+    if (!moveConfig && !moveData)
+        return true;
+
+    QLocalSocket heimdall;
+    heimdall.connectToServer(QStringLiteral("heimdall-%1").arg(getuid()));
+    if (heimdall.waitForConnected(500))
+        return false;
+
+    if (moveConfig && !QFile::rename(oldConfig, newConfig))
+        qWarning("Couldn't move %s to %s", qPrintable(oldConfig), qPrintable(newConfig));
+    if (moveData) {
+        if (!QDir().rename(oldData, newData)) {
+            qWarning("Couldn't move %s to %s", qPrintable(oldData), qPrintable(newData));
+        } else {
+            // The web profile's folder is named after its storage name.
+            const QString oldProfile = newData + QStringLiteral("/QtWebEngine/heimdall");
+            const QString newProfile = newData + QStringLiteral("/QtWebEngine/hermod");
+            if (QFileInfo::exists(oldProfile) && !QFileInfo::exists(newProfile)
+                && !QDir().rename(oldProfile, newProfile))
+                qWarning("Couldn't move %s to %s", qPrintable(oldProfile), qPrintable(newProfile));
+        }
+    }
+    return true;
+}
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication::setOrganizationName(QStringLiteral("valkyrieos"));
+    QCoreApplication::setApplicationName(QStringLiteral("hermod"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(HERMOD_VERSION));
+    // Every control is drawn by Hermod itself; the Basic style is the one
+    // made for that.
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+
+    QtWebEngineQuick::initialize();
+    QGuiApplication app(argc, argv);
+    QGuiApplication::setDesktopFileName(QStringLiteral("org.valkyrieos.Browser"));
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/org.valkyrieos.Browser.svg")));
+
+    // The ValkyrieOS font: Inter when it is installed, Noto Sans otherwise.
+    QFont font = QGuiApplication::font();
+    font.setFamily(QFontDatabase::families().contains(QStringLiteral("Inter"))
+                           ? QStringLiteral("Inter")
+                           : QStringLiteral("Noto Sans"));
+    QGuiApplication::setFont(font);
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("Hermod — Browser"));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    const QCommandLineOption newWindow(QStringLiteral("new-window"),
+                                       QStringLiteral("Open a new window."));
+    const QCommandLineOption privateWindow(QStringLiteral("private"),
+                                           QStringLiteral("Open a new private window."));
+    parser.addOption(newWindow);
+    parser.addOption(privateWindow);
+    parser.addPositionalArgument(QStringLiteral("urls"), QStringLiteral("Pages to open."),
+                                 QStringLiteral("[url...]"));
+    parser.process(app);
+
+    QStringList urls;
+    for (const QString &arg : parser.positionalArguments())
+        urls << Backend::argumentToUrl(arg);
+    const QString mode = parser.isSet(privateWindow) ? QStringLiteral("private")
+            : parser.isSet(newWindow)                ? QStringLiteral("window")
+                                                     : QStringLiteral("tab");
+
+    const QString serverName = QStringLiteral("hermod-%1").arg(getuid());
+    {
+        QLocalSocket socket;
+        socket.connectToServer(serverName);
+        if (socket.waitForConnected(500)) {
+            QByteArray message = mode.toUtf8();
+            for (const QString &url : std::as_const(urls))
+                message += '\n' + url.toUtf8();
+            socket.write(message);
+            socket.waitForBytesWritten(2000);
+            socket.disconnectFromServer();
+            return 0;
+        }
+    }
+
+    if (!moveFromHeimdall()) {
+        qCritical("Heimdall is still open. Close it, then start Hermod again: "
+                  "Hermod takes over its settings, history and bookmarks.");
+        return 1;
+    }
+
+    Backend backend;
+
+    QLocalServer::removeServer(serverName);
+    QLocalServer server;
+    server.setSocketOptions(QLocalServer::UserAccessOption);
+    server.listen(serverName);
+    QObject::connect(&server, &QLocalServer::newConnection, &server, [&server, &backend]() {
+        while (QLocalSocket *client = server.nextPendingConnection()) {
+            QObject::connect(client, &QLocalSocket::disconnected, client, [client, &backend]() {
+                const QStringList lines =
+                        QString::fromUtf8(client->readAll()).split(QLatin1Char('\n'));
+                QStringList requested;
+                for (qsizetype i = 1; i < lines.size(); ++i)
+                    if (!lines.at(i).isEmpty())
+                        requested << lines.at(i);
+                emit backend.openRequested(requested, lines.value(0, QStringLiteral("tab")));
+                client->deleteLater();
+            });
+        }
+    });
+
+    AdBlocker adblock;
+
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Backend", &backend);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "AdBlock", &adblock);
+
+    QQmlApplicationEngine engine;
+    engine.setInitialProperties({ { QStringLiteral("startupUrls"), urls },
+                                  { QStringLiteral("startupMode"), mode } });
+    engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
+    if (engine.rootObjects().isEmpty())
+        return 1;
+    return app.exec();
+}

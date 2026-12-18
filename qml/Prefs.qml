@@ -1,0 +1,36 @@
+// Hermod's own settings, kept in ~/.config/valkyrieos/hermod.conf.
+pragma Singleton
+import QtQuick
+import QtCore
+
+QtObject {
+    readonly property var engines: [
+        { id: "duckduckgo", name: "DuckDuckGo", url: "https://duckduckgo.com/?q=%s" },
+        { id: "google", name: "Google", url: "https://www.google.com/search?q=%s" },
+        { id: "bing", name: "Bing", url: "https://www.bing.com/search?q=%s" },
+        { id: "brave", name: "Brave Search", url: "https://search.brave.com/search?q=%s" },
+        { id: "startpage", name: "Startpage", url: "https://www.startpage.com/do/search?q=%s" },
+        { id: "ecosia", name: "Ecosia", url: "https://www.ecosia.org/search?q=%s" }
+    ]
+
+    property Settings values: Settings {
+        category: "browser"
+        property string searchEngine: "duckduckgo"
+        property string startup: "newtab"      // or "restore"
+        property bool bookmarksBar: true
+        // Ids of the extensions switched on, comma-separated. Qt loads every
+        // installed extension switched off, so Hermod switches these on.
+        property string enabledExtensions: ""
+        // Extensions added from the Chrome Web Store: "storeId:extensionId,...".
+        property string storeExtensions: ""
+    }
+
+    function engine() {
+        for (const e of engines)
+            if (e.id === values.searchEngine)
+                return e
+        return engines[0]
+    }
+    function searchTemplate() { return engine().url }
+    function isSearchUrl(url) { return url.indexOf(engine().url.split("%s")[0]) === 0 }
+}

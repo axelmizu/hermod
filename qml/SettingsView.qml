@@ -1,0 +1,264 @@
+import QtQuick
+import QtQuick.Layouts
+import Hermod
+
+Flickable {
+    id: view
+
+    property var browser
+    property bool isDefault: Backend.isDefaultBrowser()
+    property string cleared: ""
+
+    component Heading: Text {
+        Layout.fillWidth: true
+        Layout.topMargin: 6
+        color: Theme.subtext
+        font.pixelSize: Theme.px(11)
+        font.weight: Font.DemiBold
+        font.capitalization: Font.AllUppercase
+        font.letterSpacing: 1
+    }
+    component Choice: Rectangle {
+        id: choice
+        property string text
+        property bool selected: false
+        signal picked()
+        Layout.fillWidth: true
+        implicitHeight: 34
+        radius: 8
+        color: choiceArea.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 8
+            spacing: 10
+            Rectangle {
+                implicitWidth: 16
+                implicitHeight: 16
+                radius: 8
+                color: "transparent"
+                border.width: 2
+                border.color: choice.selected ? Theme.accent : Theme.subtext
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 8
+                    height: 8
+                    radius: 4
+                    color: Theme.accent
+                    visible: choice.selected
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: choice.text
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+        }
+        MouseArea {
+            id: choiceArea
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: choice.picked()
+        }
+    }
+    component Toggle: Rectangle {
+        id: toggle
+        property string text
+        property bool checked: false
+        signal toggled()
+        Layout.fillWidth: true
+        implicitHeight: 36
+        radius: 8
+        color: toggleArea.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
+            Text {
+                Layout.fillWidth: true
+                text: toggle.text
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            Rectangle {
+                implicitWidth: 36
+                implicitHeight: 20
+                radius: 10
+                color: toggle.checked ? Theme.accent : Theme.alpha(Theme.text, 0.18)
+                Rectangle {
+                    width: 16
+                    height: 16
+                    radius: 8
+                    y: 2
+                    x: toggle.checked ? parent.width - width - 2 : 2
+                    color: toggle.checked ? Theme.accentInk : Theme.text
+                    Behavior on x { NumberAnimation { duration: Theme.animFast } }
+                }
+            }
+        }
+        MouseArea {
+            id: toggleArea
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: toggle.toggled()
+        }
+    }
+
+    function done(what) {
+        cleared = what
+        clearedTimer.restart()
+    }
+
+    clip: true
+    contentHeight: column.implicitHeight
+    boundsBehavior: Flickable.StopAtBounds
+
+    Timer { id: clearedTimer; interval: 3000; onTriggered: view.cleared = "" }
+
+    ColumnLayout {
+        id: column
+        width: view.width
+        spacing: 4
+
+        Heading { text: "Search engine" }
+        Repeater {
+            model: Prefs.engines
+            delegate: Choice {
+                text: modelData.name
+                selected: Prefs.values.searchEngine === modelData.id
+                onPicked: Prefs.values.searchEngine = modelData.id
+            }
+        }
+
+        Heading { text: "When Hermod starts" }
+        Choice {
+            text: "Open a new tab"
+            selected: Prefs.values.startup !== "restore"
+            onPicked: Prefs.values.startup = "newtab"
+        }
+        Choice {
+            text: "Continue where you left off"
+            selected: Prefs.values.startup === "restore"
+            onPicked: Prefs.values.startup = "restore"
+        }
+
+        Heading { text: "Appearance" }
+        Toggle {
+            text: "Show the bookmarks bar"
+            checked: Prefs.values.bookmarksBar
+            onToggled: Prefs.values.bookmarksBar = !Prefs.values.bookmarksBar
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Colours, accent and text size follow Frigg — Settings."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+
+        Heading { text: "Default browser" }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            visible: view.isDefault
+            text: "Hermod opens your links."
+            color: Theme.text
+            font.pixelSize: Theme.px(13)
+        }
+        Btn {
+            Layout.leftMargin: 8
+            visible: !view.isDefault
+            text: "Open links with Hermod"
+            onClicked: {
+                Backend.makeDefaultBrowser()
+                defaultCheck.restart()
+            }
+            Timer { id: defaultCheck; interval: 1500; onTriggered: view.isDefault = Backend.isDefaultBrowser() }
+        }
+
+        Heading { text: "Ad blocking" }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: AdBlock.enabled ? "On: Hermod blocks ads and trackers with AdGuard's filter lists." : "Off."
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            Btn {
+                text: "Lists and sites"
+                onClicked: view.browser.panelPage = "adblock"
+            }
+        }
+
+        Heading { text: "Privacy" }
+        Flow {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            spacing: 8
+            Btn {
+                text: "Clear history"
+                onClicked: { Store.clearHistory(); view.done("History cleared.") }
+            }
+            Btn {
+                text: "Clear cookies"
+                onClicked: { Backend.clearCookies(view.browser.app.persistentProfile); view.done("Cookies cleared: you are signed out of websites.") }
+            }
+            Btn {
+                text: "Clear cached files"
+                onClicked: { view.browser.app.persistentProfile.clearHttpCache(); view.done("Cached files cleared.") }
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            visible: view.cleared !== ""
+            wrapMode: Text.WordWrap
+            text: view.cleared
+            color: Theme.success
+            font.pixelSize: Theme.px(12)
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Sites must ask before they use your camera, microphone, location or notifications, and the answer is forgotten when Hermod closes. Hermod has no scam-site check like Firefox's, so use Firefox for banking."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+
+        Heading { text: "About" }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.bottomMargin: 12
+            spacing: 14
+            Text {
+                text: "ᚼ"
+                color: Theme.accent
+                font.pixelSize: 40
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+                Text {
+                    text: "Hermod — Browser " + Backend.version
+                    color: Theme.text
+                    font.pixelSize: Theme.px(14)
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: "Named after the messenger of the gods, who rode between the nine worlds. Made for ValkyrieOS; the web engine is Qt WebEngine (Chromium)."
+                    color: Theme.subtext
+                    font.pixelSize: Theme.px(12)
+                }
+            }
+        }
+    }
+}

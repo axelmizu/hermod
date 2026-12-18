@@ -1,0 +1,73 @@
+// Line icons drawn as vector paths on a 24-unit grid, coloured like text.
+import QtQuick
+import QtQuick.Shapes
+
+Item {
+    id: icon
+
+    property string name
+    property color color: Theme.text
+    property real size: 16
+    property real strokeWidth: 1.9
+    property bool filled: false
+
+    implicitWidth: size
+    implicitHeight: size
+
+    readonly property var paths: ({
+        "back": "M15 18L9 12L15 6",
+        "forward": "M9 18L15 12L9 6",
+        "up": "M6 15L12 9L18 15",
+        "down": "M6 9L12 15L18 9",
+        "reload": "M20.5 12A8.5 8.5 0 1 1 12 3.5C14.4 3.5 16.6 4.5 18.2 6.1L20.5 8.5M20.5 3.5V8.5H15.5",
+        "close": "M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5",
+        "plus": "M12 5V19M5 12H19",
+        "minus": "M5.5 12H18.5",
+        "star": "M12 3.6L14.6 8.9L20.4 9.7L16.2 13.8L17.2 19.6L12 16.9L6.8 19.6L7.8 13.8L3.6 9.7L9.4 8.9Z",
+        "download": "M12 4V15M7.5 10.5L12 15L16.5 10.5M5 19.5H19",
+        "menu": "M4.5 7H19.5M4.5 12H19.5M4.5 17H19.5",
+        "lock": "M8 11V8A4 4 0 0 1 16 8V11M6.5 11H17.5V20H6.5Z",
+        "warning": "M12 4L21 19.5H3ZM12 10V13.8M12 16.6V16.8",
+        "search": "M10.5 4A6.5 6.5 0 1 0 10.5 17A6.5 6.5 0 1 0 10.5 4ZM15.4 15.4L20 20",
+        "history": "M3.5 12A8.5 8.5 0 1 0 12 3.5C9.6 3.5 7.4 4.5 5.8 6.1L3.5 8.5M3.5 3.5V8.5H8.5M12 7.5V12L15 14",
+        "bookmark": "M7 4H17V20L12 16L7 20Z",
+        "sliders": "M4 7H13M17 7H20M15 5V9M4 17H7M11 17H20M9 15V19",
+        "private": "M3.5 10.5H20.5M6.5 10.5L8.5 5H15.5L17.5 10.5M4 16A3 3 0 1 0 10 16A3 3 0 1 0 4 16ZM14 16A3 3 0 1 0 20 16A3 3 0 1 0 14 16ZM10 16H14",
+        "window": "M4 5H20V19H4ZM4 9H20",
+        "maximize": "M6.5 6.5H17.5V17.5H6.5Z",
+        "restore": "M9 9H18V18H9ZM6 15V6H15",
+        "expand": "M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15",
+        "globe": "M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12ZM3.5 9H20.5M3.5 15H20.5M12 3C9.2 6 9.2 18 12 21C14.8 18 14.8 6 12 3",
+        "folder": "M3.5 6.5H9.5L11.5 8.5H20.5V18.5H3.5Z",
+        "file": "M14 3.5H6.5V20.5H17.5V7ZM14 3.5V7H17.5",
+        "trash": "M4.5 7H19.5M9.5 7V4.5H14.5V7M6.5 7L7.5 19.5H16.5L17.5 7",
+        "shield": "M12 3L19.5 6V11.5C19.5 16 16.3 19.4 12 21C7.7 19.4 4.5 16 4.5 11.5V6Z",
+        "copy": "M8.5 8.5H19.5V19.5H8.5ZM15.5 8.5V4.5H4.5V15.5H8.5",
+        "external": "M13.5 4.5H19.5V10.5M19.5 4.5L11 13M17.5 14V19.5H4.5V6.5H10",
+        "check": "M5 12.5L10 17.5L19 7",
+        "pause": "M9 6V18M15 6V18",
+        "play": "M8 5.5L18.5 12L8 18.5Z",
+        "speaker": "M4 9.5H7.5L12 5.5V18.5L7.5 14.5H4ZM15.5 9A4 4 0 0 1 15.5 15M18 6.5A7.5 7.5 0 0 1 18 17.5",
+        "mute": "M4 9.5H7.5L12 5.5V18.5L7.5 14.5H4ZM16 9.5L21 14.5M21 9.5L16 14.5",
+        "spinner": "M12 3.5A8.5 8.5 0 0 1 20.5 12",
+        "puzzle": "M5 8.5H9V7A2 2 0 0 1 13 7V8.5H17V12.5H18.5A2 2 0 0 1 18.5 16.5H17V20H13V18.5A2 2 0 0 0 9 18.5V20H5V16H6.5A2 2 0 0 0 6.5 12H5Z",
+        "home": "M4 11L12 4.5L20 11M6.5 9V19.5H17.5V9"
+    })
+
+    Shape {
+        width: 24
+        height: 24
+        anchors.centerIn: parent
+        scale: icon.size / 24
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+            strokeColor: icon.color
+            strokeWidth: icon.strokeWidth
+            fillColor: icon.filled ? icon.color : "transparent"
+            capStyle: ShapePath.RoundCap
+            joinStyle: ShapePath.RoundJoin
+            PathSvg { path: icon.paths[icon.name] || "" }
+        }
+    }
+}

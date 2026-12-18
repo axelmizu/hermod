@@ -1,0 +1,31 @@
+singleton Theme 1.0 Theme.qml
+singleton Prefs 1.0 Prefs.qml
+singleton Store 1.0 Store.qml
+AddressBar 1.0 AddressBar.qml
+BookmarksView 1.0 BookmarksView.qml
+BrowserWindow 1.0 BrowserWindow.qml
+Btn 1.0 Btn.qml
+CertWarning 1.0 CertWarning.qml
+DownloadsView 1.0 DownloadsView.qml
+FindBar 1.0 FindBar.qml
+HistoryView 1.0 HistoryView.qml
+Icon 1.0 Icon.qml
+IconButton 1.0 IconButton.qml
+MainMenu 1.0 MainMenu.qml
+MenuRow 1.0 MenuRow.qml
+NewTabPage 1.0 NewTabPage.qml
+PageMenu 1.0 PageMenu.qml
+PermissionBar 1.0 PermissionBar.qml
+SearchField 1.0 SearchField.qml
+SettingsView 1.0 SettingsView.qml
+SidePanel 1.0 SidePanel.qml
+Tab 1.0 Tab.qml
+TabChip 1.0 TabChip.qml
+Tip 1.0 Tip.qml
+ExtensionButton 1.0 ExtensionButton.qml
+ExtensionPopup 1.0 ExtensionPopup.qml
+ExtensionsView 1.0 ExtensionsView.qml
+ToggleSwitch 1.0 ToggleSwitch.qml
+ShieldButton 1.0 ShieldButton.qml
+AdBlockView 1.0 AdBlockView.qml
+StoreBar 1.0 StoreBar.qml

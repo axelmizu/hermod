@@ -1,0 +1,87 @@
+// Hermod: the small native part of the browser. It reads the ValkyrieOS
+// settings (theme, accent, text size) and follows their changes, turns what
+// is typed in the address bar into a URL, and does the few things QML cannot.
+#pragma once
+
+#include <QFileSystemWatcher>
+#include <QObject>
+#include <QStringList>
+#include <QVariantMap>
+
+class QNetworkAccessManager;
+
+class Backend : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap osSettings READ osSettings NOTIFY osSettingsChanged)
+    Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(QString downloadsDir READ downloadsDir CONSTANT)
+    Q_PROPERTY(QString screenshotPath READ screenshotPath CONSTANT)
+    Q_PROPERTY(QString screenshotPanel READ screenshotPanel CONSTANT)
+
+public:
+    explicit Backend(QObject *parent = nullptr);
+
+    QVariantMap osSettings() const { return m_os; }
+    QString version() const;
+    QString downloadsDir() const;
+    // For checking the look without a screen: HERMOD_SCREENSHOT=file.png
+    // saves the first window and quits; HERMOD_SCREENSHOT_PANEL opens a
+    // panel (history, bookmarks, downloads, settings or menu) first.
+    QString screenshotPath() const;
+    QString screenshotPanel() const;
+    Q_INVOKABLE int screenshotDelay() const;
+    // HERMOD_DEBUG_CONSOLE=1: print pages' console messages to stderr.
+    Q_INVOKABLE bool debugConsole() const;
+
+    // Address bar text to a URL: a web address, a local path, or a search
+    // with searchTemplate (%s is replaced by the text).
+    Q_INVOKABLE QString inputToUrl(const QString &text, const QString &searchTemplate) const;
+    // A URL as shown in the address bar while it is not being edited.
+    Q_INVOKABLE QString displayUrl(const QString &url) const;
+    Q_INVOKABLE QString host(const QString &url) const;
+    Q_INVOKABLE QString localPath(const QString &url) const;
+    Q_INVOKABLE QString searchUrl(const QString &text, const QString &searchTemplate) const;
+
+    Q_INVOKABLE void clearCookies(QObject *profile) const;
+    Q_INVOKABLE bool isDefaultBrowser() const;
+    Q_INVOKABLE void makeDefaultBrowser() const;
+    Q_INVOKABLE void showInFolder(const QString &filePath) const;
+    Q_INVOKABLE bool fileExists(const QString &filePath) const;
+
+    // Extensions. prepareExtension takes the file or folder the user picked
+    // (a path or file:// URL) and returns { path, error }: a .crx file is
+    // unpacked to a plain zip first, since Qt installs only zips and folders.
+    Q_INVOKABLE QVariantMap prepareExtension(const QString &fileOrUrl) const;
+    // From an extension folder's manifest.json: { name (translated), version,
+    // icon (file:// URL, biggest toolbar icon), optionsPage, manifestVersion,
+    // usesBlockingRules }.
+    Q_INVOKABLE QVariantMap extensionManifest(const QString &dir) const;
+    // Chrome Web Store: download extension storeId (the 32 letters at the end
+    // of its store address) from Google's update server, as Chrome does.
+    // Ends with storeDownloadFinished.
+    Q_INVOKABLE void downloadStoreExtension(const QString &storeId);
+    // The stand-in for Chrome's store API (data/store-shim.js), given the
+    // installed store items as JSON.
+    Q_INVOKABLE QString storeShim(const QString &installedJson) const;
+    // For HERMOD_INSTALL_EXTENSION (tests and scripts): a file to install at startup.
+    Q_INVOKABLE QString installAtStartup() const;
+
+    // A command line argument (URL or file path) to a URL.
+    static QString argumentToUrl(const QString &arg);
+
+signals:
+    void osSettingsChanged();
+    void storeDownloadFinished(const QString &storeId, const QString &path, const QString &error);
+    // From a second start: open these URLs. mode is "tab",
+    // "window" or "private".
+    void openRequested(const QStringList &urls, const QString &mode);
+
+private:
+    QNetworkAccessManager *m_network = nullptr;
+    void reload();
+
+    QString m_path;
+    QFileSystemWatcher m_watcher;
+    QVariantMap m_os;
+};

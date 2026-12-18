@@ -1,0 +1,298 @@
+// The address bar: connection security, the address (or a search), a
+// bookmark star, the zoom level, and suggestions from bookmarks and history.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Hermod
+
+Rectangle {
+    id: bar
+
+    property var browser
+    readonly property var tab: browser ? browser.currentTab : null
+    readonly property string url: tab ? tab.url : ""
+    readonly property string scheme: url.indexOf(":") > 0 ? url.substring(0, url.indexOf(":")) : ""
+    readonly property string display: Backend.displayUrl(url)
+    readonly property bool bookmarked: {
+        Store.bookmarksVersion
+        return url !== "" && Store.isBookmarked(url)
+    }
+    readonly property string securityIcon: scheme === "https" ? "lock"
+                                         : scheme === "http" ? "warning"
+                                         : scheme === "file" ? "file"
+                                         : "search"
+    readonly property color securityColor: scheme === "http" ? Theme.warning : Theme.subtext
+    property var suggestions: []
+    property int highlighted: -1
+
+    function focusAndSelect() {
+        input.forceActiveFocus()
+        input.selectAll()
+    }
+
+    onDisplayChanged: if (!input.activeFocus) input.text = display
+    onTabChanged: input.text = input.activeFocus ? url : display
+
+    function updateSuggestions(text) {
+        const t = text.trim()
+        if (t === "" || (tab && tab.isPrivate)) {
+            suggestions = []
+            popup.close()
+            return
+        }
+        const out = [{ kind: "go", text: t, url: Backend.inputToUrl(t, Prefs.searchTemplate()) }]
+        for (const r of Store.suggestions(t, 6))
+            out.push({ kind: r.bookmark ? "bookmark" : "history", text: r.title || r.url, url: r.url })
+        suggestions = out
+        highlighted = -1
+        popup.open()
+    }
+    function accept() {
+        if (highlighted >= 0 && highlighted < suggestions.length)
+            browser.openUrl(suggestions[highlighted].url)
+        else
+            browser.navigate(input.text)
+        popup.close()
+    }
+
+    implicitHeight: 34
+    radius: 10
+    color: input.activeFocus ? Theme.surface : Theme.alpha(Theme.text, 0.06)
+    border.width: 1
+    border.color: input.activeFocus ? Theme.accent : Theme.alpha(Theme.border, 0.8)
+    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+    MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.IBeamCursor
+        onClicked: bar.focusAndSelect()
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 5
+        anchors.rightMargin: 3
+        spacing: 6
+
+        Rectangle {
+            implicitHeight: 26
+            implicitWidth: securityRow.implicitWidth + 12
+            radius: 7
+            color: securityArea.containsMouse ? Theme.alpha(Theme.text, 0.09) : "transparent"
+            Row {
+                id: securityRow
+                anchors.centerIn: parent
+                spacing: 5
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: bar.securityIcon
+                    size: 14
+                    color: bar.securityColor
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: bar.scheme === "http"
+                    text: "Not secure"
+                    color: Theme.warning
+                    font.pixelSize: Theme.px(12)
+                }
+            }
+            MouseArea {
+                id: securityArea
+                anchors.fill: parent
+                hoverEnabled: true
+                enabled: bar.url !== ""
+                onClicked: siteInfo.open()
+            }
+        }
+
+        TextInput {
+            id: input
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            verticalAlignment: TextInput.AlignVCenter
+            clip: true
+            color: Theme.text
+            selectionColor: Theme.alpha(Theme.accent, 0.45)
+            selectedTextColor: Theme.text
+            selectByMouse: true
+            font.pixelSize: Theme.px(13)
+
+            Text {
+                anchors.fill: parent
+                verticalAlignment: Text.AlignVCenter
+                visible: input.text === ""
+                text: "Search with " + Prefs.engine().name + " or type a web address"
+                color: Theme.subtext
+                elide: Text.ElideRight
+                font: input.font
+            }
+
+            onActiveFocusChanged: {
+                if (activeFocus) {
+                    text = bar.url
+                    selectAll()
+                } else {
+                    popup.close()
+                    text = bar.display
+                }
+            }
+            onTextEdited: bar.updateSuggestions(text)
+            onAccepted: bar.accept()
+            Keys.onEscapePressed: {
+                if (popup.opened) {
+                    popup.close()
+                } else {
+                    text = bar.url
+                    selectAll()
+                    if (bar.tab && !bar.tab.isNewTab)
+                        bar.tab.view.forceActiveFocus()
+                }
+            }
+            Keys.onDownPressed: if (popup.opened) bar.highlighted = Math.min(bar.highlighted + 1, bar.suggestions.length - 1)
+            Keys.onUpPressed: if (popup.opened) bar.highlighted = Math.max(bar.highlighted - 1, -1)
+        }
+
+        Rectangle {
+            visible: bar.tab ? Math.abs(bar.tab.view.zoomFactor - 1) > 0.01 : false
+            implicitHeight: 24
+            implicitWidth: zoomText.implicitWidth + 14
+            radius: 7
+            color: zoomArea.containsMouse ? Theme.alpha(Theme.text, 0.12) : Theme.alpha(Theme.text, 0.07)
+            Text {
+                id: zoomText
+                anchors.centerIn: parent
+                text: bar.tab ? Math.round(bar.tab.view.zoomFactor * 100) + "%" : ""
+                color: Theme.subtext
+                font.pixelSize: Theme.px(11)
+            }
+            MouseArea {
+                id: zoomArea
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: bar.browser.zoom(0)
+            }
+            Tip { text: "Back to 100% (Ctrl+0)"; shown: zoomArea.containsMouse }
+        }
+
+        IconButton {
+            visible: bar.tab ? !bar.tab.isNewTab : false
+            implicitWidth: 28
+            implicitHeight: 28
+            icon: "star"
+            filled: bar.bookmarked
+            iconColor: bar.bookmarked ? Theme.accent : Theme.subtext
+            tip: bar.bookmarked ? "Remove the bookmark" : "Bookmark this page (Ctrl+D)"
+            onClicked: bar.browser.toggleBookmark()
+        }
+    }
+
+    Popup {
+        id: popup
+        y: bar.height + 6
+        width: bar.width
+        padding: 6
+        focus: false
+        closePolicy: Popup.CloseOnPressOutsideParent
+
+        background: Rectangle {
+            color: Theme.surface
+            radius: 12
+            border.color: Theme.border
+        }
+        contentItem: Column {
+            spacing: 2
+            Repeater {
+                model: bar.suggestions
+                delegate: Rectangle {
+                    readonly property bool isSearch: modelData.kind === "go" && Prefs.isSearchUrl(modelData.url)
+                    width: popup.availableWidth
+                    height: 34
+                    radius: 8
+                    color: index === bar.highlighted ? Theme.alpha(Theme.accent, 0.22)
+                         : rowArea.containsMouse ? Theme.alpha(Theme.text, 0.07) : "transparent"
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 10
+                        Icon {
+                            name: modelData.kind === "bookmark" ? "star" : modelData.kind === "history" ? "history"
+                                : parent.parent.isSearch ? "search" : "globe"
+                            filled: modelData.kind === "bookmark"
+                            size: 14
+                            color: modelData.kind === "bookmark" ? Theme.accent : Theme.subtext
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            text: modelData.kind !== "go" ? modelData.text
+                                : parent.parent.isSearch ? modelData.text : Backend.displayUrl(modelData.url)
+                            color: Theme.text
+                            font.pixelSize: Theme.px(13)
+                        }
+                        Text {
+                            Layout.maximumWidth: popup.availableWidth * 0.45
+                            elide: Text.ElideRight
+                            text: modelData.kind !== "go" ? Backend.displayUrl(modelData.url)
+                                : parent.parent.isSearch ? "Search with " + Prefs.engine().name : "Go to the site"
+                            color: Theme.subtext
+                            font.pixelSize: Theme.px(11)
+                        }
+                    }
+                    MouseArea {
+                        id: rowArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            bar.browser.openUrl(modelData.url)
+                            popup.close()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Popup {
+        id: siteInfo
+        y: bar.height + 6
+        width: 340
+        padding: 16
+
+        background: Rectangle {
+            color: Theme.surface
+            radius: 12
+            border.color: Theme.border
+        }
+        contentItem: ColumnLayout {
+            spacing: 8
+            RowLayout {
+                spacing: 8
+                Icon { name: bar.securityIcon; size: 16; color: bar.securityColor }
+                Text {
+                    Layout.fillWidth: true
+                    text: bar.scheme === "https" ? "The connection is secure"
+                        : bar.scheme === "http" ? "The connection is not secure"
+                        : bar.scheme === "file" ? "A file on this computer"
+                        : "A page of Hermod"
+                    color: Theme.text
+                    font.pixelSize: Theme.px(14)
+                    font.weight: Font.DemiBold
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.subtext
+                font.pixelSize: Theme.px(12)
+                text: bar.scheme === "https"
+                      ? "What you send to " + Backend.host(bar.url) + " is encrypted on its way, so others on the network can't read it."
+                      : bar.scheme === "http"
+                        ? "Don't type passwords or card numbers here: others on the network could read or change what you send to " + Backend.host(bar.url) + "."
+                        : Backend.displayUrl(bar.url)
+            }
+        }
+    }
+}

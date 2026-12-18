@@ -1,0 +1,86 @@
+// The ☰ menu: windows, zoom, panels, find, save as PDF, settings.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Hermod
+
+Popup {
+    id: menu
+
+    property var browser
+    readonly property var tab: browser ? browser.currentTab : null
+
+    component Separator: Item {
+        Layout.fillWidth: true
+        implicitHeight: 9
+        Rectangle {
+            anchors.centerIn: parent
+            width: parent.width - 12
+            height: 1
+            color: Theme.alpha(Theme.border, 0.9)
+        }
+    }
+
+    function run(fn) {
+        close()
+        fn()
+    }
+
+    width: 300
+    padding: 6
+
+    background: Rectangle {
+        color: Theme.surface
+        radius: 12
+        border.color: Theme.border
+    }
+
+    contentItem: ColumnLayout {
+        spacing: 0
+
+        MenuRow { Layout.fillWidth: true; icon: "plus"; text: "New tab"; shortcut: "Ctrl+T"; onTriggered: menu.run(() => menu.browser.newTab("")) }
+        MenuRow { Layout.fillWidth: true; icon: "window"; text: "New window"; shortcut: "Ctrl+N"; onTriggered: menu.run(() => menu.browser.app.newWindow([], false)) }
+        MenuRow { Layout.fillWidth: true; icon: "private"; text: "New private window"; shortcut: "Ctrl+Shift+N"; onTriggered: menu.run(() => menu.browser.app.newWindow([], true)) }
+        Separator {}
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 4
+            implicitHeight: 34
+            spacing: 2
+            Text {
+                Layout.fillWidth: true
+                text: "Zoom"
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            IconButton { icon: "minus"; tip: "Zoom out (Ctrl+−)"; enabled: menu.tab && !menu.tab.isNewTab; onClicked: menu.browser.zoom(-1) }
+            Text {
+                Layout.preferredWidth: 46
+                horizontalAlignment: Text.AlignHCenter
+                text: menu.tab ? Math.round(menu.tab.view.zoomFactor * 100) + "%" : "100%"
+                color: Theme.text
+                font.pixelSize: Theme.px(12)
+            }
+            IconButton { icon: "plus"; tip: "Zoom in (Ctrl++)"; enabled: menu.tab && !menu.tab.isNewTab; onClicked: menu.browser.zoom(1) }
+            Rectangle { implicitWidth: 1; implicitHeight: 18; color: Theme.alpha(Theme.border, 0.9) }
+            IconButton { icon: "expand"; tip: "Full screen (F11)"; onClicked: menu.run(() => menu.browser.toggleFullScreen()) }
+        }
+        Separator {}
+
+        MenuRow { Layout.fillWidth: true; icon: "history"; text: "History"; shortcut: "Ctrl+H"; onTriggered: menu.run(() => menu.browser.togglePanel("history")) }
+        MenuRow { Layout.fillWidth: true; icon: "bookmark"; text: "Bookmarks"; shortcut: "Ctrl+Shift+O"; onTriggered: menu.run(() => menu.browser.togglePanel("bookmarks")) }
+        MenuRow { Layout.fillWidth: true; icon: "download"; text: "Downloads"; shortcut: "Ctrl+J"; onTriggered: menu.run(() => menu.browser.togglePanel("downloads")) }
+        Separator {}
+
+        MenuRow { Layout.fillWidth: true; icon: "search"; text: "Find on page"; shortcut: "Ctrl+F"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.openFind()) }
+        MenuRow { Layout.fillWidth: true; icon: "file"; text: "Save page as PDF"; shortcut: "Ctrl+P"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.savePdf()) }
+        Separator {}
+
+        MenuRow { Layout.fillWidth: true; icon: "shield"; text: "Ad blocking"; onTriggered: menu.run(() => menu.browser.togglePanel("adblock")) }
+        MenuRow { Layout.fillWidth: true; icon: "puzzle"; text: "Extensions"; shortcut: "Ctrl+Shift+E"; onTriggered: menu.run(() => menu.browser.togglePanel("extensions")) }
+        MenuRow { Layout.fillWidth: true; visible: menu.browser ? !menu.browser.privateMode : false; icon: "external"; text: "Chrome Web Store"; onTriggered: menu.run(() => menu.browser.newTab(menu.browser.app.chromeWebStoreUrl)) }
+        MenuRow { Layout.fillWidth: true; icon: "sliders"; text: "Settings"; shortcut: "Ctrl+,"; onTriggered: menu.run(() => menu.browser.togglePanel("settings")) }
+    }
+}
