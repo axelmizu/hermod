@@ -551,3 +551,67 @@ reader view, a link opened in the tab. Offscreen grabs leave out web pages,
 so previews and screenshots were checked with Hermod as a client of a
 headless Weston (GL renderer): the saved PNG was the part dragged over, at
 the right size.
+
+## Spell checking, media keys (0.1.7)
+
+**Spell checking** (src/spellcheck.cpp, Main.applySpellCheck): Chromium checks
+words against Hunspell dictionaries in its own .bdic form, from the folder in
+QTWEBENGINE_DICTIONARIES_PATH. main.cpp points that at
+~/.local/share/valkyrieos/hermod/dictionaries before Qt WebEngine starts, and
+SpellCheck converts the system's Hunspell dictionaries (/usr/share/hunspell,
+/usr/share/myspell, ~/.local/share/hunspell; files named like en_US.dic and
+en_US.aff, not en_US-large) with Qt's qwebengine_convert_dict when they're new
+or newer than the .bdic (at start and when Settings opens), writing beside the
+old file and renaming, since a page's process may have the old one mapped.
+Dictionaries whose Hunspell files are gone are removed. By default the
+system's language is checked (or the nearest dictionary of the same language);
+Settings turns checking off and ticks languages. Both the normal and the
+private profiles get the same languages.
+
+Qt has no way to add a word to Chromium's own custom word list (it reads
+"Custom Dictionary.txt" only at start), so the user's words are a dictionary
+of their own: personal-words.txt in Hermod's data folder becomes
+hermod-personal.bdic (always with "Hermod" and "ValkyrieOS" too: the converter
+refuses a dictionary of one word), and setting the profiles' language list
+again makes Chromium load it. Words with spaces or slashes, or over 99 bytes,
+aren't taken. Chromium checks a word again only when it's edited, so after
+"Add to the dictionary" the word is replaced by itself
+(replaceMisspelledWord), once the dictionary is loaded and only if that word
+is still what's selected. Setting the language list to an empty list first
+would wipe every underline in the page, so it's set to the new list directly.
+
+**Media keys** (src/mpris.cpp, Main.mediaStarted, Tab's hermod-media script):
+ValkyrieOS's window manager sends the media keys through playerctl, and
+Quick Settings' media card and the lock screen read MPRIS players too, so
+Hermod is one (org.mpris.MediaPlayer2.hermod, Identity Hermod, DesktopEntry
+org.valkyrieos.Browser) while a tab of a normal window has media: from the
+moment a tab becomes audible (recentlyAudible) until it's closed, or has no
+media for 3 s. Main asks the tab every second what plays: a script in the
+page's own world (it must be, to call the page's handlers) wraps
+MediaSession.setActionHandler at document creation so the page's next,
+previous, play, pause and seek handlers can be called, and reports the media
+session's metadata (or the page's title and site), the playing element's
+position and length, and the largest artwork. Play, pause, stop and seeking
+fall back to the playing element. Position is extrapolated between reports;
+a jump sends Seeked. Raise shows the window and the tab. Only https: and
+data: artwork is passed on. Private windows are left out, so what they play
+never reaches the desktop or the lock screen. Settings can turn it off.
+
+Chromium in Qt WebEngine has an MPRIS player of its own
+(org.mpris.MediaPlayer2.chromium.instanceN): it called itself "hermod", had
+no desktop entry and couldn't raise the window, and it played private
+windows' media to the desktop too (so 0.1.6 did). main.cpp switches it off
+with --disable-features=HardwareMediaKeyHandling in QTWEBENGINE_CHROMIUM_FLAGS
+(merged into a --disable-features list already there).
+
+Testing: tests/spellcheck-test.cpp converts made-up dictionaries in a
+throwaway folder (names, stale files, best match, the personal dictionary and
+its words file). With Hermod as a client of a headless Weston and made-up
+dictionaries (HERMOD_HUNSPELL_DIRS), the red underlines showed, the menu gave
+"world" for "wrld", and an added word lost its underline while the others kept
+theirs; Settings ticked languages and removed a word. MPRIS was tested on a
+test bus with playerctl and gdbus against a page playing a near-silent sound
+(Chromium's audio output off): metadata and artwork, next and previous
+through the page's handlers, play and pause, seeking, PropertiesChanged,
+Raise, the player going when its tab closed, none for a private window or
+with the setting off, and Chromium's own player gone.
