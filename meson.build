@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.1.5',
+  version: '0.1.6',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
