@@ -12,13 +12,14 @@ crypto_dep = dependency('libcrypto')
 
 app_id = 'org.valkyrieos.Browser'
 
-moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h'],
+moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
 executable('valkyrie-browser',
   'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
-  'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp', moc, resources,
+  'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
+  'src/spellcheck.cpp', 'src/mpris.cpp', moc, resources,
   dependencies: [qt_dep, psl_dep, crypto_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
@@ -78,3 +79,11 @@ reader_test = executable('reader-test', 'tests/reader-test.cpp', 'src/reader.cpp
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('reader', reader_test)
+
+# Spell checking's dictionaries (needs Qt's qwebengine_convert_dict).
+spellcheck_test = executable('spellcheck-test', 'tests/spellcheck-test.cpp', 'src/spellcheck.cpp',
+  qt6.compile_moc(headers: 'src/spellcheck.h', dependencies: qt_dep),
+  dependencies: [qt_dep],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('spellcheck', spellcheck_test)

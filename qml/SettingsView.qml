@@ -104,6 +104,28 @@ Flickable {
         }
     }
 
+    // Spell checking: the languages ticked (none ticked yet: the system's).
+    readonly property var spellChosen: {
+        SpellCheck.languages   // bestFor looks in it
+        if (Prefs.values.spellCheckLanguages === "") {
+            const best = SpellCheck.bestFor(SpellCheck.systemLanguage())
+            return best !== "" ? [best] : []
+        }
+        return Prefs.values.spellCheckLanguages.split(",").filter(c => c !== "" && c !== "none")
+    }
+    function toggleSpellLanguage(code) {
+        const list = spellChosen.slice()
+        const i = list.indexOf(code)
+        if (i >= 0)
+            list.splice(i, 1)
+        else
+            list.push(code)
+        Prefs.values.spellCheckLanguages = list.length > 0 ? list.join(",") : "none"
+    }
+
+    // Dictionaries installed since Hermod started are found when Settings opens.
+    Component.onCompleted: SpellCheck.refresh()
+
     function done(what) {
         cleared = what
         clearedTimer.restart()
@@ -153,6 +175,92 @@ Flickable {
             Layout.leftMargin: 8
             wrapMode: Text.WordWrap
             text: "A tab you haven't looked at for 5 minutes pauses, and after an hour it's unloaded to save memory and battery; it reloads when you open it. Tabs playing sound, and sites you've allowed to send notifications or use your camera, microphone or screen, stay awake; and a page with text you've typed but not sent is only paused, never unloaded."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+
+        Heading { text: "Spelling" }
+        Toggle {
+            text: "Check spelling as you type"
+            checked: Prefs.values.spellCheck
+            onToggled: Prefs.values.spellCheck = !Prefs.values.spellCheck
+        }
+        Repeater {
+            model: Prefs.values.spellCheck ? SpellCheck.languages : []
+            delegate: Toggle {
+                required property var modelData
+                text: modelData.name
+                checked: view.spellChosen.indexOf(modelData.code) >= 0
+                onToggled: view.toggleSpellLanguage(modelData.code)
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: SpellCheck.languages.length === 0
+                  ? "No dictionaries are installed. Install the one for your language with the package manager (hunspell-en_us, hunspell-de, hunspell-fr, hunspell-es_any, …); Hermod finds it the next time Settings opens."
+                  : "Right-click a word underlined in red to see what it may be, or to add it to your dictionary. More languages: install their hunspell package."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        // The words added, each with a button to take it back.
+        Flow {
+            visible: SpellCheck.personalWords.length > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.topMargin: 4
+            spacing: 6
+            Text {
+                height: 26
+                verticalAlignment: Text.AlignVCenter
+                text: "Your words:"
+                color: Theme.subtext
+                font.pixelSize: Theme.px(12)
+            }
+            Repeater {
+                model: SpellCheck.personalWords
+                delegate: Rectangle {
+                    required property string modelData
+                    width: wordRow.implicitWidth + 14
+                    height: 26
+                    radius: 13
+                    color: Theme.alpha(Theme.text, 0.07)
+                    Row {
+                        id: wordRow
+                        anchors.centerIn: parent
+                        spacing: 4
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData
+                            color: Theme.text
+                            font.pixelSize: Theme.px(12)
+                        }
+                        IconButton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            implicitWidth: 18
+                            implicitHeight: 18
+                            icon: "close"
+                            iconSize: 9
+                            tip: "Remove “" + modelData + "”"
+                            onClicked: SpellCheck.removeWord(modelData)
+                        }
+                    }
+                }
+            }
+        }
+
+        Heading { text: "Media keys" }
+        Toggle {
+            text: "Control the tab playing sound from the desktop"
+            checked: Prefs.values.mediaControls
+            onToggled: Prefs.values.mediaControls = !Prefs.values.mediaControls
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "The play, pause, next and previous keys, and the media card in Quick Settings, work on the tab that last played sound, and show what it plays. Private windows are left out."
             color: Theme.subtext
             font.pixelSize: Theme.px(12)
         }

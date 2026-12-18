@@ -527,6 +527,26 @@ Window {
                        { text: "Save image", icon: "download", action: () => v.triggerWebAction(WebEngineView.DownloadImageToDisk) },
                        sep)
         }
+        // A word the spell checker doesn't know: what it may be, or a word to keep.
+        const misspelled = request.misspelledWord
+        if (Backend.debugConsole() && request.isContentEditable)
+            console.log("[spelling] menu for", JSON.stringify(misspelled), "suggestions", JSON.stringify(request.spellCheckerSuggestions))
+        if (request.isContentEditable && misspelled !== "") {
+            const suggestions = request.spellCheckerSuggestions.slice(0, 6)
+            for (const word of suggestions)
+                items.push({ text: word, icon: "check", action: () => v.replaceMisspelledWord(word) })
+            if (suggestions.length === 0)
+                items.push({ text: "No suggestions", icon: "", enabled: false, action: () => {} })
+            const shown = misspelled.length > 24 ? misspelled.substring(0, 24) + "…" : misspelled
+            items.push({ text: "Add “" + shown + "” to the dictionary", icon: "plus",
+                         action: () => {
+                             if (SpellCheck.addWord(misspelled)) {
+                                 app.wordAdded(v, misspelled)
+                                 showNotice("“" + shown + "” added to your dictionary")
+                             }
+                         } },
+                       sep)
+        }
         if (request.isContentEditable) {
             const f = request.editFlags
             items.push({ text: "Undo", icon: "back", enabled: !!(f & ContextMenuRequest.CanUndo), action: () => v.triggerWebAction(WebEngineView.Undo) },

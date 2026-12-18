@@ -320,6 +320,7 @@ QtObject {
     // the Qt web engine in their user agent; the rest of it is Chrome's.
     function setUpProfile(profile) {
         profile.httpUserAgent = profile.httpUserAgent.replace(/ QtWebEngine\/\S+/, "")
+        applySpellCheck(profile)
         SiteData.attach(profile)
         const isPrivate = profile.offTheRecord
         const session = isPrivate ? privateSession : 0
@@ -327,6 +328,154 @@ QtObject {
         // Sites' notifications go to the desktop's notification service.
         profile.presentNotification.connect(notification => Notifier.present(notification, isPrivate))
         return profile
+    }
+
+    // ---- spell checking (SpellCheck): the languages chosen, or the system's,
+    // among the dictionaries there are; the user's own words as one more.
+    readonly property var spellLanguages: {
+        const available = SpellCheck.languages.map(l => l.code)   // bestFor looks in it too
+        if (Prefs.values.spellCheckLanguages === "") {
+            const best = SpellCheck.bestFor(SpellCheck.systemLanguage())
+            return best !== "" ? [best] : []
+        }
+        return Prefs.values.spellCheckLanguages.split(",").filter(c => available.indexOf(c) >= 0)
+    }
+    function applySpellCheck(profile) {
+        if (!profile)
+            return
+        const languages = spellLanguages.slice()
+        const on = Prefs.values.spellCheck && languages.length > 0
+        if (on && SpellCheck.personalReady)
+            languages.push("hermod-personal")
+        // A list set anew makes Chromium read the files again (the user's
+        // words change in place).
+        profile.spellCheckLanguages = languages
+        profile.spellCheckEnabled = on
+        if (Backend.debugConsole())
+            console.log("[spelling]", profile.offTheRecord ? "private" : "normal", on ? languages.join(",") : "off")
+    }
+    function applySpellCheckEverywhere() {
+        applySpellCheck(persistentProfile)
+        applySpellCheck(privateProfile)
+    }
+    onSpellLanguagesChanged: applySpellCheckEverywhere()
+    // A word just added stays underlined until it's checked again, which
+    // Chromium does when it's edited: once its dictionary is loaded, the word
+    // is put in its own place, if it's still the one selected.
+    property var wordJustAdded: null   // { view, word }
+    function wordAdded(view, word) {
+        wordJustAdded = { view: view, word: word }
+    }
+    property Timer recheckWord: Timer {
+        interval: 300
+        onTriggered: {
+            const added = app.wordJustAdded
+            app.wordJustAdded = null
+            if (!added || !added.view)
+                return
+            const check = "(function () { const a = document.activeElement;"
+                + " const text = a && typeof a.selectionStart === 'number' && a.value !== undefined"
+                + "   ? a.value.substring(a.selectionStart, a.selectionEnd) : String(getSelection());"
+                + " return text === " + JSON.stringify(added.word) + "; })()"
+            added.view.runJavaScript(check, WebEngineScript.ApplicationWorld, function (same) {
+                if (same === true)
+                    added.view.replaceMisspelledWord(added.word)
+            })
+        }
+    }
+    property Connections spellCheckConnections: Connections {
+        target: SpellCheck
+        function onPersonalBuilt() {
+            app.applySpellCheckEverywhere()
+            if (app.wordJustAdded && SpellCheck.personalReady && SpellCheck.personalWords.indexOf(app.wordJustAdded.word) >= 0)
+                app.recheckWord.restart()
+        }
+    }
+    property Connections spellPrefsConnections: Connections {
+        target: Prefs.values
+        function onSpellCheckChanged() { app.applySpellCheckEverywhere() }
+        function onMediaControlsChanged() {
+            if (!Prefs.values.mediaControls)
+                app.mediaGone(app.mediaTab)
+        }
+    }
+
+    // ---- media keys and the desktop's media controls (Mpris): the tab of a
+    // normal window that made sound last, for as long as it has media.
+    property var mediaTab: null
+    property int mediaMisses: 0
+    function mediaStarted(tab) {
+        if (!Prefs.values.mediaControls || !tab || tab.isPrivate)
+            return
+        if (mediaTab !== tab) {
+            mediaTab = tab
+            mediaMisses = 0
+        }
+        pollMedia()
+    }
+    function mediaGone(tab) {
+        if (!tab || mediaTab !== tab)
+            return
+        mediaTab = null
+        Mpris.update({ active: false })
+    }
+    // Asks the tab's hermod-media script (Tab.qml) what plays.
+    function pollMedia() {
+        const t = mediaTab
+        if (!t)
+            return
+        t.view.runJavaScript("window.__hermodMedia ? window.__hermodMedia.state() : null", function (json) {
+            if (t !== app.mediaTab)
+                return
+            let s = null
+            try {
+                s = json ? JSON.parse(json) : null
+            } catch (e) {
+                s = null
+            }
+            if (!s || !s.hasMedia) {
+                // Gone for a few seconds (another page, the player closed).
+                if (++app.mediaMisses >= 3 && !t.view.recentlyAudible)
+                    app.mediaGone(t)
+                return
+            }
+            app.mediaMisses = 0
+            // A page that doesn't name what plays: its title, from its site.
+            Mpris.update({
+                active: true, playing: !!s.playing,
+                title: s.title || t.title, artist: s.artist || (s.title ? "" : Backend.host(t.url)), album: s.album || "",
+                art: s.art || "", url: t.url, position: Number(s.position) || 0, duration: Number(s.duration) || 0,
+                canNext: !!s.canNext, canPrevious: !!s.canPrevious
+            })
+        })
+    }
+    property Timer mediaTimer: Timer {
+        interval: 1000
+        repeat: true
+        running: app.mediaTab !== null
+        onTriggered: app.pollMedia()
+    }
+    property Timer mediaSoon: Timer {
+        interval: 250
+        onTriggered: app.pollMedia()
+    }
+    property Connections mprisConnections: Connections {
+        target: Mpris
+        function onAction(name, argument) {
+            const t = app.mediaTab
+            if (!t)
+                return
+            if (Backend.debugConsole())
+                console.log("[media]", name, argument)
+            if (name === "raise") {
+                t.browser.activate(t)
+                t.browser.raise()
+                t.browser.requestActivate()
+                return
+            }
+            t.view.runJavaScript("window.__hermodMedia && window.__hermodMedia.act(" + JSON.stringify(name) + ", " + Number(argument) + ")")
+            app.mediaSoon.restart()
+        }
     }
 
     // A site's notification was clicked: show a tab of that site, in the
@@ -666,6 +815,7 @@ QtObject {
     }
 
     Component.onCompleted: {
+        SpellCheck.refresh()
         applyPrivacySettings()
         persistentProfile = setUpProfile(persistentPrototype.instance())
         AdBlock.attach(persistentProfile)

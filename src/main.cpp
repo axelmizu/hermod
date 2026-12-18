@@ -9,7 +9,9 @@
 #include "importer.h"
 #include "notifier.h"
 #include "printer.h"
+#include "mpris.h"
 #include "sitedata.h"
+#include "spellcheck.h"
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -107,6 +109,23 @@ int main(int argc, char *argv[])
     // Every control is drawn by Hermod itself; the Basic style is the one
     // made for that.
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+    // Chromium reads its spelling dictionaries from Hermod's folder (SpellCheck).
+    SpellCheck::prepareEnvironment();
+    // Chromium's own media player on the bus (MPRIS) is off: it calls itself
+    // "hermod", can't show the window, and plays private windows' media to
+    // the desktop too. Hermod's own (Mpris) does it instead.
+    {
+        QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+        static const QByteArray disable = "--disable-features=";
+        if (!flags.contains("HardwareMediaKeyHandling")) {
+            const qsizetype at = flags.indexOf(disable);
+            if (at >= 0)
+                flags.insert(at + disable.size(), "HardwareMediaKeyHandling,");
+            else
+                flags += (flags.isEmpty() ? QByteArray() : QByteArray(" ")) + disable + "HardwareMediaKeyHandling";
+            qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
+        }
+    }
 
     QtWebEngineQuick::initialize();
     QGuiApplication app(argc, argv);
@@ -188,6 +207,8 @@ int main(int argc, char *argv[])
     Printer printer;
     Importer importer;
     SiteData siteData;
+    SpellCheck spellCheck;
+    Mpris mpris;
 
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Backend", &backend);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "AdBlock", &adblock);
@@ -195,6 +216,8 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Printer", &printer);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Importer", &importer);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SiteData", &siteData);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "SpellCheck", &spellCheck);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Mpris", &mpris);
 
     QQmlApplicationEngine engine;
     // Store.qml's database (QtQuick.LocalStorage names its file after the

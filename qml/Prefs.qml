@@ -28,6 +28,13 @@ QtObject {
         // Dark mode for websites: "off" (only sites you choose) or "all"
         // (except sites you choose); Store keeps the choices.
         property string darkWebsites: "off"
+        // Spell checking as you type, in these languages (comma-separated
+        // dictionary codes; empty: the system's language). See SpellCheck.
+        property bool spellCheck: true
+        property string spellCheckLanguages: ""
+        // Media keys and the desktop's media controls work on a tab that
+        // plays sound (Mpris), private windows excepted.
+        property bool mediaControls: true
         // Reader view: its text size (the view's zoom) and font, "sans" or "serif".
         property real readerZoom: 1.0
         property string readerFont: "sans"
