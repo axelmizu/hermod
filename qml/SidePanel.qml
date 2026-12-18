@@ -12,7 +12,8 @@ Rectangle {
     property string shownPage: ""
     readonly property var titles: ({
         "history": "History", "bookmarks": "Bookmarks",
-        "downloads": "Downloads", "extensions": "Extensions", "adblock": "Ad blocking", "settings": "Settings"
+        "downloads": "Downloads", "extensions": "Extensions", "adblock": "Ad blocking", "settings": "Settings",
+        "import": "Import from another browser"
     })
 
     onPageChanged: if (page !== "") shownPage = page
@@ -65,7 +66,8 @@ Rectangle {
                            : panel.shownPage === "downloads" ? downloadsView
                            : panel.shownPage === "extensions" ? extensionsView
                            : panel.shownPage === "adblock" ? adblockView
-                           : panel.shownPage === "settings" ? settingsView : null
+                           : panel.shownPage === "settings" ? settingsView
+                           : panel.shownPage === "import" ? importView : null
         }
     }
 
@@ -75,4 +77,5 @@ Rectangle {
     Component { id: extensionsView; ExtensionsView { browser: panel.browser } }
     Component { id: adblockView; AdBlockView { browser: panel.browser } }
     Component { id: settingsView; SettingsView { browser: panel.browser } }
+    Component { id: importView; ImportView { browser: panel.browser } }
 }

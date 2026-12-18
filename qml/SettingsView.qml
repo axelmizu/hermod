@@ -142,6 +142,39 @@ Flickable {
             onPicked: Prefs.values.startup = "restore"
         }
 
+        Heading { text: "Tabs" }
+        Toggle {
+            text: "Let tabs sleep"
+            checked: Prefs.values.sleepTabs
+            onToggled: Prefs.values.sleepTabs = !Prefs.values.sleepTabs
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "A tab you haven't looked at for 5 minutes pauses, and after an hour it's unloaded to save memory and battery; it reloads when you open it. Tabs playing sound, and sites you've allowed to send notifications or use your camera, microphone or screen, stay awake; and a page with text you've typed but not sent is only paused, never unloaded."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+
+        Heading { text: "Other browsers" }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "Bring bookmarks and history over from Firefox, Chrome and the others."
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            Btn {
+                text: "Import"
+                onClicked: view.browser.panelPage = "import"
+            }
+        }
+
         Heading { text: "Appearance" }
         Toggle {
             text: "Show the bookmarks bar"

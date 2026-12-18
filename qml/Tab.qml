@@ -24,6 +24,86 @@ Item {
     anchors.fill: parent
     visible: false
 
+    // ---- sleeping: a tab out of sight for a while is frozen (its scripts
+    // pause), and later unloaded (it reloads when shown again).
+
+    // When the tab went out of sight (ms), or 0 while it shows.
+    property real hiddenSince: Date.now()
+    readonly property bool asleep: web.lifecycleState !== WebEngineView.LifecycleState.Active
+    // The page held text typed but not sent when it was paused: it is never
+    // unloaded, which would lose it.
+    property bool keepLoaded: false
+    readonly property string unsentTextCheck: "(function () {"
+        + "for (const f of document.querySelectorAll('textarea, input')) {"
+        + "  if (f.type === 'hidden') continue;"
+        + "  if (f.type === 'checkbox' || f.type === 'radio' ? f.checked !== f.defaultChecked : f.value !== f.defaultValue) return true; }"
+        + "for (const s of document.querySelectorAll('select'))"
+        + "  for (const o of s.options) if (o.selected !== o.defaultSelected) return true;"
+        + "const a = document.activeElement;"
+        + "return !!(a && a.isContentEditable && a.textContent.trim() !== ''); })()"
+    onVisibleChanged: {
+        hiddenSince = visible ? 0 : Date.now()
+        keepLoaded = false
+        // A page must be active before it shows (an unloaded one reloads now).
+        if (visible && asleep)
+            web.lifecycleState = WebEngineView.LifecycleState.Active
+    }
+    // Sites allowed to send notifications must stay awake to send them, and
+    // ones allowed the camera, microphone or screen may be in a call.
+    readonly property var wakefulPermissions: [
+        WebEnginePermission.PermissionType.Notifications,
+        WebEnginePermission.PermissionType.MediaAudioCapture,
+        WebEnginePermission.PermissionType.MediaVideoCapture,
+        WebEnginePermission.PermissionType.MediaAudioVideoCapture,
+        WebEnginePermission.PermissionType.DesktopVideoCapture,
+        WebEnginePermission.PermissionType.DesktopAudioVideoCapture
+    ]
+    function staysAwake() {
+        if (!profile || isNewTab)
+            return false
+        const origin = Backend.origin(url)
+        return wakefulPermissions.some(type => profile.queryPermission(origin, type).state === WebEnginePermission.State.Granted)
+    }
+    // Called every so often by the window, for every tab.
+    function rest(now) {
+        if (visible || isNewTab || hiddenSince === 0 || !Prefs.values.sleepTabs || crashed)
+            return
+        const away = (now - hiddenSince) / 1000
+        let want = away >= Backend.tabSleepAfter("unload") ? WebEngineView.LifecycleState.Discarded
+                 : away >= Backend.tabSleepAfter("freeze") ? WebEngineView.LifecycleState.Frozen
+                 : WebEngineView.LifecycleState.Active
+        if (Backend.debugConsole())
+            console.log("[sleep] check", url, "state", web.lifecycleState, "recommended", web.recommendedState,
+                        "title", JSON.stringify(web.title), "awake", staysAwake())
+        if (want === WebEngineView.LifecycleState.Active || staysAwake() || devTools)
+            return
+        // Never further than the engine finds safe: it keeps a page playing
+        // sound awake (and it only allows unloading a paused page).
+        want = Math.min(want, web.recommendedState)
+        if (want === WebEngineView.LifecycleState.Discarded && keepLoaded)
+            want = WebEngineView.LifecycleState.Frozen
+        if (want > web.lifecycleState && web.lifecycleState === WebEngineView.LifecycleState.Active) {
+            // Before pausing, look for typed text: a paused page runs no scripts.
+            web.runJavaScript(unsentTextCheck, WebEngineScript.ApplicationWorld, function (unsent) {
+                tab.keepLoaded = unsent === true
+                if (!tab.visible && web.lifecycleState === WebEngineView.LifecycleState.Active
+                        && web.recommendedState >= WebEngineView.LifecycleState.Frozen) {
+                    if (Backend.debugConsole())
+                        console.log("[sleep]", tab.url, "-> frozen", tab.keepLoaded ? "(has typed text: stays loaded)" : "")
+                    web.lifecycleState = WebEngineView.LifecycleState.Frozen
+                }
+            })
+        } else if (want > web.lifecycleState) {
+            if (Backend.debugConsole())
+                console.log("[sleep]", url, "->", want === WebEngineView.LifecycleState.Discarded ? "unloaded" : "frozen")
+            web.lifecycleState = want
+        }
+    }
+
+    // The developer tools window inspecting this tab, if open.
+    property var devTools: null
+    Component.onDestruction: if (devTools) devTools.close()
+
     // Ad blocking: the style sheet that hides ad boxes, given to the next
     // page as it is created (in an isolated world the page can't see).
     function applyCosmetics(pageUrl) {
@@ -124,7 +204,14 @@ Item {
             request.accept()
             tab.browser.setPageFullScreen(request.toggleOn)
         }
-        onPermissionRequested: function (permission) { permissionBar.enqueue(permission) }
+        onPermissionRequested: function (permission) {
+            if (permission.permissionType === WebEnginePermission.PermissionType.Notifications
+                    && Backend.testGrants().indexOf("notifications") >= 0) {
+                permission.grant()
+                return
+            }
+            permissionBar.enqueue(permission)
+        }
         onCertificateError: function (error) {
             if (error.overridable && error.isMainFrame) {
                 error.defer()

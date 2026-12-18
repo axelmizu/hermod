@@ -1,20 +1,22 @@
 project('hermod', 'cpp',
-  version: '0.1.1',
+  version: '0.1.2',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
 qt6 = import('qt6')
-qt_dep = dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Qml', 'Quick',
+qt_dep = dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Qml', 'Quick', 'DBus', 'Sql',
                                      'WebEngineCore', 'WebEngineQuick'])
 psl_dep = dependency('libpsl')
 
 app_id = 'org.valkyrieos.Browser'
 
-moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h'], dependencies: qt_dep)
+moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h'],
+  dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
 executable('valkyrie-browser',
-  'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', moc, resources,
+  'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
+  'src/importer.cpp', moc, resources,
   dependencies: [qt_dep, psl_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
@@ -43,3 +45,11 @@ wallpaper_test = executable('wallpaper-test', 'tests/wallpaper-test.cpp', 'src/w
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('wallpaper', wallpaper_test)
+
+# Importing from other browsers, on made-up profiles of each kind.
+import_test = executable('import-test', 'tests/import-test.cpp', 'src/importer.cpp',
+  qt6.compile_moc(headers: 'src/importer.h', dependencies: dependency('qt6', modules: ['Core', 'Sql'])),
+  dependencies: dependency('qt6', modules: ['Core', 'Sql']),
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('import', import_test)

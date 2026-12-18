@@ -36,13 +36,15 @@ Rectangle {
     }
 
     Tip {
-        text: chip.tab ? chip.tab.title : ""
+        text: chip.tab ? chip.tab.title + (chip.tab.asleep ? " (sleeping)" : "") : ""
         shown: area.containsMouse
     }
 
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 10
+        // A sleeping tab (Tab.rest) fades; it wakes when opened.
+        opacity: chip.tab && chip.tab.asleep && !chip.current ? 0.55 : 1
         anchors.rightMargin: 4
         spacing: 7
 

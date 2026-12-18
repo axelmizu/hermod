@@ -6,6 +6,8 @@
 
 #include "adblock.h"
 #include "backend.h"
+#include "importer.h"
+#include "notifier.h"
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -148,11 +150,19 @@ int main(int argc, char *argv[])
     });
 
     AdBlocker adblock;
+    Notifier notifier;
+    Importer importer;
 
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Backend", &backend);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "AdBlock", &adblock);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Notifier", &notifier);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Importer", &importer);
 
     QQmlApplicationEngine engine;
+    // Store.qml's database (QtQuick.LocalStorage names its file after the
+    // MD5 of the database name).
+    importer.setDatabaseFile(engine.offlineStorageDatabaseFilePath(QStringLiteral("heimdall"))
+                             + QStringLiteral(".sqlite"));
     engine.setInitialProperties({ { QStringLiteral("startupUrls"), urls },
                                   { QStringLiteral("startupMode"), mode } });
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));

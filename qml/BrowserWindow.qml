@@ -56,6 +56,9 @@ Window {
         currentTab = t
         if (!t)
             return
+        // A sleeping tab wakes before it shows (an unloaded one reloads).
+        if (t.asleep)
+            t.view.lifecycleState = WebEngineView.LifecycleState.Active
         t.visible = true
         tabStrip.positionViewAtIndex(tabs.indexOf(t), ListView.Contain)
         if (findBar.visible)
@@ -210,6 +213,29 @@ Window {
 
     function showMenu(x, y, items) { pageMenu.openAt(x, y, items) }
 
+    // ---- developer tools
+
+    function openDevTools(t, inspectElement) {
+        if (!t || t.isNewTab)
+            return
+        if (!t.devTools) {
+            t.devTools = devToolsComponent.createObject(null, { tab: t })
+        } else {
+            t.devTools.raise()
+            t.devTools.requestActivate()
+        }
+        // The element under the right-click that opened them.
+        if (inspectElement)
+            Qt.callLater(() => t.view.triggerWebAction(WebEngineView.InspectElement))
+    }
+    function toggleDevTools() {
+        const t = currentTab
+        if (t && t.devTools)
+            t.devTools.close()
+        else
+            openDevTools(t, false)
+    }
+
     function showExtensionsMenu() {
         const p = extensionsButton.mapToItem(win.contentItem, 0, extensionsButton.height + 4)
         showMenu(p.x - 270 + extensionsButton.width, p.y, [
@@ -272,8 +298,14 @@ Window {
                        { text: "Save page as PDF", icon: "file", action: () => savePdf() },
                        { text: "View page source", icon: "", action: () => openInNewTab("view-source:" + tab.url, false) })
         }
-        while (items.length && items[items.length - 1].separator)
-            items.pop()
+        if (!tab.isNewTab)
+            items.push(sep, { text: "Inspect", icon: "", action: () => openDevTools(tab, true) })
+        while (items.length && (items[0].separator || items[items.length - 1].separator)) {
+            if (items[0].separator)
+                items.shift()
+            else
+                items.pop()
+        }
         if (items.length === 0)
             return
         const p = v.mapToItem(win.contentItem, request.position.x, request.position.y)
@@ -285,6 +317,22 @@ Window {
     Component {
         id: tabComponent
         Tab {}
+    }
+    Component {
+        id: devToolsComponent
+        DevTools {}
+    }
+
+    // Tabs out of sight go to sleep after a while (Tab.rest).
+    Timer {
+        interval: Math.min(60, Backend.tabSleepAfter("freeze")) * 1000
+        repeat: true
+        running: true
+        onTriggered: {
+            const now = Date.now()
+            for (const t of win.tabs)
+                t.rest(now)
+        }
     }
 
     Rectangle {
@@ -710,6 +758,7 @@ Window {
     Shortcut { sequence: "Ctrl+P"; onActivated: win.savePdf() }
     Shortcut { sequence: "Ctrl+U"; onActivated: if (win.currentTab && !win.currentTab.isNewTab) win.openInNewTab("view-source:" + win.currentTab.url, false) }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.app.quit() }
+    Shortcut { sequences: ["F12", "Ctrl+Shift+I"]; onActivated: win.toggleDevTools() }
     // Esc leaves a page's full screen (a video, say); otherwise it belongs to the page.
     Shortcut { sequence: "Escape"; enabled: win.pageFullScreen; onActivated: win.view.triggerWebAction(WebEngineView.ExitFullScreen) }
 
@@ -727,6 +776,11 @@ Window {
         }
     }
     Timer {
+        interval: Math.max(0, screenshotTimer.interval - 3000)
+        running: screenshotTimer.running && Backend.screenshotTab() >= 0
+        onTriggered: win.selectTab(Backend.screenshotTab())
+    }
+    Timer {
         id: screenshotTimer
         interval: Backend.screenshotDelay()
         onTriggered: win.contentItem.grabToImage(function (result) {
@@ -738,6 +792,8 @@ Window {
         if (Backend.screenshotPath !== "" && app.windows.length <= 1) {
             if (Backend.screenshotPanel === "menu")
                 Qt.callLater(() => mainMenu.open())
+            else if (Backend.screenshotPanel === "devtools")
+                Qt.callLater(() => win.openDevTools(win.currentTab, false))
             else if (["extpopup", "shield", "extmenu"].indexOf(Backend.screenshotPanel) >= 0)
                 extensionPopupTimer.start()
             else if (Backend.screenshotPanel !== "")
