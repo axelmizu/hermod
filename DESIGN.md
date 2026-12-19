@@ -740,3 +740,77 @@ itself with made-up pages: dragging tabs and groups in both directions,
 sessions with groups, two profiles side by side, installing, opening and
 removing an app, its links and pop-ups, and the app ids on a test Wayland
 desktop.
+
+## Gná: your phone (0.2.0)
+
+Links, notes and files between Hermod and a phone (src/gna.cpp, GnaView). It's
+named after the goddess Frigg sends on errands between the worlds; the name is
+only in Gna::title. The phone needs no app: it scans a code and opens a page
+that Hermod itself serves (data/gna). An app could take the page's place later,
+speaking what's described here.
+
+**The network** (GnaServer in src/gnawire.cpp): a small HTTP server for this
+one use. It listens only while there's a connected phone or a code on show, on
+a port from 47600 to 47699 that it keeps. It answers private addresses only,
+and only requests that name this computer by its number (against DNS
+rebinding) and come from its own page (Origin). One request per connection,
+with limits on their number, size and time. The files it serves are a fixed
+list in the program.
+
+**Connecting**: the code is `http://ADDRESS:PORT/#DEVICE.KEY`. Browsers never
+send what's after the #. That key is good for one thing, for five minutes: the
+first page that uses it gets the key the phone keeps, and the code is over as
+soon as the phone has used that one. So a photo of the code is of no use
+afterwards. The page takes the key out of the address and keeps its own in
+localStorage. "New code" does the same again for a phone that's already
+listed, which is needed when the computer's address changes.
+
+**Requests** are `POST /api/DEVICE`. The body is a 12-byte random nonce and
+then ChaCha20-Poly1305 of: the head's length (4 bytes, big-endian), the head
+(JSON), and bytes. The associated data is "gna1 phone" for requests and
+"gna1 hermod" plus the request's nonce for answers, so an answer fits one
+question only. What doesn't open gets 403 and no reason. The page can't use
+the browser's own cryptography, which needs https, hence noble-ciphers.
+
+- `hello` {name}: starts a session. Gives `s` (the session), `rev`, `chunk`
+  (the largest part of a file), `computer`, `title` and the last 100 messages.
+- All others have `s` and an `id` used once, so a recorded request can't be
+  sent again. The error "session" means: say hello again. "removed" means the
+  phone was disconnected.
+- `poll` {since}: the messages changed after revision `since`; held for up to
+  25 seconds if there are none.
+- `text` {uid, text}. `file` {uid, name, size, type}, then `chunk` {uid,
+  offset} with bytes; both say how much was `received`, so a file goes on
+  after a lost connection. `uid` is the phone's own id for the message:
+  sending it twice makes one. `cancel` {uid}.
+- `get` {message, offset} and `thumb` {message}: a file's bytes, and a small
+  picture of it. Only files that are in the messages, by their number, and
+  only while their size is still the same.
+- `delete` {message}, `leave`.
+
+**Files** from the phone go to Downloads under a hidden name until they're
+complete, then under a cleaned name, never over another file or through a
+link. Files to the phone aren't copied; the message points at them. The limits
+are 4 GB from the phone, and 500 MB to it, because the page has to hold a file
+in memory. The messages (the last 500) and the phones' keys are in gna.sqlite,
+which only the user can read. Deleting a message never deletes a file.
+
+**What it doesn't protect from.** The page itself comes over plain http, as
+there's no certificate for an address at home. Someone who only listens on the
+network sees when and how much is sent, not what. Someone who can change the
+network's traffic (a hostile router, say) could change the page while the
+phone loads it, and so get its key. An app wouldn't have that gap. Others on
+the same network can also see that a Hermod is there. On networks of strangers,
+switch it off or don't use it.
+
+Private windows offer nothing of it. Not done: phones outside the network (it
+would need a server in between), discovery without a code, sending from the
+phone's share menu, and the phone's home screen on iPhones, where a page added
+there has storage of its own and so no key.
+
+Testing: tests/gna-test has the standard's example for the cipher, what the
+server refuses, pairing, replays, odd file names, links in the folder,
+interrupted files and removed phones. The whole exchange was also run between
+two browsers in an isolated network, with Hermod itself and with Firefox as
+the phone, at a phone's size, and the code was read back from a picture of the
+window.
