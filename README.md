@@ -30,7 +30,8 @@ network: the phone scans a code and opens a page, with nothing to install. You
 set it up at home first, and it stays closed on every other network, and to
 phones that come in from elsewhere through a VPN. Picture-in-picture
 (Ctrl+Alt+P) puts a page's video in a little window that stays above the
-others while you do something else.
+others while you do something else. Pages and selected text can be translated
+between 58 languages on your own computer: the text is never sent anywhere.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -39,12 +40,13 @@ history and bookmarks.
 
 ## Build and install
 
-Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), libpsl, OpenSSL (libcrypto), NSS, libqrencode, meson and a C++17 compiler.
+Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), libpsl, OpenSSL (libcrypto), NSS, libqrencode, zstd, meson and a C++17 compiler.
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
 mode's rules, the paper choice for printing, the cookie site rules, reader
 view's page, the spelling dictionaries, moving bookmarks, saved passwords,
-profiles, site apps, what phones may do and on which networks, and what
-picture-in-picture asks of the window manager.
+profiles, site apps, what phones may do and on which networks, what
+picture-in-picture asks of the window manager, and telling languages apart and
+fetching them for translation (from a made-up store).
 On Wayland no program can put its own window above the others. Hermod asks
 ValkyrieOS's window manager to do it for picture-in-picture; on other Wayland
 desktops, use the window's own menu (its name is `org.valkyrieos.Browser.Pip`).
@@ -75,6 +77,11 @@ AdGuard's (GPL-3.0); Hermod downloads them at run time and doesn't ship them.
 Reader view uses Mozilla's [Readability](https://github.com/mozilla/readability)
 0.6.0, unchanged in `data/readability` (Apache License 2.0, Copyright (c) 2010
 Arc90 Inc; see [its license](data/readability/LICENSE.md)).
+Translation uses Mozilla's [Bergamot translator](https://github.com/mozilla/translations),
+as Firefox does. Its loader is unchanged in `data/translate/bergamot.js` (Mozilla
+Public License 2.0; see [its license](data/translate/LICENSE.md)); the engine and
+the language models (also MPL-2.0) are downloaded from Mozilla when a language is
+first used, and not shipped.
 The phone's page uses [noble-ciphers](https://github.com/paulmillr/noble-ciphers)
 2.5.0, four of its files unchanged in `data/gna/noble` (MIT License, Copyright
 (c) 2022 Paul Miller, (c) 2016 Thomas Pornin; see [its license](data/gna/noble/LICENSE)).

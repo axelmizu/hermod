@@ -20,6 +20,7 @@
 #include "siteapps.h"
 #include "sitedata.h"
 #include "spellcheck.h"
+#include "translator.h"
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -195,6 +196,7 @@ int main(int argc, char *argv[])
         }
     }
 
+    Translator::registerScheme();
     QtWebEngineQuick::initialize();
     QGuiApplication app(argc, argv);
     QGuiApplication::setDesktopFileName(QStringLiteral("org.valkyrieos.Browser"));
@@ -276,6 +278,9 @@ int main(int argc, char *argv[])
     SpellCheck spellCheck;
     Mpris mpris;
     Pip pip;
+    // The languages fetched are every profile's: kept with the first one.
+    Translator translator(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/valkyrieos/")
+                          + Profiles::applicationName(QString()) + QStringLiteral("/translation"));
     Passwords passwords(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/passwords.sqlite"),
                         SafeStorage::hermodSecret);
 
@@ -292,6 +297,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SpellCheck", &spellCheck);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Mpris", &mpris);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Passwords", &passwords);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Translator", &translator);
 
     QQmlApplicationEngine engine;
     // Store.qml's database (QtQuick.LocalStorage names its file after the

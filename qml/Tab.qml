@@ -132,7 +132,15 @@ Item {
         onTriggered: {
             tab.checkReaderable()
             tab.checkVideo()
+            translatePage.arrived()
         }
+    }
+
+    // ---- translating the page, on this computer
+    readonly property alias translation: translatePage
+    TranslatePage {
+        id: translatePage
+        tab: tab
     }
 
     // ---- picture-in-picture (Main.openPip, PipWindow): while it lasts, this
@@ -597,6 +605,7 @@ Item {
                     tab.upgradingHost = ""
                 AdBlock.resetCount(info.url.toString())
                 tab.browser.app.pipTabGone(tab)
+                translatePage.reset()
                 tab.hasVideo = false
                 tab.readerable = false
                 tab.loginForm = false
@@ -722,6 +731,7 @@ Item {
         onLinkHovered: function (hovered) { tab.hoveredLink = hovered.toString() }
         onRenderProcessTerminated: function (status, code) {
             tab.browser.app.pipTabGone(tab)
+            translatePage.reset()
             if (status !== WebEngineView.NormalTerminationStatus)
                 tab.crashed = true
         }

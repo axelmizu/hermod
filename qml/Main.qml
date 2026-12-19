@@ -102,6 +102,9 @@ QtObject {
         refreshDownloadStats()
     }
 
+    // Translates for every tab, on this computer.
+    readonly property TranslateEngine translator: TranslateEngine {}
+
     // ---- cookies of other sites inside a page (Prefs.blockThirdPartyCookies),
     // refused by SiteData except on the sites listed; and Global Privacy
     // Control (Prefs.gpc; the header is AdBlock's, the script each Tab's).

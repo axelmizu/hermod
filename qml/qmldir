@@ -54,3 +54,9 @@ ScreenshotOverlay 1.0 ScreenshotOverlay.qml
 TabPreview 1.0 TabPreview.qml
 PipPage 1.0 PipPage.qml
 PipWindow 1.0 PipWindow.qml
+TranslateEngine 1.0 TranslateEngine.qml
+TranslatePage 1.0 TranslatePage.qml
+TranslateButton 1.0 TranslateButton.qml
+TranslateNeeds 1.0 TranslateNeeds.qml
+TranslateSelection 1.0 TranslateSelection.qml
+LanguagePicker 1.0 LanguagePicker.qml

@@ -275,6 +275,121 @@ Flickable {
             }
         }
 
+        Heading { text: "Translation" }
+        Toggle {
+            text: "Offer to translate pages in other languages"
+            checked: Prefs.values.translateOffer
+            onToggled: Prefs.values.translateOffer = !Prefs.values.translateOffer
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                text: "Translate into"
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            LanguagePicker {
+                implicitWidth: 190
+                code: Prefs.values.translateTarget
+                automatic: Translator.name(Translator.systemLanguage()) + " (the system's)"
+                onPicked: code => Prefs.values.translateTarget = code
+            }
+        }
+        // Languages always translated, or never offered, each with a button to take it back.
+        Repeater {
+            model: [{ list: "translateAlways", title: "Always translated:" }, { list: "translateNever", title: "Never offered:" }]
+            delegate: Flow {
+                id: choices
+                required property var modelData
+                readonly property var codes: Prefs.values[modelData.list].split(",").filter(c => c !== "")
+                visible: codes.length > 0
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                spacing: 6
+                Text {
+                    height: 26
+                    verticalAlignment: Text.AlignVCenter
+                    text: choices.modelData.title
+                    color: Theme.subtext
+                    font.pixelSize: Theme.px(12)
+                }
+                Repeater {
+                    model: choices.codes
+                    delegate: Rectangle {
+                        id: chip
+                        required property string modelData
+                        width: chipRow.implicitWidth + 14
+                        height: 26
+                        radius: 13
+                        color: Theme.alpha(Theme.text, 0.07)
+                        Row {
+                            id: chipRow
+                            anchors.centerIn: parent
+                            spacing: 4
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Translator.name(chip.modelData)
+                                color: Theme.text
+                                font.pixelSize: Theme.px(12)
+                            }
+                            IconButton {
+                                anchors.verticalCenter: parent.verticalCenter
+                                implicitWidth: 18
+                                implicitHeight: 18
+                                icon: "close"
+                                iconSize: 9
+                                tip: "Ask again for " + Translator.name(chip.modelData)
+                                onClicked: Prefs.setListed(choices.modelData.list, chip.modelData, false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // The languages fetched, and the room they take.
+        Repeater {
+            model: Translator.languages.filter(l => l.installed > 0)
+            delegate: RowLayout {
+                id: here
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                spacing: 10
+                Text {
+                    Layout.fillWidth: true
+                    text: here.modelData.name
+                    color: Theme.text
+                    font.pixelSize: Theme.px(13)
+                }
+                Text {
+                    text: Math.max(1, Math.round(here.modelData.installed / 1000000)) + " MB"
+                    color: Theme.subtext
+                    font.pixelSize: Theme.px(12)
+                }
+                IconButton {
+                    implicitWidth: 26
+                    implicitHeight: 26
+                    icon: "trash"
+                    iconSize: 13
+                    tip: "Remove " + here.modelData.name
+                    onClicked: Translator.remove(here.modelData.code)
+                }
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Pages are translated on this computer with Firefox's translator, and never sent anywhere. A language is fetched from Mozilla the first time you use it, and shared by your profiles."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+
         Heading { text: "Media keys" }
         Toggle {
             text: "Control the tab playing sound from the desktop"
