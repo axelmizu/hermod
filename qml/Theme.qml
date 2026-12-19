@@ -36,6 +36,16 @@ QtObject {
     readonly property color accent: accents[accentId]
         || (/^#[0-9a-fA-F]{6}$/.test(accentId) ? accentId : "#88C0D0")
     readonly property color accentInk: "#0D0F14"
+    // Tab groups' colours.
+    readonly property var groupColors: ({
+        "blue": "#81A1C1", "ice": "#88C0D0", "green": "#A3BE8C", "amber": "#EBCB8B",
+        "ember": "#D08770", "crimson": "#D0757E", "violet": "#B48EAD", "grey": "#A3B1C2"
+    })
+    readonly property var groupColorNames: ({
+        "blue": "blue", "ice": "light blue", "green": "green", "amber": "yellow",
+        "ember": "orange", "crimson": "red", "violet": "purple", "grey": "grey"
+    })
+    function groupColor(id) { return groupColors[id] || groupColors.blue }
     readonly property color danger: "#BF616A"
     readonly property color warning: isLight ? "#A8772C" : "#EBCB8B"
     readonly property color success: "#A3BE8C"

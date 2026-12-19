@@ -17,6 +17,8 @@ Item {
     property alias view: web
     // Pinned: small, at the left of the tab strip, reopened at every start.
     property bool pinned: false
+    // The tab group it's in (an id in BrowserWindow.groups), or 0.
+    property int group: 0
 
     readonly property string url: web.url.toString()
     readonly property bool isNewTab: url === ""
@@ -38,6 +40,7 @@ Item {
     onUrlChanged: sessionChanged()
     onTitleChanged: sessionChanged()
     onPinnedChanged: sessionChanged()
+    onGroupChanged: sessionChanged()
 
     // ---- dark mode for websites, only where the user chose it
     // (Prefs.values.darkWebsites, Store.isDark): Chromium darkens the page.

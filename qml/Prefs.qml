@@ -22,6 +22,10 @@ QtObject {
         property bool savePasswords: true
         // A card with the page's title and a picture of it, when pointing at a tab.
         property bool tabPreviews: true
+        // Tabs down a sidebar at the left instead of along the title bar, and
+        // that sidebar showing only their icons.
+        property bool verticalTabs: false
+        property bool sidebarNarrow: false
         // Tabs out of sight for a while are frozen, then unloaded (Tab.rest).
         property bool sleepTabs: true
         // http:// pages are asked for over https://, with a warning before

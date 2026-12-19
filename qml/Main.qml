@@ -539,19 +539,25 @@ QtObject {
         windowActivated(w)
         return w
     }
-    // A tab dragged out of its window's tab strip gets a window of its own;
-    // the page moves as it is (nothing reloads).
-    function moveTabToNewWindow(t, from) {
-        if (from.tabs.length < 2)
+    // Tabs dragged out of their window's tab strip (one, or a group) get a
+    // window of their own; the pages move as they are (nothing reloads).
+    function moveTabToNewWindow(t, from) { return moveTabsToNewWindow([t], from, null) }
+    function moveTabsToNewWindow(moving, from, group) {
+        if (moving.length === 0 || from.tabs.length <= moving.length)
             return null
         const w = windowComponent.createObject(null, { app: app, privateMode: from.privateMode, profile: from.profile })
         windows = windows.concat([w])
-        from.detachTab(t)
-        w.adoptTab(t)
+        const groupIds = {}
+        for (const t of moving) {
+            from.detachTab(t)
+            w.adoptTab(t)
+            if (group)
+                w.restoreGroup(t, group, groupIds)
+        }
         windowActivated(w)
         w.requestActivate()
         if (Backend.debugConsole())
-            console.log("[tabs] moved", t.url, "to a new window; windows:", windows.length)
+            console.log("[tabs] moved", moving.map(t => t.url).join(" "), "to a new window; windows:", windows.length)
         return w
     }
     function windowActivated(w) {
@@ -617,11 +623,14 @@ QtObject {
             windowActivated(w)
         }
         const ordered = saved.filter(t => t.pinned).concat(saved.filter(t => !t.pinned))
+        const groupIds = {}    // the groups' saved ids: their ids here
         let active = null
         for (const s of ordered) {
             const t = w.newTab(s.url, true)
             if (s.pinned)
                 w.pinTab(t, true)
+            else if (s.group)
+                w.restoreGroup(t, s.group, groupIds)
             if (s.active)
                 active = t
         }
@@ -629,6 +638,10 @@ QtObject {
             w.newTab("")
         else if (active)
             w.activate(active)
+        // Groups that were folded away are again, but not over the open tab.
+        for (const s of ordered.filter(s => s.group && s.group.collapsed))
+            if (w.currentTab && w.currentTab.group !== groupIds[s.group.id])
+                w.changeGroup(groupIds[s.group.id], { collapsed: true })
         return w
     }
     // After a crash, when Hermod starts with a new tab: the tabs that were open.
