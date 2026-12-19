@@ -129,8 +129,39 @@ Item {
     Timer {
         id: readerCheck
         interval: 700
-        onTriggered: tab.checkReaderable()
+        onTriggered: {
+            tab.checkReaderable()
+            tab.checkVideo()
+        }
     }
+
+    // ---- picture-in-picture (Main.openPip, PipWindow): while it lasts, this
+    // tab's live page is in the little window, and a note is in its place.
+    // hasVideo: the page has one worth it (the address bar shows a button).
+    property bool hasVideo: false
+    readonly property bool inPip: !!browser && browser.app.pipTab === tab
+    readonly property alias pip: pipPage
+    onInPipChanged: hiddenSince = visible ? 0 : Date.now()
+    PipPage {
+        id: pipPage
+        view: web
+    }
+    // Looked for once the page has loaded and when it starts making sound.
+    function checkVideo() {
+        if (isNewTab || inPip || asleep || !/^(https?|file):/.test(url)) {
+            hasVideo = hasVideo && inPip
+            return
+        }
+        const at = url
+        pipPage.find("", function (found) {
+            if (tab.url !== at || tab.inPip)
+                return
+            tab.hasVideo = !!found && found.offer
+            if (Backend.debugConsole() && found)
+                console.log("[pip] a video on", at, found.offer ? "" : "(decoration)")
+        })
+    }
+    function pageFrame() { return pageHolder }
 
     // ---- a picture of the page for its tab's hover card, taken now and then
     // while the tab shows (one out of sight isn't drawn). Kept in memory.
@@ -140,7 +171,7 @@ Item {
         // Windows being made or closed have no picture.
         if (!browser || !browser.visible)
             return
-        if (!visible || isNewTab || crashed || width < 50 || height < 50 || !Prefs.values.tabPreviews)
+        if (!visible || isNewTab || inPip || crashed || width < 50 || height < 50 || !Prefs.values.tabPreviews)
             return
         tab.grabToImage(function (result) { tab.thumbnail = result }, Qt.size(360, Math.round(360 * height / width)))
     }
@@ -339,8 +370,10 @@ Item {
     Connections {
         target: web
         function onRecentlyAudibleChanged() {
-            if (web.recentlyAudible && tab.browser)
+            if (web.recentlyAudible && tab.browser) {
                 tab.browser.app.mediaStarted(tab)
+                tab.checkVideo()
+            }
         }
     }
 
@@ -388,7 +421,7 @@ Item {
     }
     // Called every so often by the window, for every tab.
     function rest(now) {
-        if (visible || isNewTab || hiddenSince === 0 || !Prefs.values.sleepTabs || crashed)
+        if (visible || isNewTab || inPip || hiddenSince === 0 || !Prefs.values.sleepTabs || crashed)
             return
         const away = (now - hiddenSince) / 1000
         let want = away >= Backend.tabSleepAfter("unload") ? WebEngineView.LifecycleState.Discarded
@@ -537,8 +570,14 @@ Item {
             Store.addVisit(url, web.title)
     }
 
+    // Where the page is, except in picture-in-picture.
+    Item {
+        id: pageHolder
+        anchors.fill: parent
+    }
     WebEngineView {
         id: web
+        parent: pageHolder
         anchors.fill: parent
         visible: !tab.isNewTab
         profile: tab.profile
@@ -557,6 +596,8 @@ Item {
                 if (Backend.host(info.url.toString()) !== tab.upgradingHost)
                     tab.upgradingHost = ""
                 AdBlock.resetCount(info.url.toString())
+                tab.browser.app.pipTabGone(tab)
+                tab.hasVideo = false
                 tab.readerable = false
                 tab.loginForm = false
                 tab.settleLogin()
@@ -630,6 +671,10 @@ Item {
         onTitleChanged: if (!tab.isPrivate && title !== "") Store.setTitle(tab.url, title)
         onNewWindowRequested: function (request) { tab.browser.handleNewWindow(request, tab) }
         onFullScreenRequested: function (request) {
+            if (tab.inPip && request.toggleOn) {
+                request.reject()
+                return
+            }
             request.accept()
             tab.browser.setPageFullScreen(request.toggleOn)
         }
@@ -676,6 +721,7 @@ Item {
         onFindTextFinished: function (result) { tab.browser.findResult(result) }
         onLinkHovered: function (hovered) { tab.hoveredLink = hovered.toString() }
         onRenderProcessTerminated: function (status, code) {
+            tab.browser.app.pipTabGone(tab)
             if (status !== WebEngineView.NormalTerminationStatus)
                 tab.crashed = true
         }
@@ -708,6 +754,31 @@ Item {
         anchors.fill: parent
         visible: tab.isNewTab
         browser: tab.browser
+    }
+
+    // Its video is in the little window.
+    Rectangle {
+        anchors.fill: parent
+        visible: tab.inPip
+        color: Theme.surface
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = true }
+        ColumnLayout {
+            anchors.centerIn: parent
+            spacing: 12
+            Icon { Layout.alignment: Qt.AlignHCenter; name: "pip"; size: 40; color: Theme.accent }
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: "This page's video is in picture-in-picture"
+                color: Theme.text
+                font.pixelSize: Theme.px(18)
+            }
+            Btn {
+                Layout.alignment: Qt.AlignHCenter
+                text: "Bring it back"
+                primary: true
+                onClicked: tab.browser.app.closePip(false)
+            }
+        }
     }
 
     PermissionBar {

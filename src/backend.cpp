@@ -27,6 +27,7 @@ Q_GUI_EXPORT void qt_handleMouseEvent(QWindow *window, const QPointF &local, con
 #include <QJsonObject>
 #include <QtEndian>
 #include <QProcess>
+#include <QQuickItem>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QStyleHints>
@@ -285,6 +286,22 @@ void Backend::mouseForTest(QObject *object, const QString &kind, qreal x, qreal 
     else if (kind == QLatin1String("wheel")) {
         QWheelEvent wheel(p, window->mapToGlobal(p), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QCoreApplication::sendEvent(window, &wheel);
+    }
+}
+
+void Backend::pressForPage(QObject *view) const
+{
+    // The engine's own item, inside the view, takes the page's keys.
+    const auto *item = qobject_cast<QQuickItem *>(view);
+    const auto children = item ? item->childItems() : QList<QQuickItem *>();
+    for (QQuickItem *child : children) {
+        if (!QByteArrayView(child->metaObject()->className()).contains("RenderWidgetHostView"))
+            continue;
+        for (const auto type : { QEvent::KeyPress, QEvent::KeyRelease }) {
+            QKeyEvent key(type, Qt::Key_F24, Qt::NoModifier);
+            QCoreApplication::sendEvent(child, &key);
+        }
+        return;
     }
 }
 

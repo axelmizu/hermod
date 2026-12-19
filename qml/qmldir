@@ -52,3 +52,5 @@ ReadingListView 1.0 ReadingListView.qml
 ReaderView 1.0 ReaderView.qml
 ScreenshotOverlay 1.0 ScreenshotOverlay.qml
 TabPreview 1.0 TabPreview.qml
+PipPage 1.0 PipPage.qml
+PipWindow 1.0 PipWindow.qml

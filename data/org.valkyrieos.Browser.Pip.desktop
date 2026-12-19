@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Hermod — Picture-in-picture
+Comment=The little video window of Hermod
+Exec=valkyrie-browser
+Icon=org.valkyrieos.Browser
+Terminal=false
+NoDisplay=true
+StartupWMClass=org.valkyrieos.Browser.Pip

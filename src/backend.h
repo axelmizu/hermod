@@ -55,6 +55,9 @@ public:
     // A mouse press at one point of window, moves to the other, release.
     Q_INVOKABLE void dragForTest(QObject *window, qreal x1, qreal y1, qreal x2, qreal y2) const;
     // For HERMOD_TEST_STEPS: the pointer moves to x, y, no button down.
+    // A press in picture-in-picture's window, passed on to the page as a key
+    // no page uses: only then may it play sound.
+    Q_INVOKABLE void pressForPage(QObject *view) const;
     Q_INVOKABLE void hoverForTest(QObject *window, qreal x, qreal y) const;
     // One step of a drag ("down", "move" or "up" with the left button), to
     // look at the window in the middle of it; or "wheel" one notch down.
