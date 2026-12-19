@@ -18,7 +18,10 @@ kept in folders; reader view (F9) shows an article alone, and a reading list
 keeps pages for later; Ctrl+Shift+S takes a screenshot of the page, and
 pointing at a tab shows a preview of it. Spelling is checked as you type, in
 the languages whose Hunspell dictionaries are installed, and the media keys
-and the desktop's media controls work on the tab playing sound.
+and the desktop's media controls work on the tab playing sound. Bookmarks can
+be dragged to reorder them, into folders, or onto each other to make a
+folder. Hermod can save passwords, encrypted with a key in the desktop's
+keyring, fill them in when you pick one, and import them from other browsers.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -27,10 +30,12 @@ history and bookmarks.
 
 ## Build and install
 
-Needs Qt 6 (base, declarative, webengine, multimedia, svg), libpsl, OpenSSL (libcrypto), meson and a C++17 compiler.
+Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), libpsl, OpenSSL (libcrypto), NSS, meson and a C++17 compiler.
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
 mode's rules, the paper choice for printing, the cookie site rules, reader
-view's page and the spelling dictionaries. Spell checking uses the Hunspell
+view's page, the spelling dictionaries, moving bookmarks and saved passwords.
+Saving passwords needs a keyring with the Secret Service (KWallet, GNOME
+Keyring, KeePassXC). Spell checking uses the Hunspell
 dictionaries installed (hunspell-en_us, hunspell-de, ...).
 
 ```sh
