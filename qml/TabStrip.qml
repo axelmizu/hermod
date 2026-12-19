@@ -48,6 +48,8 @@ Flickable {
     // others (BrowserWindow.placeItem).
     function dropped(index, dx, dy) {
         const item = items[index]
+        if (item.kind === "tab" && browser.splitView.take(item.tab))
+            return
         if (Math.abs(vertical ? dx : dy) > (vertical ? Math.max(60, width * 0.6) : 60)) {
             browser.itemTornOff(item)
             return
@@ -124,6 +126,8 @@ Flickable {
                     TabChip {
                         tab: cell.modelData.tab
                         current: cell.modelData.tab === strip.browser.currentTab
+                        beside: cell.modelData.tab.partner !== null && cell.modelData.tab.partner === strip.browser.currentTab
+                        onDraggedTo: function (x, y) { strip.browser.splitView.dragged(tab, x, y) }
                         vertical: strip.vertical
                         narrow: strip.narrow
                         groupColor: cell.modelData.group ? Theme.groupColor(cell.modelData.group.color) : "transparent"

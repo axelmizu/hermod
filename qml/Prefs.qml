@@ -47,6 +47,10 @@ QtObject {
         // Media keys and the desktop's media controls work on a tab that
         // plays sound (Mpris), private windows excepted.
         property bool mediaControls: true
+        // Videos don't start by themselves with sound (AutoplayGuard), except
+        // on sites in autoplaySites (comma-separated).
+        property bool blockAutoplay: true
+        property string autoplaySites: ""
         // Reader view: its text size (the view's zoom) and font, "sans" or "serif".
         property real readerZoom: 1.0
         property string readerFont: "sans"

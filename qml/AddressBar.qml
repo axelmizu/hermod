@@ -377,6 +377,42 @@ Rectangle {
                 }
             }
             RowLayout {
+                id: autoplayRow
+                readonly property bool allowedHere: bar.browser && bar.tab
+                    ? bar.browser.app.autoplayAllowed(Backend.host(bar.url), bar.tab.isPrivate) : false
+                visible: parent.isWeb && Prefs.values.blockAutoplay
+                Layout.fillWidth: true
+                spacing: 10
+                Icon { name: "play"; size: 15; color: Theme.subtext }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Let videos start by themselves"
+                        color: Theme.text
+                        font.pixelSize: Theme.px(13)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: "With sound, on " + SiteData.siteOf(Backend.host(bar.url))
+                        color: Theme.subtext
+                        font.pixelSize: Theme.px(11)
+                    }
+                }
+                ToggleSwitch {
+                    checked: autoplayRow.allowedHere
+                    onToggled: {
+                        const t = bar.tab, on = !autoplayRow.allowedHere
+                        bar.browser.app.setAutoplayAllowed(Backend.host(bar.url), on, t.isPrivate)
+                        if (on)
+                            bar.browser.showNotice("Videos can start by themselves from the next page on", "Reload this one",
+                                                   () => t.view.reload())
+                    }
+                }
+            }
+            RowLayout {
                 id: cookieRow
                 readonly property bool allowedHere: {
                     Prefs.values.thirdPartyCookieSites

@@ -29,6 +29,8 @@
     <file>qml/TabChip.qml</file>
     <file>qml/Tab.qml</file>
     <file>qml/PipPage.qml</file>
+        <file>qml/AutoplayGuard.qml</file>
+        <file>qml/SplitFrame.qml</file>
     <file>qml/PipWindow.qml</file>
     <file>qml/Theme.qml</file>
     <file>qml/Tip.qml</file>

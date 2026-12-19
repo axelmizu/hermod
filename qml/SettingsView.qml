@@ -403,6 +403,44 @@ Flickable {
             font.pixelSize: Theme.px(12)
         }
 
+        Toggle {
+            text: "Keep videos from starting by themselves"
+            checked: Prefs.values.blockAutoplay
+            onToggled: Prefs.values.blockAutoplay = !Prefs.values.blockAutoplay
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "A video with sound waits until you press play. Silent ones still start. You can let a site's videos start with the button at the left of the address bar."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Repeater {
+            model: Prefs.values.blockAutoplay ? view.browser.app.autoplaySites : []
+            delegate: RowLayout {
+                id: autoplaySite
+                required property string modelData
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                spacing: 8
+                Icon { name: "play"; size: 13; color: Theme.subtext }
+                Text {
+                    Layout.fillWidth: true
+                    text: autoplaySite.modelData + " may start them"
+                    elide: Text.ElideMiddle
+                    color: Theme.text
+                    font.pixelSize: Theme.px(12)
+                }
+                IconButton {
+                    icon: "close"
+                    iconSize: 11
+                    tip: "Don't let " + autoplaySite.modelData + " start videos"
+                    onClicked: view.browser.app.setAutoplayAllowed(autoplaySite.modelData, false, false)
+                }
+            }
+        }
+
         Heading { text: "Other browsers" }
         RowLayout {
             Layout.fillWidth: true

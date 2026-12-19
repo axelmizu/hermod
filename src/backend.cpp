@@ -18,8 +18,11 @@
 Q_GUI_EXPORT void qt_handleMouseEvent(QWindow *window, const QPointF &local, const QPointF &global,
                                       Qt::MouseButtons state, Qt::MouseButton button,
                                       QEvent::Type type, Qt::KeyboardModifiers mods, int timestamp);
+Q_GUI_EXPORT void qt_handleKeyEvent(QWindow *window, QEvent::Type type, int key, Qt::KeyboardModifiers modifiers,
+                                    const QString &text, bool autoRepeat, ushort count);
 #include <QWindow>
 #include <QJsonDocument>
+#include <QKeySequence>
 #include <QJsonArray>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -42,6 +45,7 @@ Backend::Backend(QObject *parent)
     : QObject(parent)
     , m_path(QDir::homePath() + QStringLiteral("/.config/valkyrie/settings.conf"))
 {
+    QCoreApplication::instance()->installEventFilter(this); // pagePressed
     // Watch the folder as well: settings are often saved by replacing the file.
     m_watcher.addPath(QFileInfo(m_path).absolutePath());
     if (QFile::exists(m_path))
@@ -305,6 +309,19 @@ void Backend::pressForPage(QObject *view) const
     }
 }
 
+bool Backend::eventFilter(QObject *object, QEvent *event)
+{
+    const auto type = event->type();
+    if (type == QEvent::MouseButtonPress || type == QEvent::KeyPress || type == QEvent::TouchEnd) {
+        // The engine's own item inside the view, as in pressForPage.
+        if (QByteArrayView(object->metaObject()->className()).contains("RenderWidgetHostView")) {
+            if (const auto *item = qobject_cast<QQuickItem *>(object))
+                emit pagePressed(item->parentItem());
+        }
+    }
+    return false;
+}
+
 void Backend::hoverForTest(QObject *object, qreal x, qreal y) const
 {
     auto *window = qobject_cast<QWindow *>(object);
@@ -314,6 +331,16 @@ void Backend::hoverForTest(QObject *object, qreal x, qreal y) const
     timestamp += 16;
     qt_handleMouseEvent(window, QPointF(x, y), window->mapToGlobal(QPointF(x, y)), Qt::NoButton, Qt::NoButton,
                         QEvent::MouseMove, Qt::NoModifier, timestamp);
+}
+
+void Backend::keyForTest(QObject *object, const QString &keys) const
+{
+    auto *window = qobject_cast<QWindow *>(object);
+    const QKeySequence sequence(keys);
+    if (!window || sequence.isEmpty())
+        return;
+    for (const auto type : { QEvent::KeyPress, QEvent::KeyRelease })
+        qt_handleKeyEvent(window, type, sequence[0].key(), sequence[0].keyboardModifiers(), QString(), false, 1);
 }
 
 void Backend::typeForTest(QObject *object, const QString &text) const

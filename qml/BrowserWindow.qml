@@ -71,7 +71,10 @@ Window {
         const t = tabComponent.createObject(content, { browser: win, profile: win.profile, initialUrl: url || "" })
         const list = tabs.slice()
         // Never among the pinned tabs.
-        const pos = Math.max(pinnedCount, afterCurrent && currentTab ? list.indexOf(currentTab) + 1 : list.length)
+        let pos = Math.max(pinnedCount, afterCurrent && currentTab ? list.indexOf(currentTab) + 1 : list.length)
+        // Nor between the two of a split view.
+        if (afterCurrent && pos < list.length && list[pos].partner === currentTab)
+            pos++
         // A link's tab joins the group of the tab it's from.
         if (afterCurrent && currentTab)
             t.group = currentTab.group
@@ -82,23 +85,32 @@ Window {
         return t
     }
     function activate(t, keepFocus) {
-        if (currentTab && currentTab !== t) {
-            // Its last picture, for its card, before it stops being drawn.
-            currentTab.captureThumbnail()
-            currentTab.visible = false
+        const before = currentTab
+        if (before !== t) {
+            // While they still are about the tab before.
+            if (findBar.visible)
+                findBar.close()
+            if (screenshotOverlay.visible)
+                screenshotOverlay.cancel()
+            if (before && before.partner !== t)
+                tabBefore = before
+            for (const x of before ? [before, before.partner] : [])
+                if (x && x !== t && x.partner !== t)
+                    hideTab(x)
         }
         currentTab = t
         if (!t)
             return
-        // A sleeping tab wakes before it shows (an unloaded one reloads).
-        if (t.asleep)
-            t.view.lifecycleState = WebEngineView.LifecycleState.Active
-        t.visible = true
+        // In a split view, both its tabs show.
+        for (const x of t.partner ? [t.partner, t] : [t]) {
+            // A sleeping tab wakes before it shows (an unloaded one reloads).
+            if (x.asleep)
+                x.view.lifecycleState = WebEngineView.LifecycleState.Active
+            x.visible = true
+        }
         if (isFolded(t))
             changeGroup(t.group, { collapsed: false })
         tabStrip.reveal(t)
-        if (findBar.visible)
-            findBar.close()
         if (keepFocus)
             return
         if (t.isNewTab)
@@ -106,10 +118,140 @@ Window {
         else
             t.view.forceActiveFocus()
     }
+    function hideTab(t) {
+        // Its last picture, for its card, before it stops being drawn.
+        t.captureThumbnail()
+        t.visible = false
+    }
+
+    // ---- split view: two tabs side by side (SplitFrame). Each is the other's
+    // partner; opening either shows both, and the tab strip, the toolbar and
+    // the shortcuts are about the side used last, which is currentTab.
+    readonly property alias splitView: splitFrame
+    // The tab that showed before the current one.
+    property var tabBefore: null
+    // Puts other beside t, at its right or left.
+    function pair(t, other, right) {
+        if (!t || !other || t === other || siteApp || tabs.indexOf(t) < 0 || tabs.indexOf(other) < 0)
+            return
+        unpair(t)
+        unpair(other)
+        // Next to each other among the tabs too, in the same group.
+        if (!t.pinned && !other.pinned) {
+            const list = tabs.filter(x => x !== other)
+            list.splice(list.indexOf(t) + (right ? 1 : 0), 0, other)
+            other.group = t.group
+            tabs = list
+        }
+        t.onRight = !right
+        other.onRight = right
+        t.share = other.share = 0.5
+        t.partner = other
+        other.partner = t
+        if (currentTab === t || currentTab === other)
+            activate(currentTab, true)
+        logTabs("side by side")
+    }
+    // As it was, in a window reopened or a group moved to its own.
+    function pairAgain(left, right, share) {
+        if (!left || !right)
+            return
+        pair(left, right, true)
+        left.share = right.share = share
+    }
+    function unpair(t) {
+        const other = t ? t.partner : null
+        if (!other)
+            return
+        t.partner = null
+        other.partner = null
+        if (currentTab === t)
+            hideTab(other)
+        else if (currentTab === other)
+            hideTab(t)
+        logTabs("no longer side by side")
+    }
+    // The other side was pressed: it's the one in use now.
+    function useSide(t) {
+        const before = currentTab
+        if (!before || before.partner !== t)
+            return
+        activate(t, true)
+        // The page pressed takes the keyboard. Something else pressed there
+        // may not, but then the other side must not keep it.
+        Qt.callLater(() => {
+            if (win.currentTab !== t)
+                return
+            let f = win.activeFocusItem
+            while (f && f !== before)
+                f = f.parent
+            if (f)
+                (t.isNewTab ? t : t.view).forceActiveFocus()
+        })
+    }
+    // The menu and Ctrl+Alt+S: a new tab beside this one, or one page again.
+    function toggleSplit() {
+        const t = currentTab
+        if (!t || siteApp)
+            return
+        if (t.partner) {
+            unpair(t)
+            return
+        }
+        const other = newTab("", true, true)
+        pair(t, other, true)
+        activate(other)
+    }
+    // Shows t beside the current tab, in place of its partner if it has one.
+    function showBeside(t) {
+        if (currentTab && t)
+            pair(currentTab, t, currentTab.partner ? !currentTab.onRight : true)
+    }
+    // A link on the other side, or on a new one.
+    function openBeside(url) {
+        const t = currentTab
+        if (!t)
+            return
+        if (t.partner)
+            t.partner.view.url = url
+        else
+            pair(t, newTab(url, true, true), true)
+    }
+    function swapSides() {
+        const t = currentTab, other = t ? t.partner : null
+        if (!other)
+            return
+        t.onRight = !t.onRight
+        other.onRight = !other.onRight
+        const share = 1 - t.share
+        t.share = other.share = share
+        // In the order they show in, if they are next to each other.
+        const left = t.onRight ? other : t, right = left.partner
+        const i = tabs.indexOf(right)
+        if (tabs[i + 1] === left && left.pinned === right.pinned && left.group === right.group) {
+            const list = tabs.slice()
+            list.splice(i, 2, left, right)
+            tabs = list
+        }
+    }
+    // For a tab dragged to the side of the page: the one that was open before
+    // it was pressed, or the nearest.
+    function tabToShowBeside(t) {
+        if (siteApp || tabs.length < 2)
+            return null
+        if (currentTab && currentTab !== t)
+            return currentTab
+        if (t.partner)
+            return t.partner
+        return tabBefore && tabBefore !== t && tabs.indexOf(tabBefore) >= 0 ? tabBefore
+             : tabBeside(tabs.filter(x => x !== t), tabs.indexOf(t))
+    }
+
     function closeTab(t) {
         const i = tabs.indexOf(t)
         if (i < 0)
             return
+        const beside = leavePair(t)
         if (!t.isNewTab && !privateMode)
             closedTabs = closedTabs.concat([t.url]).slice(-25)
         app.pipTabGone(t)
@@ -117,10 +259,21 @@ Window {
         list.splice(i, 1)
         tabs = list
         if (currentTab === t)
-            activate(tabBeside(list, i))
+            activate(beside || tabBeside(list, i))
         t.destroy()
         if (list.length === 0)
             win.close()
+    }
+    // t goes, and the other side has the window to itself.
+    function leavePair(t) {
+        const other = t.partner
+        if (other) {
+            t.partner = null
+            other.partner = null
+        }
+        if (tabBefore === t)
+            tabBefore = null
+        return other
     }
     // The tab to open when the one that was at i is gone from list: the next
     // or the nearest before it, not one folded away in its group if it can be.
@@ -154,8 +307,8 @@ Window {
         if (!t.isNewTab)
             items.push({ text: t.pinned ? "Unpin tab" : "Pin tab", icon: "pin", action: () => win.pinTab(t, !t.pinned) })
         if (t.view)
-            items.push({ text: t.view.audioMuted ? "Turn the sound on" : "Mute tab", icon: t.view.audioMuted ? "speaker" : "mute",
-                         action: () => { t.view.audioMuted = !t.view.audioMuted } })
+            items.push({ text: t.muted ? "Turn the sound on" : "Mute tab", icon: t.muted ? "speaker" : "mute",
+                         action: () => { t.muted = !t.muted } })
         if (!t.pinned) {
             items.push({ text: "Add to a new group", icon: "group", action: () => win.editGroup(win.newGroup(t), x, y) })
             for (const g of groups.filter(g => g.id !== t.group))
@@ -164,6 +317,13 @@ Window {
             if (t.group)
                 items.push({ text: "Take out of its group", icon: "ungroup", action: () => win.leaveGroup(t) })
         }
+        if (t.partner)
+            items.push({ text: "Swap the sides", icon: "swap", enabled: t === currentTab || t.partner === currentTab, action: () => win.swapSides() },
+                       { text: "End the split view", icon: "split", action: () => win.unpair(t) })
+        else if (t !== currentTab)
+            items.push({ text: "Show beside this page", icon: "split", action: () => win.showBeside(t) })
+        else
+            items.push({ text: "Split view with a new tab", icon: "split", action: () => win.toggleSplit() })
         items.push({ text: "Move to a new window", icon: "window", enabled: tabs.length > 1, action: () => win.app.moveTabToNewWindow(t, win) })
         items.push({ separator: true })
         items.push({ text: "Close tab", icon: "close", action: () => win.closeTab(t) })
@@ -390,13 +550,14 @@ Window {
         const i = tabs.indexOf(t)
         if (i < 0)
             return
+        const beside = leavePair(t)
         const list = tabs.slice()
         list.splice(i, 1)
         tabs = list
+        t.visible = false
         if (currentTab === t) {
-            t.visible = false
             currentTab = null
-            activate(tabBeside(list, i))
+            activate(beside || tabBeside(list, i))
         }
         t.group = 0
     }
@@ -426,7 +587,9 @@ Window {
     }
     function sessionTabs() {
         return tabs.filter(t => !t.isNewTab).map(t => ({ url: t.url, title: t.title, pinned: t.pinned, active: t === currentTab,
-                                                         group: groups.find(g => g.id === t.group) || null }))
+                                                         group: groups.find(g => g.id === t.group) || null,
+                                                         split: t.partner && !t.partner.isNewTab
+                                                             ? { id: tabs.indexOf(t.onRight ? t.partner : t), right: t.onRight, share: t.share } : null }))
     }
 
     // ---- navigation
@@ -844,7 +1007,10 @@ Window {
         const sep = { separator: true }
 
         if (link !== "") {
-            items.push({ text: "Open link in new tab", icon: "plus", action: () => openInNewTab(link, true) },
+            items.push({ text: "Open link in new tab", icon: "plus", action: () => openInNewTab(link, true) })
+            if (!siteApp)
+                items.push({ text: tab.partner ? "Open link on the other side" : "Open link beside this page", icon: "split", action: () => openBeside(link) })
+            items.push(
                        { text: "Open link in new window", icon: "window", action: () => app.newWindow([link], false) },
                        { text: "Open link in private window", icon: "private", action: () => app.newWindow([link], true) },
                        { text: "Copy link address", icon: "copy", action: () => v.triggerWebAction(WebEngineView.CopyLinkToClipboard) })
@@ -1364,6 +1530,12 @@ Window {
                     Item {
                         id: content
                         anchors.fill: parent
+                        SplitFrame {
+                            id: splitFrame
+                            anchors.fill: parent
+                            z: splitFrame.drop || splitFrame.shown ? 2 : 0
+                            browser: win
+                        }
                     }
                     FindBar {
                         id: findBar
@@ -1371,7 +1543,10 @@ Window {
                     }
                     ScreenshotOverlay {
                         id: screenshotOverlay
-                        anchors.fill: parent
+                        x: tab ? tab.x : 0
+                        y: tab ? tab.y : 0
+                        width: tab ? tab.width : parent.width
+                        height: tab ? tab.height : parent.height
                         browser: win
                     }
                 }
@@ -1594,6 +1769,7 @@ Window {
     Shortcut { sequences: ["F9", "Ctrl+Alt+R"]; onActivated: win.toggleReader() }
     Shortcut { sequence: "Ctrl+Alt+P"; onActivated: win.togglePip() }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.takeScreenshot() }
+    Shortcut { sequence: "Ctrl+Alt+S"; enabled: !win.siteApp; onActivated: win.toggleSplit() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
     Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.togglePanel("bookmarks") }
     Shortcut { sequence: "Ctrl+J"; onActivated: win.togglePanel("downloads") }
@@ -1671,6 +1847,8 @@ Window {
             app.windows.filter(w => !w.privateMode).forEach(w => w.close())
         } else if (action === "type") {
             Backend.typeForTest(target, step.argument.replace(/\\n/g, "\n"))
+        } else if (action === "key") {
+            Backend.keyForTest(target, step.argument)
         } else if (action === "closeCurrent") {
             if (target.currentTab)
                 target.closeTab(target.currentTab)
@@ -1717,6 +1895,24 @@ Window {
         } else if (action === "evalPage") {
             // In the page's own world; the answer goes to the console.
             target.currentTab.view.runJavaScript(step.argument, r => console.log("[test] page says", JSON.stringify(r)))
+        } else if (action === "tabState") {
+            // Where every tab is in its window, and which is in use.
+            for (const w of app.windows)
+                console.log("[test] tabs of", w.width + "x" + w.height + (w.privateMode ? " private" : "") + ":", w.tabs.map(t => {
+                    const name = x => x.url.split("/").pop() || "new"
+                    const at = t.mapToItem(null, 0, 0)
+                    return (t === w.currentTab ? "*" : "") + name(t) + (t.visible ? " " + at.x + "," + at.y + " " + t.width + "x" + t.height : " hidden")
+                        + (t.partner ? (t.onRight ? " right" : " left") + " of " + name(t.partner) + " " + t.share.toFixed(2) : "")
+                        + (t.group ? " {" + t.group + "}" : "") + (t.view.activeFocus ? " keys" : "")
+                }).join(" | "))
+        } else if (action === "pressInPage") {
+            // pressInPage:<CSS selector>: a real click on that part of the page.
+            const v = target.currentTab.view
+            v.runJavaScript("(function () { const r = document.querySelector(" + JSON.stringify(step.argument) + ").getBoundingClientRect();"
+                            + " return [r.x + r.width / 2, r.y + r.height / 2]; })()", function (at) {
+                const p = v.mapToItem(null, at[0] * v.zoomFactor, at[1] * v.zoomFactor)
+                Backend.dragForTest(target, p.x, p.y, p.x, p.y)
+            })
         } else if (action === "press") {
             // press:<label>: a click on the button that says so.
             const find = function (item) {
@@ -1758,7 +1954,7 @@ Window {
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
         } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate", "togglePin", "showTabSearch",
                     "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader", "takeScreenshot", "togglePip", "translatePage",
-                    "openInNewTab"].indexOf(action) >= 0) {
+                    "openInNewTab", "toggleSplit", "swapSides", "openBeside", "reopenClosedTab", "cycleTab", "toggleFullScreen", "openFind", "moveGroupToNewWindow"].indexOf(action) >= 0) {
             target[action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
         } else {
             console.warn("HERMOD_TEST_STEPS: unknown action", step.action)

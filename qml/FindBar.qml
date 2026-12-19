@@ -38,10 +38,11 @@ Rectangle {
 
     visible: false
     z: 7
-    anchors.right: parent.right
-    anchors.top: parent.top
-    anchors.margins: 10
-    width: 400
+    // At the top right of its page, also when that is one side of two.
+    readonly property var tab: browser ? browser.currentTab : null
+    x: tab ? tab.x + tab.width - width - 10 : 0
+    y: tab ? tab.y + 10 : 10
+    width: Math.min(400, tab ? tab.width - 20 : 400)
     height: 46
     radius: 12
     color: Theme.surface

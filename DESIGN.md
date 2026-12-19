@@ -882,8 +882,8 @@ loop or start by themselves (decoration).
 **Playing sound** needs a press on the page. A press on play or unmute in the
 little window is one, so it is passed on as F24, a key no page uses, if the
 page never had one (Backend.pressForPage). The view's
-playbackRequiresUserGesture setting isn't used: either value differs from
-Chromium's default, and QML can't set it back.
+playbackRequiresUserGesture setting wasn't used then; since 0.2.5
+AutoplayGuard sets it.
 
 **Staying on top** (src/pip.cpp): Wayland has no request for it. On ValkyrieOS
 Hermod reads odin-wm's window list (`$XDG_RUNTIME_DIR/odin-workspaces`) and
@@ -1024,3 +1024,67 @@ also reads those), and more in sitedata-test and store-test.
 `HERMOD_SCAM_STORE` (only on 127.0.0.1) takes the lists' place. New steps:
 press:<label> clicks the button that says so, securityKey:<file>,<state> shows
 the window with a made-up request (tests/security-key.qml).
+
+## Split view, videos that start by themselves (0.2.5)
+
+**Split view** (BrowserWindow: pair, unpair, useSide; SplitFrame.qml): two tabs
+side by side. There is no separate kind of tab: each of the two has the other
+as its `partner`, with `onRight` and the left side's `share` of the width.
+Opening either shows both; `currentTab` is the side used last, so the toolbar,
+the panels and the shortcuts didn't need to know. There can be several pairs,
+and a third tab hides the pair until one of them is opened again.
+
+- Each Tab places itself, with SplitFrame's numbers; SplitFrame draws the
+  frames (the accent colour on the side in use), the divider (drag it;
+  double-click for half and half) and where a dragged tab will go.
+- A press anywhere in the other side makes it the one in use. A PointHandler
+  over the tab sees it, and takes nothing from the page. If what was pressed
+  doesn't take the keyboard, the page does, so typing never goes to the side
+  that isn't in use.
+- Started with Ctrl+Alt+S or the menu (a new tab beside this one), "Show
+  beside this page" in another tab's menu, "Open link beside this page", or by
+  dragging a tab onto the left or right third of the page. Pressing a tab opens
+  it, so the page it goes beside is the one open before (`tabBefore`).
+- The two are put next to each other in the strip, in one group; dragging one
+  elsewhere in the strip doesn't end the split. Closing one, or moving it to
+  another window, leaves the other alone in its window. A group moved to a new
+  window keeps its pairs.
+- A page in full screen covers both; the other side keeps its size meanwhile.
+- Saved in the session (column `split`: { id, right, share }), unless one side
+  is an empty new tab.
+- A side can be 216 px wide, so the permission and password bars wrap and put
+  their buttons below, and the warnings scroll.
+
+**Videos that start by themselves** (AutoplayGuard.qml, one in each Tab).
+Measured with Qt 6.12, where a page is "pressed" once it had a click or key:
+
+| playbackRequiresUserGesture | not set (Chromium's default) | true | false |
+|---|---|---|---|
+| video with sound, first page of a site | waits | waits | starts |
+| same, next page after a click on the site | starts | waits | starts |
+| sound made later on a page in use | plays | blocked | plays |
+| Web Audio in the page itself, not pressed | blocked | plays | plays |
+| frame of another site, without permission | blocked | blocked | starts |
+
+None is right by itself, and QML can't go back to "not set". So:
+
+1. `true` from when a page starts loading until it has been pressed, then
+   `false`: messages' sounds and voices in a call work on a page in use.
+2. Until it's pressed the page is also muted, for Web Audio. Only once it has
+   taken over (its address shows), so a click on a download doesn't silence
+   what plays. `Tab.muted` is the user's own choice; the view's audioMuted is
+   either.
+3. A script in frames of other sites stops what they start with sound, unless
+   the page allows them (`allow="autoplay"`), as Chromium does by default. It
+   can't see sound without a `<video>` or `<audio>` in the frame's document.
+
+Backend.pagePressed (an event filter) tells that a press goes to a page; then
+the page is asked `navigator.userActivation.hasBeenActive`, so what counts is
+Chromium's own answer. Pages allowed by the user (Prefs.autoplaySites, or
+Main.privateAutoplay for private windows) have `false` from the start. The
+desktop's play key counts as a press. Silent videos always start.
+
+**Quitting** (main.cpp, endPages): a page that ends answers what it was last
+asked with runJavaScript. When that came after the QML engine had begun to go,
+Hermod crashed (Qt doesn't check): 4 of 24 quits of 0.2.4 with a private window
+and pages still loading. The pages are now ended first: 0 of 32.

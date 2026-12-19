@@ -37,6 +37,9 @@ QtObject {
             // Since 0.1.9: the tab's group, { id, name, color, collapsed } as JSON.
             if (columns.indexOf("tabgroup") < 0)
                 tx.executeSql("ALTER TABLE session ADD COLUMN tabgroup TEXT DEFAULT ''")
+            // Since 0.2.5: its side of a split view, { id, right, share } as JSON.
+            if (columns.indexOf("split") < 0)
+                tx.executeSql("ALTER TABLE session ADD COLUMN split TEXT DEFAULT ''")
             tx.executeSql("CREATE TABLE IF NOT EXISTS zoom (host TEXT PRIMARY KEY, factor REAL)")
             // Since 0.1.6: bookmarks are in folders (0: the top, shown on the
             // bookmarks bar), in the order of pos (folders and bookmarks of
@@ -606,25 +609,28 @@ QtObject {
             let pos = 0
             windows.forEach(function (tabs, win) {
                 for (const t of tabs)
-                    tx.executeSql("INSERT INTO session (pos, url, title, win, pinned, active, tabgroup) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                                  [pos++, t.url, t.title, win, t.pinned ? 1 : 0, t.active ? 1 : 0, t.group ? JSON.stringify(t.group) : ""])
+                    tx.executeSql("INSERT INTO session (pos, url, title, win, pinned, active, tabgroup, split) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                  [pos++, t.url, t.title, win, t.pinned ? 1 : 0, t.active ? 1 : 0, t.group ? JSON.stringify(t.group) : "",
+                                   t.split ? JSON.stringify(t.split) : ""])
             })
         })
     }
     function loadSession() {
         const windows = []
+        const parsed = function (json) {
+            try {
+                return json ? JSON.parse(json) : null
+            } catch (e) {
+                return null
+            }
+        }
         db().readTransaction(function (tx) {
-            for (const r of _rows(tx.executeSql("SELECT url, title, win, pinned, active, tabgroup FROM session ORDER BY pos"))) {
+            for (const r of _rows(tx.executeSql("SELECT url, title, win, pinned, active, tabgroup, split FROM session ORDER BY pos"))) {
                 const win = Number(r.win) || 0
                 while (windows.length <= win)
                     windows.push([])
-                let group = null
-                try {
-                    group = r.tabgroup ? JSON.parse(r.tabgroup) : null
-                } catch (e) {
-                    group = null
-                }
-                windows[win].push({ url: r.url, title: r.title, pinned: Number(r.pinned) === 1, active: Number(r.active) === 1, group: group })
+                windows[win].push({ url: r.url, title: r.title, pinned: Number(r.pinned) === 1, active: Number(r.active) === 1,
+                                    group: parsed(r.tabgroup), split: parsed(r.split) })
             }
         })
         return windows.filter(tabs => tabs.length > 0)

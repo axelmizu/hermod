@@ -64,6 +64,7 @@ QtObject {
         privatePrototype = null
         privateHttpAllowed = ({})
         privateListedAllowed = ({})
+        privateAutoplay = ({})
         Store.forgetPrivateSiteChoices()
         Notifier.closePrivate()
         if (Backend.debugConsole())
@@ -150,6 +151,27 @@ QtObject {
     }
     function isHttpAllowed(host, isPrivate) {
         return httpAllowed[host] === true || (isPrivate && privateHttpAllowed[host] === true)
+    }
+
+    // Sites whose videos may start by themselves (AutoplayGuard). What's
+    // chosen in a private window goes before that, and isn't saved.
+    readonly property var autoplaySites: Prefs.values.autoplaySites.split(",").filter(s => s !== "")
+    property var privateAutoplay: ({})
+    function autoplayAllowed(host, isPrivate) {
+        if (host === "")
+            return false
+        const site = SiteData.siteOf(host)
+        return isPrivate && site in privateAutoplay ? privateAutoplay[site] : autoplaySites.indexOf(site) >= 0
+    }
+    function setAutoplayAllowed(host, allowed, isPrivate) {
+        const site = SiteData.siteOf(host)
+        if (isPrivate) {
+            const choices = Object.assign({}, privateAutoplay)
+            choices[site] = allowed
+            privateAutoplay = choices
+        } else {
+            Prefs.values.autoplaySites = autoplaySites.filter(s => s !== site).concat(allowed ? [site] : []).join(",")
+        }
     }
 
     // Sites on the scam lists opened anyway, kept the same way.
@@ -499,6 +521,9 @@ QtObject {
                 t.browser.requestActivate()
                 return
             }
+            // For the page, the media key is the user pressing something.
+            if (!t.autoplay.pressed && !t.autoplay.allowed && name.startsWith("play"))
+                Backend.pressForPage(t.view)
             t.view.runJavaScript("window.__hermodMedia && window.__hermodMedia.act(" + JSON.stringify(name) + ", " + Number(argument) + ")")
             app.mediaSoon.restart()
         }
@@ -777,12 +802,17 @@ QtObject {
         const w = windowComponent.createObject(null, { app: app, privateMode: from.privateMode, profile: from.profile })
         windows = windows.concat([w])
         const groupIds = {}
+        // A group's split views stay as they are.
+        const pairs = moving.filter(t => t.partner && !t.onRight && moving.indexOf(t.partner) >= 0)
+                            .map(t => ({ left: t, right: t.partner, share: t.share }))
         for (const t of moving) {
             from.detachTab(t)
             w.adoptTab(t)
             if (group)
                 w.restoreGroup(t, group, groupIds)
         }
+        for (const p of pairs)
+            w.pairAgain(p.left, p.right, p.share)
         windowActivated(w)
         w.requestActivate()
         if (Backend.debugConsole())
@@ -856,6 +886,7 @@ QtObject {
         }
         const ordered = saved.filter(t => t.pinned).concat(saved.filter(t => !t.pinned))
         const groupIds = {}    // the groups' saved ids: their ids here
+        const splits = {}      // the split views' saved ids: their two tabs
         let active = null
         for (const s of ordered) {
             const t = w.newTab(s.url, true)
@@ -865,7 +896,13 @@ QtObject {
                 w.restoreGroup(t, s.group, groupIds)
             if (s.active)
                 active = t
+            if (s.split) {
+                const sides = splits[s.split.id] || (splits[s.split.id] = { share: Number(s.split.share) || 0.5 })
+                sides[s.split.right ? "right" : "left"] = t
+            }
         }
+        for (const sides of Object.values(splits))
+            w.pairAgain(sides.left, sides.right, sides.share)
         if (w.tabs.length === 0)
             w.newTab("")
         else if (active)
