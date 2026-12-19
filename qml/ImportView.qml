@@ -193,6 +193,7 @@ Flickable {
             visible: Importer.busy || view.result !== ""
             spacing: 8
             Icon {
+                id: statusIcon
                 name: Importer.busy ? "spinner" : view.failed ? "warning" : "check"
                 size: 15
                 color: Importer.busy ? Theme.accent : view.failed ? Theme.warning : Theme.success
@@ -202,6 +203,8 @@ Flickable {
                     duration: 800
                     loops: Animation.Infinite
                     running: Importer.busy
+                    // Else the tick keeps the angle the spinner stopped at.
+                    onStopped: statusIcon.rotation = 0
                 }
             }
             Text {
