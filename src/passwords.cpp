@@ -474,15 +474,31 @@ QVariantMap Passwords::offer(const QString &url, const QString &username, const 
     q.prepare(str("SELECT id FROM logins WHERE origin = ? AND username = ?"));
     q.addBindValue(origin);
     q.addBindValue(username);
-    if (!q.exec() || !q.next())
-        return { { str("action"), str("save") } };
+    if (!q.exec() || !q.next()) {
+        if (!username.isEmpty())
+            return { { str("action"), str("save") } };
+        // Pages to change a password don't say whose it is. With one login
+        // saved for the site it's that one; with more there's no telling.
+        q.prepare(str("SELECT id, username FROM logins WHERE origin = ?"));
+        q.addBindValue(origin);
+        QList<QPair<int, QString>> there;
+        for (bool ok = q.exec(); ok && q.next();)
+            there.append({ q.value(0).toInt(), q.value(1).toString() });
+        for (const auto &[id, _] : std::as_const(there)) {
+            if (this->password(id) == password)
+                return nothing;
+        }
+        if (there.size() != 1)
+            return { { str("action"), str("save") } };
+        return { { str("action"), str("update") }, { str("id"), there.first().first }, { str("username"), there.first().second } };
+    }
     const int id = q.value(0).toInt();
     if (this->password(id) == password) {
         markUsed(id);
         return nothing;
     }
     // A password that can't be read any more can be saved again.
-    return { { str("action"), str("update") }, { str("id"), id } };
+    return { { str("action"), str("update") }, { str("id"), id }, { str("username"), username } };
 }
 
 int Passwords::save(const QString &url, const QString &username, const QString &password)

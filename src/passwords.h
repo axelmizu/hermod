@@ -96,7 +96,8 @@ public:
     // Decrypted, for filling it in or showing it; "" if it can't be (problem).
     Q_INVOKABLE QString password(int id);
     // What to ask after a login was sent: { action: "save", "update" (with
-    // id) or "" (nothing to ask: saved already, or never for this site) }.
+    // id and username, which may be found for a login sent without one) or
+    // "" (nothing to ask: saved already, or never for this site) }.
     Q_INVOKABLE QVariantMap offer(const QString &url, const QString &username, const QString &password);
     // A new login, or the new password of one saved; its id, or 0 (problem).
     Q_INVOKABLE int save(const QString &url, const QString &username, const QString &password);

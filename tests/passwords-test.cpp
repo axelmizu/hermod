@@ -112,6 +112,9 @@ int main(int argc, char **argv)
     // Hermod's helper mode, which readFirefox starts.
     if (argc == 3 && qstrcmp(argv[1], FirefoxLogins::argument) == 0)
         return FirefoxLogins::run(QString::fromLocal8Bit(argv[2]));
+    // A made-up profile to try importing by hand.
+    if (argc == 4 && qstrcmp(argv[1], "--make-firefox") == 0)
+        return makeFirefoxProfile(QString::fromLocal8Bit(argv[2]), argv[3]) ? 0 : 1;
 
     QTemporaryDir dir;
 
@@ -169,6 +172,16 @@ int main(int argc, char **argv)
         check(p.save(s("https://shop.example/"), s("anna"), s("pw2")) == anna && p.count() == 1 && p.password(anna) == s("pw2"), "updated, not added");
         check(p.offer(s("file:///x"), s("a"), s("b")).value(s("action")).toString().isEmpty()
                       && p.offer(s("https://shop.example/"), s("anna"), QString()).value(s("action")).toString().isEmpty(), "nothing for files or no password");
+
+        // Pages to change a password don't say whose it is.
+        const QVariantMap nameless = p.offer(s("https://shop.example/account"), QString(), s("pw9"));
+        check(nameless.value(s("action")) == s("update") && nameless.value(s("id")).toInt() == anna
+                      && nameless.value(s("username")) == s("anna"), "a new password without a name: the only login there");
+        check(p.offer(s("https://shop.example/account"), QString(), s("pw2")).value(s("action")).toString().isEmpty(), "unless it has it already");
+        const int extra = p.save(s("https://shop.example/"), s("zoe"), s("pw10"));
+        check(p.offer(s("https://shop.example/account"), QString(), s("pw9")).value(s("action")) == s("save"), "with two there, no guessing whose");
+        check(p.offer(s("https://shop.example/account"), QString(), s("pw10")).value(s("action")).toString().isEmpty(), "one of them has it: nothing to ask");
+        p.remove(extra);
 
         // Which logins a page gets.
         const int other = p.save(s("https://login.shop.example/"), s("ben"), s("pw3"));
