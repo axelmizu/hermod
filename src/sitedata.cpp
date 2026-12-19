@@ -1,6 +1,12 @@
 #include "sitedata.h"
 
+#include <QDateTime>
+#include <QFile>
 #include <QHostAddress>
+#include <QProcess>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTemporaryDir>
 #include <QUrl>
 #include <QWebEngineCookieStore>
 #include <QtWebEngineQuick/QQuickWebEngineProfile>
@@ -45,22 +51,26 @@ void SiteData::attach(QObject *object)
         return;
     m_cookies.insert(profile, {});
     QWebEngineCookieStore *store = profile->cookieStore();
+    // The engine tells of cookies made from now on; the ones from before are
+    // in its file (allCookies). Asking for them with loadAllCookies() brings
+    // none (Qt 6.12).
     connect(store, &QWebEngineCookieStore::cookieAdded, this, [this, profile](const QNetworkCookie &cookie) {
         auto &list = m_cookies[profile];
-        list.removeIf([&cookie](const QNetworkCookie &c) { return c.hasSameIdentifier(cookie); });
-        list.append(cookie);
+        list.removeIf([&cookie](const Made &m) { return m.cookie.hasSameIdentifier(cookie); });
+        list.append({ cookie, QDateTime::currentMSecsSinceEpoch() });
+        m_gone[profile].remove(cookieKey(cookie));
     });
     connect(store, &QWebEngineCookieStore::cookieRemoved, this, [this, profile](const QNetworkCookie &cookie) {
-        m_cookies[profile].removeIf([&cookie](const QNetworkCookie &c) { return c.hasSameIdentifier(cookie); });
+        m_cookies[profile].removeIf([&cookie](const Made &m) { return m.cookie.hasSameIdentifier(cookie); });
+        m_gone[profile].insert(cookieKey(cookie));
     });
-    connect(profile, &QObject::destroyed, this, [this, profile] { m_cookies.remove(profile); });
+    connect(profile, &QObject::destroyed, this, [this, profile] { m_cookies.remove(profile); m_gone.remove(profile); });
     store->setCookieFilter([this](const QWebEngineCookieStore::FilterRequest &request) {
         if (!m_blocked.load(std::memory_order_relaxed) || !request.thirdParty)
             return true;
         QMutexLocker locker(&m_lock);
         return !refuse(true, true, request.firstPartyUrl.host(), m_allowed);
     });
-    store->loadAllCookies();
 }
 
 void SiteData::setThirdPartyBlocked(bool blocked, const QStringList &allowedSites)
@@ -76,6 +86,67 @@ void SiteData::setThirdPartyBlocked(bool blocked, const QStringList &allowedSite
     m_blocked.store(blocked, std::memory_order_relaxed);
 }
 
+QString SiteData::cookieKey(const QNetworkCookie &cookie)
+{
+    return cookie.domain().toLower() + QLatin1Char('\n') + QString::fromUtf8(cookie.name()) + QLatin1Char('\n') + cookie.path();
+}
+
+bool SiteData::readCookies(const QString &file, QList<Made> *cookies)
+{
+    const QString connection = QStringLiteral("cookies");
+    bool ok = false;
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        db.setDatabaseName(file);
+        if (QFile::exists(file) && db.open()) {
+            QSqlQuery q(db);
+            ok = q.exec(QStringLiteral("SELECT host_key, name, path, is_secure, creation_utc FROM cookies"));
+            while (ok && q.next()) {
+                QNetworkCookie cookie(q.value(1).toString().toUtf8());
+                cookie.setDomain(q.value(0).toString());
+                cookie.setPath(q.value(2).toString());
+                cookie.setSecure(q.value(3).toBool());
+                // Chromium counts microseconds from 1601.
+                cookies->append({ cookie, q.value(4).toLongLong() / 1000 - 11644473600000LL });
+            }
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
+    return ok;
+}
+
+bool SiteData::allCookies(QQuickWebEngineProfile *profile, QList<Made> *cookies) const
+{
+    bool ok = true;
+    QSet<QString> have;
+    if (!profile->isOffTheRecord()) {
+        // Read from a copy, made by another process: if Hermod itself opened
+        // and closed the file, the engine (in the same process) would lose
+        // its lock on it.
+        QTemporaryDir folder;
+        const QString copy = folder.filePath(QStringLiteral("Cookies"));
+        QList<Made> written;
+        ok = folder.isValid()
+                && QProcess::execute(QStringLiteral("cp"), { QStringLiteral("--"), profile->persistentStoragePath() + QStringLiteral("/Cookies"), copy }) == 0
+                && readCookies(copy, &written);
+        const QSet<QString> gone = m_gone.value(profile);
+        for (const Made &m : std::as_const(written)) {
+            const QString key = cookieKey(m.cookie);
+            if (gone.contains(key))
+                continue; // deleted just now
+            have.insert(key);
+            cookies->append(m);
+        }
+    }
+    // Cookies that end with the session are never in the file, and new ones
+    // only after up to half a minute.
+    const QList<Made> since = m_cookies.value(profile);
+    for (const Made &m : since)
+        if (!have.contains(cookieKey(m.cookie)))
+            cookies->append(m);
+    return ok;
+}
+
 int SiteData::clearCookies(QObject *object, const QString &host)
 {
     auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);
@@ -83,10 +154,34 @@ int SiteData::clearCookies(QObject *object, const QString &host)
         return 0;
     const QString site = siteOf(host);
     int count = 0;
-    const QList<QNetworkCookie> cookies = m_cookies.value(profile);
-    for (const QNetworkCookie &cookie : cookies) {
-        if (cookieBelongsTo(cookie.domain(), site)) {
-            profile->cookieStore()->deleteCookie(cookie);
+    QList<Made> cookies;
+    allCookies(profile, &cookies);
+    for (const Made &m : std::as_const(cookies)) {
+        if (cookieBelongsTo(m.cookie.domain(), site)) {
+            profile->cookieStore()->deleteCookie(m.cookie);
+            ++count;
+        }
+    }
+    return count;
+}
+
+int SiteData::clearCookiesSince(QObject *object, double since)
+{
+    auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);
+    if (!profile || !m_cookies.contains(profile))
+        return -1;
+    QList<Made> cookies;
+    const bool ok = allCookies(profile, &cookies);
+    if (since <= 0) {
+        profile->cookieStore()->deleteAllCookies();
+        return int(cookies.size());
+    }
+    if (!ok)
+        return -1;
+    int count = 0;
+    for (const Made &m : std::as_const(cookies)) {
+        if (m.time >= qint64(since)) {
+            profile->cookieStore()->deleteCookie(m.cookie);
             ++count;
         }
     }
