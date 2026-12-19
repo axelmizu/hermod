@@ -13,6 +13,10 @@
 
 #include <memory>
 
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 namespace {
 using Cipher = std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)>;
 const unsigned char *bytes(const QByteArray &data) { return reinterpret_cast<const unsigned char *>(data.constData()); }
@@ -89,6 +93,30 @@ GnaServer::GnaServer(Handler handler, QObject *parent)
 {
 }
 
+// A socket that only speaks with devices directly on the same network. Each
+// computer that passes a packet on takes one off its "time to live". So what
+// was passed on (by a VPN server at home, say, which puts its own address on
+// it) arrives with less than the 64 phones and computers start with, and
+// answers sent with 1 get no further than the network itself.
+static qintptr directSocket(const QHostAddress &address, quint16 port)
+{
+    const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0)
+        return -1;
+    const int yes = 1, answers = 1, atLeast = 64;
+    sockaddr_in to {};
+    to.sin_family = AF_INET;
+    to.sin_port = htons(port);
+    to.sin_addr.s_addr = htonl(address.toIPv4Address());
+    // All of it or nothing. What it accepts has the same limits.
+    if (::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes) == 0 && ::setsockopt(fd, IPPROTO_IP, IP_TTL, &answers, sizeof answers) == 0
+        && ::setsockopt(fd, IPPROTO_IP, IP_MINTTL, &atLeast, sizeof atLeast) == 0 && ::bind(fd, reinterpret_cast<sockaddr *>(&to), sizeof to) == 0
+        && ::listen(fd, 50) == 0)
+        return fd;
+    ::close(fd);
+    return -1;
+}
+
 bool GnaServer::listen(const QList<Place> &places, quint16 port)
 {
     close();
@@ -96,7 +124,10 @@ bool GnaServer::listen(const QList<Place> &places, quint16 port)
         auto *server = new QTcpServer(this);
         m_servers.append(server);
         connect(server, &QTcpServer::newConnection, this, [this, server, place] { accept(server, place); });
-        if (!server->listen(place.address, port)) {
+        const qintptr fd = directSocket(place.address, port);
+        if (fd < 0 || !server->setSocketDescriptor(fd)) {
+            if (fd >= 0)
+                ::close(int(fd));
             close();
             return false;
         }

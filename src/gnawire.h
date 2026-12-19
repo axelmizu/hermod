@@ -71,7 +71,8 @@ public:
         int prefix = 32;
         bool operator==(const Place &o) const { return address == o.address && prefix == o.prefix; }
     };
-    // Only at those addresses, only for their networks, and at all or none.
+    // Only at those addresses, only for what's directly on their networks,
+    // and at all or none.
     bool listen(const QList<Place> &places, quint16 port);
     void close();
     bool isListening() const { return !m_servers.isEmpty(); }
