@@ -1,0 +1,144 @@
+// Saved passwords: the logins the user lets Hermod keep, for each site (an
+// origin: https://example.com), in passwords.sqlite in Hermod's data folder.
+// A password is encrypted (AES-256-GCM) with a key that's only in the
+// desktop's keyring (the Secret Service; KWallet on ValkyrieOS). Sites and
+// usernames aren't encrypted, so lists don't need the keyring. Without a
+// keyring nothing is saved. Never used by private windows to save.
+#pragma once
+
+#include <functional>
+
+#include <QByteArray>
+#include <QList>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+
+#include "importer.h"
+
+class QThread;
+
+namespace Logins {
+
+struct Login
+{
+    QString origin;
+    QString username;
+    QString password;
+    qint64 created = 0; // milliseconds since 1970
+};
+
+// What was read from another browser or a file.
+struct Found
+{
+    QList<Login> logins;
+    QStringList never; // sites the other browser never saves passwords for
+    QString error;     // nothing could be read
+    QString note;      // some of it couldn't
+    bool needsPassword = false; // Firefox's Primary Password
+};
+
+// "https://example.com:8443" from an address; "" if it isn't a web page's.
+QString originOf(const QString &url);
+
+// Comma-separated values (RFC 4180): quoted fields, with "" for a quote.
+QList<QStringList> parseCsv(const QString &text);
+// A password file exported by a browser or password manager: the columns
+// are found by their names (url, username, password; Bitwarden's login_uri...).
+Found readCsv(const QString &file);
+// Chrome's format, which Firefox, Bitwarden and others read too.
+QByteArray writeCsv(const QList<Login> &logins);
+
+// Chrome and browsers built on it: Login Data and Login Data For Account.
+Found readChromium(const QString &profileDir, const std::function<QList<QByteArray>(QString *error)> &secrets);
+// Firefox, through a helper process (FirefoxLogins).
+Found readFirefox(const QString &profileDir, const QString &primaryPassword, const QString &helper);
+
+} // namespace Logins
+
+class Passwords : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(int version READ version NOTIFY changed)
+    Q_PROPERTY(int count READ count NOTIFY changed)
+    // Why the last thing that needed the keyring failed ("" if it worked).
+    Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+
+public:
+    // secret gives the keyring's secret for Hermod, making it if create is set
+    // (SafeStorage::hermodSecret; a test passes a made-up one).
+    using SecretSource = std::function<QByteArray(bool create, QString *error)>;
+    Passwords(const QString &databaseFile, SecretSource secret, QObject *parent = nullptr);
+    ~Passwords() override;
+
+    // AES-256-GCM: "h1", a random 12-byte nonce, the text, a 16-byte tag. site
+    // is bound to it: the text can't be read under another site's name.
+    static QByteArray seal(const QByteArray &plain, const QByteArray &key, const QString &site);
+    static QByteArray unseal(const QByteArray &sealed, const QByteArray &key, const QString &site, bool *ok);
+
+    int version() const { return m_version; }
+    int count() const;
+    QString problem() const { return m_problem; }
+    bool busy() const { return m_thread != nullptr; }
+    // The program that reads Firefox's logins (default: Hermod itself).
+    void setHelper(const QString &program) { m_helper = program; }
+
+    Q_INVOKABLE QString originOf(const QString &url) const { return Logins::originOf(url); }
+    // The logins to offer on a page: [{ id, username, site, exact }], those
+    // saved for its own origin first (exact), then for the rest of its site
+    // (login.example.com on example.com), the last used first.
+    Q_INVOKABLE QVariantList loginsFor(const QString &url) const;
+    // [{ id, origin, site, username, created, used }], by site.
+    Q_INVOKABLE QVariantList all() const;
+    // Decrypted, for filling it in or showing it; "" if it can't be (problem).
+    Q_INVOKABLE QString password(int id);
+    // What to ask after a login was sent: { action: "save", "update" (with
+    // id) or "" (nothing to ask: saved already, or never for this site) }.
+    Q_INVOKABLE QVariantMap offer(const QString &url, const QString &username, const QString &password);
+    // A new login, or the new password of one saved; its id, or 0 (problem).
+    Q_INVOKABLE int save(const QString &url, const QString &username, const QString &password);
+    // false if another login of the site has that username, or it can't be
+    // encrypted (problem). An empty password keeps the old one.
+    Q_INVOKABLE bool edit(int id, const QString &username, const QString &password);
+    Q_INVOKABLE void remove(int id);
+    Q_INVOKABLE void markUsed(int id);
+    Q_INVOKABLE void neverFor(const QString &url);
+    Q_INVOKABLE bool isNever(const QString &url) const;
+    Q_INVOKABLE QStringList neverSites() const;
+    Q_INVOKABLE void allowAgain(const QString &origin);
+
+    // Browsers here with saved passwords: [{ id, browser, profile }].
+    Q_INVOKABLE QVariantList importSources();
+    // In the background; ends with importFinished. A login already saved for
+    // the same site and username keeps the password saved here.
+    Q_INVOKABLE void startImport(const QString &sourceId, const QString &primaryPassword);
+    Q_INVOKABLE void startImportFile(const QString &fileOrUrl);
+    // Every login, as a CSV file only the user can read: { count, error }.
+    Q_INVOKABLE QVariantMap exportFile(const QString &fileOrUrl);
+    // Adds what was found: { added, same, kept, never, error }.
+    QVariantMap merge(const Logins::Found &found);
+
+signals:
+    void changed();
+    void problemChanged();
+    void busyChanged();
+    // { name, added, same, kept, never, error, note, needsPassword, source }
+    void importFinished(const QVariantMap &result);
+
+private:
+    bool openKey(bool create);
+    void setProblem(const QString &problem);
+    void run(const QString &name, const QString &source, std::function<Logins::Found()> read);
+
+    QString m_connection;
+    SecretSource m_secret;
+    QByteArray m_key;
+    QString m_problem;
+    QString m_helper;
+    int m_version = 0;
+    QList<Import::Source> m_sources;
+    QThread *m_thread = nullptr;
+};
