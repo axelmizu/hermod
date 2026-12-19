@@ -519,14 +519,16 @@ QtObject {
     // ---- windows
 
     function newWindow(urls, isPrivate) {
+        if (!isPrivate && !normalStarted)
+            return firstNormalWindow(urls || [])
         const w = windowComponent.createObject(null, {
             app: app, privateMode: isPrivate, profile: isPrivate ? startPrivateSession() : persistentProfile
         })
         windows = windows.concat([w])
-        // The only normal window again (after Hermod started private, or the
-        // last normal window closed with private ones open): it gets the
-        // pinned tabs, as at a start, so its first save doesn't drop them.
-        if (!isPrivate && sessionReady && !windows.some(x => x !== w && !x.privateMode)) {
+        // The only normal window again (the last one closed with private ones
+        // or site apps open): it gets the pinned tabs, as at a start, so its
+        // first save doesn't drop them.
+        if (!isPrivate && !windows.some(x => x !== w && x.ordinary)) {
             for (const tabs of Store.loadSession())
                 for (const s of tabs.filter(t => t.pinned))
                     w.pinTab(w.newTab(s.url, true), true)
@@ -539,6 +541,89 @@ QtObject {
         windowActivated(w)
         return w
     }
+    // This run's first normal window, at the start or after Hermod started
+    // private or as a site app: the tabs it had ("continue where you left
+    // off"), or the pinned ones with urls or a new tab.
+    property bool normalStarted: false
+    function firstNormalWindow(urls) {
+        normalStarted = true
+        previousSession = Store.loadSession()
+        const crashed = Store.startRun()
+        if (Backend.debugConsole())
+            console.log("[session] saved:", JSON.stringify(previousSession.map(tabs => tabs.map(t => (t.pinned ? "*" : "") + (t.active ? ">" : "") + t.url))),
+                        "crashed:", crashed)
+        let w = null
+        let restored = false
+        if (urls.length === 0 && Prefs.values.startup === "restore" && previousSession.length > 0) {
+            previousSession.forEach(saved => { w = openSavedTabs(saved, null) })
+            restored = true
+        } else {
+            const pinned = [].concat(...previousSession.map(tabs => tabs.filter(t => t.pinned)))
+            w = openSavedTabs(pinned, null)
+            if (urls.length > 0) {
+                const blank = w.tabs.find(t => t.isNewTab)
+                for (let i = 0; i < urls.length; i++)
+                    w.newTab(urls[i], i > 0)
+                if (blank)
+                    w.closeTab(blank)
+            } else if (pinned.length > 0) {
+                w.newTab("")
+            }
+        }
+        const unpinnedCount = previousSession.reduce((n, tabs) => n + tabs.filter(t => !t.pinned).length, 0)
+        if (crashed && !restored && unpinnedCount > 0) {
+            if (Backend.debugConsole())
+                console.log("[session] last run didn't close properly;", unpinnedCount, "tabs to offer")
+            w.showNotice("Hermod didn't close properly last time.",
+                         unpinnedCount === 1 ? "Restore 1 tab" : "Restore " + unpinnedCount + " tabs",
+                         () => app.restorePreviousSession())
+        }
+        sessionReady = true
+        saveSessionSoon()
+        return w
+    }
+
+    // ---- site apps (SiteApps): windows of one page, without tabs. Links
+    // that want a new tab open in a normal window (BrowserWindow.newTab).
+    function openSiteApp(id) {
+        const open = windows.find(w => w.siteApp && w.siteApp.id === id)
+        if (open) {
+            open.raise()
+            open.requestActivate()
+            return open
+        }
+        const siteApp = SiteApps.app(id)
+        return siteApp.id ? siteAppWindow(siteApp, siteApp.url, false) : newWindow([], false)
+    }
+    // Another window of that app; forRequest: its page comes from a
+    // WebEngineNewWindowRequest.
+    function siteAppWindow(siteApp, url, forRequest) {
+        // A window tells the desktop whose it is when it's made.
+        SiteApps.nameWindows(siteApp.id)
+        const w = windowComponent.createObject(null, { app: app, privateMode: false, profile: persistentProfile, siteApp: siteApp })
+        SiteApps.nameWindows("")
+        windows = windows.concat([w])
+        w.newTab(url, false, false, forRequest)
+        windowActivated(w)
+        if (Backend.debugConsole())
+            console.log("[siteapps] window of", siteApp.name, url || "(a pop-up)")
+        return w
+    }
+    // A tab in a normal window, for a site app.
+    function tabInBrowser(url, background, forRequest) {
+        let w = lastNormalWindow
+        const t = w ? w.newTab(url, background, false, forRequest) : null
+        if (!w)
+            w = newWindow([url], false)
+        if (Backend.debugConsole())
+            console.log("[siteapps] opened in a normal window:", url || "(a request)")
+        if (!background) {
+            w.raise()
+            w.requestActivate()
+        }
+        return t || w.currentTab
+    }
+
     // Tabs dragged out of their window's tab strip (one, or a group) get a
     // window of their own; the pages move as they are (nothing reloads).
     function moveTabToNewWindow(t, from) { return moveTabsToNewWindow([t], from, null) }
@@ -563,11 +648,11 @@ QtObject {
     function windowActivated(w) {
         lastActiveWindow = w
         Profiles.used()
-        if (!w.privateMode)
+        if (w.ordinary)
             lastNormalWindow = w
     }
     function windowClosing(w) {
-        const lastNormal = !w.privateMode && windows.filter(x => x !== w && !x.privateMode).length === 0
+        const lastNormal = w.ordinary && windows.filter(x => x !== w && x.ordinary).length === 0
         windows = windows.filter(x => x !== w)
         // The last normal window's tabs are what "continue where you left
         // off" opens; another window that closes just leaves the session.
@@ -577,13 +662,13 @@ QtObject {
         } else if (lastNormal) {
             sessionTimer.stop()
             Store.saveSession([w.sessionTabs()])
-        } else if (!w.privateMode) {
+        } else if (w.ordinary) {
             saveSessionNow()
         }
         if (lastActiveWindow === w)
             lastActiveWindow = windows.length ? windows[windows.length - 1] : null
         if (lastNormalWindow === w)
-            lastNormalWindow = windows.filter(x => !x.privateMode).pop() || null
+            lastNormalWindow = windows.filter(x => x.ordinary).pop() || null
         Qt.callLater(() => w.destroy())
         if (w.privateMode && !windows.some(x => x.privateMode))
             endPrivateSession()
@@ -599,8 +684,8 @@ QtObject {
 
     // ---- the open tabs, saved as they change (Store.saveSession), so a
     // crash or power cut doesn't lose them. Pinned tabs come back at every
-    // start; private windows are never saved.
-    property var previousSession: []    // read at start, before anything is saved
+    // start; private windows and site apps are never saved.
+    property var previousSession: []    // read before anything is saved (firstNormalWindow)
     property bool sessionReady: false
     function saveSessionSoon() {
         if (sessionReady)
@@ -608,7 +693,7 @@ QtObject {
     }
     function saveSessionNow() {
         sessionTimer.stop()
-        const normal = windows.filter(w => !w.privateMode)
+        const normal = windows.filter(w => w.ordinary)
         if (sessionReady && normal.length > 0)
             Store.saveSession(normal.map(w => w.sessionTabs()))
     }
@@ -647,7 +732,7 @@ QtObject {
     }
     // After a crash, when Hermod starts with a new tab: the tabs that were open.
     function restorePreviousSession() {
-        const first = windows.find(w => !w.privateMode) || null
+        const first = windows.find(w => w.ordinary) || null
         previousSession.forEach((saved, i) => {
             const unpinned = saved.filter(t => !t.pinned)
             if (unpinned.length > 0)
@@ -666,7 +751,10 @@ QtObject {
         function onAboutToQuit() {
             if (!app.quitting)
                 app.saveSessionNow()
-            Store.endRun()
+            // Without a normal window the last session, and how it ended,
+            // are still the ones before.
+            if (app.normalStarted)
+                Store.endRun()
         }
     }
     property Connections signalConnections: Connections {
@@ -813,6 +901,10 @@ QtObject {
                 app.newWindow(urls, true)
                 return
             }
+            if (mode === "app") {
+                app.openSiteApp(urls[0] || "")
+                return
+            }
             const w = mode === "window" ? null : app.lastNormalWindow
             if (!w) {
                 app.newWindow(urls, false)
@@ -834,39 +926,9 @@ QtObject {
         persistentProfile = setUpProfile(persistentPrototype.instance())
         AdBlock.attach(persistentProfile)
         setUpExtensions()
-        previousSession = Store.loadSession()
-        const crashed = Store.startRun()
-        if (Backend.debugConsole())
-            console.log("[session] saved:", JSON.stringify(previousSession.map(tabs => tabs.map(t => (t.pinned ? "*" : "") + (t.active ? ">" : "") + t.url))),
-                        "crashed:", crashed)
-        const pinned = [].concat(...previousSession.map(tabs => tabs.filter(t => t.pinned)))
-        let restored = false
-        if (startupMode === "private") {
-            newWindow(startupUrls, true)
-        } else if (startupUrls.length === 0 && Prefs.values.startup === "restore" && previousSession.length > 0) {
-            previousSession.forEach(saved => openSavedTabs(saved, null))
-            restored = true
-        } else {
-            const w = openSavedTabs(pinned, null)
-            if (startupUrls.length > 0) {
-                const blank = w.tabs.find(t => t.isNewTab)
-                for (let i = 0; i < startupUrls.length; i++)
-                    w.newTab(startupUrls[i], i > 0)
-                if (blank)
-                    w.closeTab(blank)
-            } else if (pinned.length > 0) {
-                w.newTab("")
-            }
-        }
-        const unpinnedCount = previousSession.reduce((n, tabs) => n + tabs.filter(t => !t.pinned).length, 0)
-        if (crashed && !restored && unpinnedCount > 0 && lastNormalWindow) {
-            if (Backend.debugConsole())
-                console.log("[session] last run didn't close properly;", unpinnedCount, "tabs to offer")
-            lastNormalWindow.showNotice("Hermod didn't close properly last time.",
-                                        unpinnedCount === 1 ? "Restore 1 tab" : "Restore " + unpinnedCount + " tabs",
-                                        () => app.restorePreviousSession())
-        }
-        sessionReady = true
-        saveSessionSoon()
+        if (startupMode === "app")
+            openSiteApp(startupUrls[0] || "")
+        else
+            newWindow(startupUrls, startupMode === "private")
     }
 }

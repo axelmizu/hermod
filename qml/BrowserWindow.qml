@@ -11,6 +11,10 @@ Window {
 
     required property var app
     property bool privateMode: false
+    // A site app's window: { id, name, url, icon }; one page, without tabs,
+    // address bar or session (Main.openSiteApp).
+    property var siteApp: null
+    readonly property bool ordinary: !privateMode && !siteApp
     // Given when the window is made: a private window keeps the session it
     // started in.
     required property var profile
@@ -25,7 +29,8 @@ Window {
     readonly property bool fullScreen: visibility === Window.FullScreen
     readonly property bool maximized: visibility === Window.Maximized
     readonly property bool showChrome: !fullScreen
-    readonly property bool verticalTabs: Prefs.values.verticalTabs
+    readonly property bool showTabs: showChrome && !siteApp
+    readonly property bool verticalTabs: Prefs.values.verticalTabs && !siteApp
     // The tabs, along the title bar or down the side (TabStrip, TabSidebar).
     readonly property var tabStrip: (verticalTabs ? sideStrip.item : topStrip.item) || noStrip
     QtObject {
@@ -43,7 +48,8 @@ Window {
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
     readonly property var profileEntry: Profiles.current !== "" ? Profiles.list.find(p => p.current) || null : null
-    title: (currentTab ? currentTab.title + " — " : "") + "Hermod"
+    title: siteApp ? (currentTab && !currentTab.isNewTab ? currentTab.title : siteApp.name)
+           : (currentTab ? currentTab.title + " — " : "") + "Hermod"
            + (profileEntry ? " (" + profileEntry.name + ")" : "") + (privateMode ? " (private)" : "")
 
     onActiveChanged: if (active) app.windowActivated(win)
@@ -51,14 +57,17 @@ Window {
     // The open tabs are saved as they change (Main.saveSessionSoon).
     onTabsChanged: {
         tidyGroups()
-        if (!privateMode)
+        if (ordinary)
             app.saveSessionSoon()
     }
-    onCurrentTabChanged: if (!privateMode) app.saveSessionSoon()
+    onCurrentTabChanged: if (ordinary) app.saveSessionSoon()
 
     // ---- tabs
 
     function newTab(url, background, afterCurrent, forRequest) {
+        // A site app has one page; others open in a normal window.
+        if (siteApp && tabs.length > 0)
+            return app.tabInBrowser(url || "", background, forRequest)
         const t = tabComponent.createObject(content, { browser: win, profile: win.profile, initialUrl: url || "" })
         const list = tabs.slice()
         // Never among the pinned tabs.
@@ -218,7 +227,7 @@ Window {
     function isFolded(t) { return t.group !== 0 && groups.some(g => g.id === t.group && g.collapsed) }
     function changeGroup(id, change) {
         groups = groups.map(g => g.id === id ? Object.assign({}, g, change) : g)
-        if (!privateMode)
+        if (ordinary)
             app.saveSessionSoon()
     }
     // Groups without tabs go.
@@ -427,7 +436,7 @@ Window {
             openUrl(url)
     }
     function openUrl(url) {
-        if (!currentTab)
+        if (!currentTab || siteApp)
             newTab(url)
         else {
             currentTab.view.url = url
@@ -442,8 +451,36 @@ Window {
             showNotice("Blocked a pop-up from " + Backend.host(fromTab.url))
             return
         }
+        const url = request.requestedUrl.toString()
+        // A site app's pop-ups (a login, a call) and its own pages are its windows.
+        if (siteApp && (request.destination === WebEngineNewWindowRequest.InNewDialog
+                        || request.destination === WebEngineNewWindowRequest.InNewTab && isOwnSite(url))) {
+            request.openIn(app.siteAppWindow(siteApp, "", true).view)
+            return
+        }
         const t = newTab("", request.destination === WebEngineNewWindowRequest.InNewBackgroundTab, true, true)
         request.openIn(t.view)
+    }
+    // Is that address on the site app's own site?
+    function isOwnSite(url) {
+        const host = Backend.host(url), own = Backend.host(siteApp.url)
+        const site = SiteData.siteOf(host)
+        return host === own || site !== "" && site === SiteData.siteOf(own)
+    }
+    function showSiteAppMenu(x, y) {
+        const t = currentTab
+        showMenu(x, y, [
+            { text: "Reload", icon: "reload", action: () => t.view.reload() },
+            { text: "Find on page", icon: "search", action: () => win.openFind() },
+            { text: "Print…", icon: "file", action: () => win.printPage() },
+            { text: t.darkMode ? "Stop dark mode on this site" : "Dark mode on this site", icon: "moon", action: () => win.toggleSiteDark() },
+            { separator: true },
+            { text: "Copy the address", icon: "copy", action: () => Backend.copyText(t.url, false) },
+            { text: "Open in a Hermod window", icon: "external", action: () => win.app.tabInBrowser(t.url, false, false) },
+            { text: "Downloads", icon: "download", action: () => win.togglePanel("downloads") },
+            { separator: true },
+            { text: "Site apps", icon: "apps", action: () => win.togglePanel("siteapps") }
+        ])
     }
 
     // The star or Ctrl+D: the page is bookmarked (on the bookmarks bar) and
@@ -899,7 +936,7 @@ Window {
                 id: header
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
-                visible: win.showChrome && !win.verticalTabs
+                visible: win.showTabs && !win.verticalTabs
 
                 DragHandler {
                     target: null
@@ -920,7 +957,7 @@ Window {
 
                     Loader {
                         id: topStrip
-                        active: !win.verticalTabs
+                        active: !win.verticalTabs && !win.siteApp
                         visible: active
                         Layout.fillHeight: true
                         Layout.leftMargin: 4
@@ -949,12 +986,19 @@ Window {
                 }
             }
 
+            Loader {
+                Layout.fillWidth: true
+                active: !!win.siteApp
+                visible: active && win.showChrome
+                sourceComponent: SiteAppBar { browser: win }
+            }
+
             // Toolbar
             Item {
                 id: toolbar
                 Layout.fillWidth: true
                 Layout.preferredHeight: 46
-                visible: win.showChrome
+                visible: win.showTabs
 
                 DragHandler {
                     enabled: win.verticalTabs
@@ -1094,7 +1138,7 @@ Window {
                 }
                 Layout.fillWidth: true
                 Layout.preferredHeight: 32
-                visible: win.showChrome && Prefs.values.bookmarksBar && items.length > 0
+                visible: win.showTabs && Prefs.values.bookmarksBar && items.length > 0
 
                 Flickable {
                     id: barFlick
@@ -1446,7 +1490,7 @@ Window {
 
     Shortcut { sequence: "Ctrl+T"; onActivated: win.newTab("") }
     Shortcut { sequences: ["Ctrl+W", "Ctrl+F4"]; onActivated: if (win.currentTab) win.closeTab(win.currentTab) }
-    Shortcut { sequence: "Ctrl+Shift+T"; onActivated: win.reopenClosedTab() }
+    Shortcut { sequence: "Ctrl+Shift+T"; enabled: !win.siteApp; onActivated: win.reopenClosedTab() }
     Shortcut { sequence: "Ctrl+N"; onActivated: win.app.newWindow([], false) }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: win.app.newWindow([], true) }
     Shortcut { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; onActivated: win.cycleTab(1) }
@@ -1460,12 +1504,12 @@ Window {
     Shortcut { sequence: "Ctrl+7"; onActivated: win.selectTab(6) }
     Shortcut { sequence: "Ctrl+8"; onActivated: win.selectTab(7) }
     Shortcut { sequence: "Ctrl+9"; onActivated: win.selectTab(win.shownTabs.length - 1) }
-    Shortcut { sequences: ["Ctrl+L", "Alt+D", "F6"]; onActivated: addressBar.focusAndSelect() }
+    Shortcut { sequences: ["Ctrl+L", "Alt+D", "F6"]; enabled: !win.siteApp; onActivated: addressBar.focusAndSelect() }
     Shortcut { sequences: ["Alt+Left", StandardKey.Back]; onActivated: if (win.view) win.view.goBack() }
     Shortcut { sequences: ["Alt+Right", StandardKey.Forward]; onActivated: if (win.view) win.view.goForward() }
     Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: if (win.view) win.view.reload() }
     Shortcut { sequences: ["Ctrl+Shift+R", "Shift+F5"]; onActivated: if (win.view) win.view.triggerWebAction(WebEngineView.ReloadAndBypassCache) }
-    Shortcut { sequence: "Ctrl+D"; onActivated: win.bookmarkPage() }
+    Shortcut { sequence: "Ctrl+D"; enabled: !win.siteApp; onActivated: win.bookmarkPage() }
     Shortcut { sequences: ["F9", "Ctrl+Alt+R"]; onActivated: win.toggleReader() }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.takeScreenshot() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
@@ -1473,7 +1517,7 @@ Window {
     Shortcut { sequence: "Ctrl+J"; onActivated: win.togglePanel("downloads") }
     Shortcut { sequence: "Ctrl+,"; onActivated: win.togglePanel("settings") }
     Shortcut { sequence: "Ctrl+Shift+E"; onActivated: win.togglePanel("extensions") }
-    Shortcut { sequence: "Ctrl+Shift+B"; onActivated: Prefs.values.bookmarksBar = !Prefs.values.bookmarksBar }
+    Shortcut { sequence: "Ctrl+Shift+B"; enabled: !win.siteApp; onActivated: Prefs.values.bookmarksBar = !Prefs.values.bookmarksBar }
     Shortcut { sequence: "Ctrl+F"; onActivated: win.openFind() }
     Shortcut { sequences: ["F3", "Ctrl+G"]; onActivated: findBar.visible ? findBar.search(false) : win.openFind() }
     Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; onActivated: if (findBar.visible) findBar.search(true) }
@@ -1484,7 +1528,7 @@ Window {
     Shortcut { sequence: "Ctrl+P"; onActivated: win.printPage() }
     Shortcut { sequence: "Ctrl+Shift+PgUp"; onActivated: win.moveCurrentTab(-1) }
     Shortcut { sequence: "Ctrl+Shift+PgDown"; onActivated: win.moveCurrentTab(1) }
-    Shortcut { sequence: "Ctrl+Shift+A"; onActivated: win.showTabSearch() }
+    Shortcut { sequence: "Ctrl+Shift+A"; enabled: !win.siteApp; onActivated: win.showTabSearch() }
     Shortcut { sequence: "Ctrl+U"; onActivated: if (win.currentTab && !win.currentTab.isNewTab) win.openInNewTab("view-source:" + win.currentTab.url, false) }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.app.quit() }
     Shortcut { sequences: ["F12", "Ctrl+Shift+I"]; onActivated: win.toggleDevTools() }
@@ -1549,6 +1593,14 @@ Window {
         } else if (action === "nameGroup") {
             const p = step.argument.split(",")
             target.changeGroup(Number(p[0]), { name: p[1] })
+        } else if (action === "openSiteApp") {
+            app.openSiteApp(SiteApps.list[n] ? SiteApps.list[n].id : "")
+        } else if (action === "appMenu") {
+            target.showSiteAppMenu(target.width - 380, 44)
+        } else if (action === "resize") {
+            const p = step.argument.split(",").map(Number)
+            target.width = p[0]
+            target.height = p[1]
         } else if (action === "menu") {
             mainMenu.open()
         } else if (action === "closePrivate") {

@@ -1,5 +1,7 @@
 #include "profiles.h"
 
+#include "desktopapps.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -66,14 +68,6 @@ QString firstName(const QJsonObject &all)
 {
     const QString name = all.value(str("first")).toObject().value(str("name")).toString();
     return name.isEmpty() ? str("Personal") : name;
-}
-
-QString cleanName(const QString &name)
-{
-    QString out;
-    for (const QChar c : name)
-        out += c.category() == QChar::Other_Control || c.category() == QChar::Other_Format ? QLatin1Char(' ') : c;
-    return out.simplified().left(40).trimmed();
 }
 
 // Why a profile can't have that name ("" if it can).
@@ -186,7 +180,7 @@ QVariantList Profiles::list() const
 
 QVariantMap Profiles::add(const QString &wantedName, const QString &color)
 {
-    const QString name = cleanName(wantedName);
+    const QString name = DesktopApps::plainName(wantedName, 40);
     QString id;
     const QString error = edit([&](QJsonObject &all) {
         const QString problem = nameProblem(all, name, QString(), false);
@@ -223,7 +217,7 @@ QVariantMap Profiles::add(const QString &wantedName, const QString &color)
 
 QString Profiles::change(const QString &id, const QString &wantedName, const QString &color)
 {
-    const QString name = cleanName(wantedName);
+    const QString name = DesktopApps::plainName(wantedName, 40);
     const QString error = edit([&](QJsonObject &all) {
         if (!name.isEmpty()) {
             const QString problem = nameProblem(all, name, id, id.isEmpty());
@@ -288,6 +282,8 @@ QString Profiles::remove(const QString &id)
             gone = false;
         if (!gone)
             return str("Some of that profile's files couldn't be deleted. Try again.");
+        // Its site apps would start nothing now.
+        DesktopApps::removeAllOf(id);
         all.insert(str("profiles"), left);
         if (all.value(str("last")).toString() == id)
             all.remove(str("last"));

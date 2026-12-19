@@ -137,6 +137,9 @@ Item {
     property var thumbnail: null   // the ItemGrabResult, which keeps its url working
     readonly property url thumbnailUrl: thumbnail ? thumbnail.url : ""
     function captureThumbnail() {
+        // Windows being made or closed have no picture.
+        if (!browser || !browser.visible)
+            return
         if (!visible || isNewTab || crashed || width < 50 || height < 50 || !Prefs.values.tabPreviews)
             return
         tab.grabToImage(function (result) { tab.thumbnail = result }, Qt.size(360, Math.round(360 * height / width)))

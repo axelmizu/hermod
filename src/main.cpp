@@ -6,6 +6,7 @@
 
 #include "adblock.h"
 #include "backend.h"
+#include "desktopapps.h"
 #include "firefoxlogins.h"
 #include "importer.h"
 #include "mpris.h"
@@ -14,6 +15,7 @@
 #include "printer.h"
 #include "profiles.h"
 #include "safestorage.h"
+#include "siteapps.h"
 #include "sitedata.h"
 #include "spellcheck.h"
 
@@ -132,18 +134,33 @@ int main(int argc, char *argv[])
                                            QStringLiteral("name"));
     parser.addOption(newWindow);
     parser.addOption(privateWindow);
+    const QCommandLineOption siteAppOption(QStringLiteral("site-app"),
+                                           QStringLiteral("Open this site app, as its menu entry does."),
+                                           QStringLiteral("id"));
     parser.addOption(profileOption);
+    parser.addOption(siteAppOption);
     parser.addPositionalArgument(QStringLiteral("urls"), QStringLiteral("Pages to open."),
                                  QStringLiteral("[url...]"));
 
     // The profile comes first: every folder is named after it.
     QString profile;
+    SiteApp siteApp;
     {
         QStringList arguments;
         for (int i = 0; i < argc; ++i)
             arguments << QString::fromLocal8Bit(argv[i]);
         parser.parse(arguments); // what's wrong in them is told by process() below
-        if (parser.isSet(profileOption)) {
+        if (parser.isSet(siteAppOption)) {
+            siteApp = DesktopApps::find(parser.value(siteAppOption));
+            if (siteApp.id.isEmpty()) {
+                fprintf(stderr, "There's no site app called \"%s\".\n", qPrintable(parser.value(siteAppOption)));
+                return 1;
+            }
+            // The profile it was installed from, whatever else is asked for.
+            if (!siteApp.profile.isEmpty() && !Profiles::validId(siteApp.profile))
+                return 1;
+            profile = siteApp.profile;
+        } else if (parser.isSet(profileOption)) {
             bool known = false;
             profile = Profiles::find(parser.value(profileOption), &known);
             if (!known) {
@@ -193,7 +210,10 @@ int main(int argc, char *argv[])
     QStringList urls;
     for (const QString &arg : parser.positionalArguments())
         urls << Backend::argumentToUrl(arg);
-    const QString mode = parser.isSet(privateWindow) ? QStringLiteral("private")
+    if (!siteApp.id.isEmpty())
+        urls = { siteApp.id };
+    const QString mode = !siteApp.id.isEmpty()       ? QStringLiteral("app")
+            : parser.isSet(privateWindow)            ? QStringLiteral("private")
             : parser.isSet(newWindow)                ? QStringLiteral("window")
                                                      : QStringLiteral("tab");
 
@@ -243,6 +263,7 @@ int main(int argc, char *argv[])
     });
 
     Profiles profiles(profile);
+    SiteApps siteApps(profile);
     AdBlocker adblock;
     Notifier notifier;
     Printer printer;
@@ -255,6 +276,7 @@ int main(int argc, char *argv[])
 
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Backend", &backend);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Profiles", &profiles);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "SiteApps", &siteApps);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "AdBlock", &adblock);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Notifier", &notifier);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Printer", &printer);
