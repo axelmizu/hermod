@@ -59,11 +59,23 @@
         <file>qml/ReaderView.qml</file>
         <file>qml/ScreenshotOverlay.qml</file>
         <file>qml/TabPreview.qml</file>
+        <file>qml/TranslateEngine.qml</file>
+        <file>qml/TranslatePage.qml</file>
+        <file>qml/TranslateButton.qml</file>
+        <file>qml/TranslateNeeds.qml</file>
+        <file>qml/TranslateSelection.qml</file>
+        <file>qml/LanguagePicker.qml</file>
         <file alias="store-shim.js">data/store-shim.js</file>
         <file alias="readability/Readability.js">data/readability/Readability.js</file>
         <file alias="readability/Readability-readerable.js">data/readability/Readability-readerable.js</file>
         <file alias="passwords/passwords.js">data/passwords.js</file>
         <file alias="pip/pip.js">data/pip.js</file>
+        <file alias="translate/pairs.txt">data/translate/pairs.txt</file>
+        <file alias="translate/page.js">data/translate/page.js</file>
+        <file alias="translate/engine.html">data/translate/engine.html</file>
+        <file alias="translate/engine.js">data/translate/engine.js</file>
+        <file alias="translate/worker.js">data/translate/worker.js</file>
+        <file alias="translate/bergamot.js">data/translate/bergamot.js</file>
         <file alias="gna/index.html">data/gna/index.html</file>
         <file alias="gna/gna.js">data/gna/gna.js</file>
         <file alias="gna/gna.css">data/gna/gna.css</file>

@@ -2,6 +2,7 @@
 pragma Singleton
 import QtQuick
 import QtCore
+import Hermod
 
 QtObject {
     readonly property var engines: [
@@ -46,6 +47,13 @@ QtObject {
         property string readerFont: "sans"
         // Picture-in-picture: the longer side of its window (PipWindow).
         property int pipSize: 480
+        // Translation (Translator, TranslatePage): offer it for pages in other
+        // languages; the language to translate into (empty: the system's);
+        // languages always translated, and never offered (comma-separated).
+        property bool translateOffer: true
+        property string translateTarget: ""
+        property string translateAlways: ""
+        property string translateNever: ""
         // Global Privacy Control: tells sites not to sell or share your data.
         property bool gpc: true
         // Cookies of other sites inside a page (trackers, mostly) are refused,
@@ -57,6 +65,16 @@ QtObject {
         property string enabledExtensions: ""
         // Extensions added from the Chrome Web Store: "storeId:extensionId,...".
         property string storeExtensions: ""
+    }
+
+    // The language pages are translated into, and the two lists above.
+    function translateInto() { return Translator.knows(values.translateTarget) ? values.translateTarget : Translator.systemLanguage() }
+    function listed(name, code) { return values[name].split(",").indexOf(code) >= 0 }
+    function setListed(name, code, on) {
+        const list = values[name].split(",").filter(c => c !== "" && c !== code)
+        if (on)
+            list.push(code)
+        values[name] = list.join(",")
     }
 
     function engine() {

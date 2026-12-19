@@ -903,3 +903,63 @@ player; a portrait one in a shadow root; one two cross-site frames deep; one
 that swaps its video; one whose frame goes away; full screen; 150% zoom), and
 on YouTube, on its own page and embedded. The commands to odin-wm were checked
 against a stand-in, not in a real session.
+
+## Offline translation (0.2.3)
+
+From the address bar's button (shown when a page is in another language than
+the system's), the menu, or a right-click; selected text gets a little card.
+Nothing is translated by itself, unless "Always translate German" was chosen
+for a language that has been fetched already.
+
+**The engine and its languages are Mozilla's**, the ones Firefox uses:
+Bergamot, a WebAssembly program, and a model of 14 to 48 MB for each
+direction between a language and English. Two other languages go by way of
+English. Nobody is asked anything until a language is wanted; then
+(src/translator.cpp) Mozilla's public list of models is read, and that
+language's files are fetched, without cookies.
+
+**What's fetched is checked**: the engine is a program, so its SHA-256 is in
+the source and only that very file is taken. It belongs to
+data/translate/bergamot.js: update them together (`engineLocation`,
+`engineSha`, `engineSize`). Models are checked against the hashes in the list,
+packed and unpacked, with limits on their sizes. Their names on disk are
+Hermod's own, and a place in the list must look like one in the store. A model
+is put together in a folder `new-<process>-…` and moved into place when it's
+complete. They are in the first profile's folder, `translation/`, for every
+profile.
+
+**Where it runs** (TranslateEngine): in a page nobody sees, in a worker for
+each way between two languages (the last two are kept), with a profile of its
+own that's kept in memory. Its files come by the `hermod-translate:` scheme,
+which only that profile knows. The scheme's answers have a content policy, and
+a request interceptor refuses every other address, so the text has no way
+out. After three idle minutes it's all unloaded.
+
+**The page's side** (data/translate/page.js, in the isolated world) finds
+text and puts text back:
+- A unit is a run of text with its inline elements, so that a sentence with a
+  link in it is translated as one. It's sent as `<a i="1">…</a>` for an
+  element with text and `<img i="2">` for what stays as it is.
+- What comes back is read by a few lines of its own and only ever becomes text
+  nodes, never HTML.
+- The page's own nodes are kept and reordered within their parent, so scripts
+  holding on to them keep working, and "Show original" restores the very same
+  nodes. The page's changes are followed; a place it changed is put back and
+  translated again.
+- What shows comes first, then a screen and a half below it. The rest waits
+  until it's scrolled to or shown, to spare the battery.
+- Code, editable text, `translate="no"` and text in the target language
+  already are left alone. Form fields can hide a form's own properties
+  (`<input name="lang">`), so those are asked of the prototypes.
+- Only the page itself: frames inside it aren't translated.
+
+**Which language** (src/langguess.cpp): the writing first, then the commonest
+words, among the 58. On the opening lines of 1081 random Wikipedia articles:
+973 right, 75 unsure (then what the page says counts), 33 wrong, of which 25
+were Bosnian taken for Croatian. A page that says something else than its text
+looks like is believed only if the two are alike.
+
+**Tests**: tests/translate-test.cpp has a made-up store. `HERMOD_TRANSLATE_STORE`
+(only on 127.0.0.1) takes the store's place, `HERMOD_TRANSLATE_WORKER` the
+engine's (tests/translate-worker.js answers in capitals, without models), and
+`HERMOD_TRANSLATE_IDLE` is the idle time in seconds.

@@ -115,6 +115,7 @@ Popup {
 
             MenuRow { Layout.fillWidth: true; icon: "book"; text: menu.tab && menu.tab.readerOpen ? "Close reader view" : "Reader view"; shortcut: "F9"; enabled: menu.tab && (menu.tab.readerable || menu.tab.readerOpen); onTriggered: menu.run(() => menu.browser.toggleReader()) }
             MenuRow { Layout.fillWidth: true; icon: "pip"; text: menu.tab && menu.tab.inPip ? "Bring the video back" : "Picture-in-picture"; shortcut: "Ctrl+Alt+P"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.togglePip()) }
+            MenuRow { Layout.fillWidth: true; icon: "translate"; text: menu.tab && menu.tab.translation.active ? "Translated page" : "Translate page…"; enabled: menu.tab && menu.tab.translation.possible; onTriggered: menu.run(() => menu.browser.translatePage()) }
             MenuRow { Layout.fillWidth: true; icon: "search"; text: "Find on page"; shortcut: "Ctrl+F"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.openFind()) }
             MenuRow { Layout.fillWidth: true; visible: menu.browser ? menu.browser.ordinary : false; icon: "apps"; text: "Site apps"; onTriggered: menu.run(() => menu.browser.togglePanel("siteapps")) }
             MenuRow { Layout.fillWidth: true; icon: "camera"; text: "Take a screenshot"; shortcut: "Ctrl+Shift+S"; enabled: !!menu.tab; onTriggered: menu.run(() => menu.browser.takeScreenshot()) }

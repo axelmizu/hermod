@@ -823,6 +823,9 @@ Window {
             app.openPip(t, src || "")
     }
 
+    // ---- translation (TranslatePage)
+    function translatePage() { addressBar.translateButton.openPopup() }
+
     // ---- screenshots (ScreenshotOverlay)
     function takeScreenshot() {
         if (currentTab && !currentTab.inPip)
@@ -895,6 +898,11 @@ Window {
             items.push({ text: "Copy", icon: "copy", action: () => v.triggerWebAction(WebEngineView.Copy) },
                        { text: "Search " + Prefs.engine().name + " for “" + shown + "”", icon: "search",
                          action: () => openInNewTab(Backend.searchUrl(selection, Prefs.searchTemplate()), false) })
+            items.push({ text: "Translate “" + shown + "”", icon: "translate",
+                         action: () => {
+                             const at = v.mapToItem(win.contentItem, request.position.x, request.position.y)
+                             translateCard.show(selection, tab.translation.language, at.x, at.y + 8)
+                         } })
             if (hasPhone)
                 items.push({ text: "Send “" + shown + "” to phone", icon: "phone", action: () => sendToPhone(selection) })
         }
@@ -906,6 +914,8 @@ Window {
                        { text: "Add page to reading list", icon: "glasses", enabled: Store.recordable(tab.url),
                          action: () => addToReadingList(tab.url, tab.title) },
                        { text: "Send page to phone", icon: "phone", enabled: hasPhone && /^https?:/i.test(tab.url), action: () => sendToPhone(tab.url) },
+                       { text: tab.translation.active ? "Show original" : "Translate page…", icon: "translate", enabled: tab.translation.active || tab.translation.possible && !siteApp,
+                         action: () => tab.translation.active ? tab.translation.showOriginal() : translatePage() },
                        { text: "Take a screenshot", icon: "camera", action: () => takeScreenshot() },
                        { text: "Print…", icon: "file", action: () => printPage(tab) },
                        { text: "Save page as PDF", icon: "file", action: () => savePdf() },
@@ -1470,6 +1480,11 @@ Window {
         id: pageMenu
     }
 
+    TranslateSelection {
+        id: translateCard
+        browser: win
+    }
+
     TabGroupEditor {
         id: groupEditor
         browser: win
@@ -1686,6 +1701,16 @@ Window {
             const p = step.argument.split(",").map(Number)
             target.width = p[0]
             target.height = p[1]
+        } else if (action === "translate") {
+            const p = step.argument.split(",")   // translate:de,en
+            target.currentTab.translation.start(p[0], p[1])
+        } else if (action === "showOriginal") {
+            target.currentTab.translation.showOriginal()
+        } else if (action === "translateText") {
+            translateCard.show(step.argument, "", 300, 300)
+        } else if (action === "evalPage") {
+            // In the page's own world; the answer goes to the console.
+            target.currentTab.view.runJavaScript(step.argument, r => console.log("[test] page says", JSON.stringify(r)))
         } else if (action === "menu") {
             mainMenu.open()
         } else if (action === "closePrivate") {
@@ -1700,7 +1725,7 @@ Window {
             const p = step.argument.split(",").map(Number)
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
         } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate", "togglePin", "showTabSearch",
-                    "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader", "takeScreenshot", "togglePip",
+                    "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader", "takeScreenshot", "togglePip", "translatePage",
                     "openInNewTab"].indexOf(action) >= 0) {
             target[action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
         } else {

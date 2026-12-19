@@ -31,6 +31,8 @@ Rectangle {
     property var suggestions: []
     property int highlighted: -1
 
+    readonly property alias translateButton: translate
+
     function focusAndSelect() {
         input.forceActiveFocus()
         input.selectAll()
@@ -189,6 +191,13 @@ Rectangle {
             iconColor: bar.tab && bar.tab.readerOpen ? Theme.accent : Theme.subtext
             tip: bar.tab && bar.tab.readerOpen ? "Close reader view (F9)" : "Reader view (F9)"
             onClicked: bar.tab.toggleReader()
+        }
+
+        TranslateButton {
+            id: translate
+            browser: bar.browser
+            implicitWidth: 28
+            implicitHeight: 28
         }
 
         IconButton {
