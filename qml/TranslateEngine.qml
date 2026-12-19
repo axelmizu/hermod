@@ -22,7 +22,7 @@ QtObject {
     function translate(owner, steps, texts, done) {
         const id = nextId++
         const all = Object.assign({}, jobs)
-        all[id] = { owner: owner, steps: steps, texts: texts, done: done, sent: false }
+        all[id] = { owner: owner, steps: steps, texts: texts, done: done, sent: false, at: Date.now() }
         jobs = all
         idle.stop()
         stuck.restart()
@@ -58,12 +58,15 @@ QtObject {
         jobs = left
         stuck.restart()
         rest()
+        if (Backend.debugConsole())
+            console.log("[translate]", job.texts.length, "texts,", job.texts.join("").length, "characters in", Date.now() - job.at, "ms")
         job.done(texts, problem)
     }
     function rest() {
         if (waiting === 0) {
             stuck.stop()
-            idle.restart()
+            if (view)
+                idle.restart()
         }
     }
     // It stopped or hangs: everybody is told, and the next one starts afresh.

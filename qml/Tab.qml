@@ -132,7 +132,7 @@ Item {
         onTriggered: {
             tab.checkReaderable()
             tab.checkVideo()
-            translatePage.look()
+            translatePage.arrived()
         }
     }
 

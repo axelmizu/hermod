@@ -935,13 +935,18 @@ which only that profile knows. The scheme's answers have a content policy, and
 a request interceptor refuses every other address, so the text has no way
 out. After three idle minutes it's all unloaded.
 
+On the laptop it was written on it does about 1000 characters a second, and
+the first text changes about two seconds after asking. The engine's process
+takes about 400 MB while it's loaded.
+
 **The page's side** (data/translate/page.js, in the isolated world) finds
 text and puts text back:
 - A unit is a run of text with its inline elements, so that a sentence with a
   link in it is translated as one. It's sent as `<a i="1">…</a>` for an
   element with text and `<img i="2">` for what stays as it is.
 - What comes back is read by a few lines of its own and only ever becomes text
-  nodes, never HTML.
+  nodes, never HTML. The engine loses spaces beside marks ("the command
+  <code>rm</code>is"); `mend` puts them back where the source has them.
 - The page's own nodes are kept and reordered within their parent, so scripts
   holding on to them keep working, and "Show original" restores the very same
   nodes. The page's changes are followed; a place it changed is put back and
@@ -957,7 +962,9 @@ text and puts text back:
 words, among the 58. On the opening lines of 1081 random Wikipedia articles:
 973 right, 75 unsure (then what the page says counts), 33 wrong, of which 25
 were Bosnian taken for Croatian. A page that says something else than its text
-looks like is believed only if the two are alike.
+looks like is believed only if the two are alike. Web apps bring their text
+after the page has loaded, so a page with little text is looked at again after
+1, 2, 4, … 32 seconds.
 
 **Tests**: tests/translate-test.cpp has a made-up store. `HERMOD_TRANSLATE_STORE`
 (only on 127.0.0.1) takes the store's place, `HERMOD_TRANSLATE_WORKER` the

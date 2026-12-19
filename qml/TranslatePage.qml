@@ -32,6 +32,7 @@ QtObject {
 
     property int run: 0            // tells answers for an earlier page apart
     property bool asking: false
+    property int looks: 0          // at a page that has little text yet
     property bool declined: false  // the original was asked for
 
     function log(what) {
@@ -41,6 +42,7 @@ QtObject {
     // Another page loads.
     function reset() {
         ++run
+        again.stop()
         asking = false
         declined = false
         language = ""
@@ -50,6 +52,10 @@ QtObject {
             engine.forget(page)
     }
     // A page has loaded, or a web app went to another: what is it in?
+    function arrived() {
+        looks = 0
+        look()
+    }
     function look() {
         if (!possible || active)
             return
@@ -60,6 +66,11 @@ QtObject {
             const seen = JSON.parse(json)
             page.language = Translator.languageOf(seen.text, seen.lang)
             page.log("the page is in " + (page.language || "?") + ", says " + (seen.lang || "nothing"))
+            // Web apps bring their text later: again in 1, 2, 4, ... seconds.
+            if ((page.language === "" || seen.text.length < 100) && page.looks < 6) {
+                page.again.interval = 1000 * Math.pow(2, page.looks++)
+                page.again.restart()
+            }
             const into = Prefs.translateInto()
             if (Prefs.listed("translateAlways", page.language) && !page.declined && page.stage === "" && page.language !== into
                     && Translator.route(page.language, into).ready)
@@ -168,6 +179,9 @@ QtObject {
             page.stage = ""
             page.problem = message
         }
+    }
+    property Timer again: Timer {
+        onTriggered: page.look()
     }
     // What the page adds, or is scrolled to.
     property Timer poll: Timer {

@@ -122,7 +122,7 @@
         if (e.localName === 'input' && /^(submit|button|reset)$/.test(e.type) && !e.name && hasWords(e.value))
             attribute(e, 'value', e.value);
     }
-    const labels = new WeakMap();   // element -> { attribute: unit }
+    let labels = new WeakMap();     // element -> { attribute: unit }
     function attribute(e, name, value) {
         const own = labels.get(e) || {};
         if (own[name] && (own[name].shown === value || own[name].source === value))
@@ -168,9 +168,10 @@
                 const e = aboveOf(n);
                 if (n.data.includes('\n') && e && /^(pre|break-spaces)/.test(getComputedStyle(e).whiteSpace)) {
                     // Here a line break shows: it stays where it is.
-                    out += n.data.split('\n').map(line => escape(line)).join('<img i="' + mark(unit, { level, line: true }) + '">');
+                    out += n.data.replace(/\u00ad/g, '').split('\n').map(line => escape(line)).join('<img i="' + mark(unit, { level, line: true }) + '">');
                 } else {
-                    out += escape(n.data).replace(/\s+/g, ' ');
+                    // Without the marks for where a word may be divided.
+                    out += escape(n.data.replace(/\u00ad/g, '')).replace(/\s+/g, ' ');
                 }
             } else if (isElement(n)) {
                 const words = goesIn(n) && hasWords(textOf(n));
@@ -191,6 +192,7 @@
         const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
         return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
     });
+    const number = mark => Number((/\bi="(\d+)"/.exec(mark) || [])[1]);
     // Text and marks, as a tree: [ 'text', { i, inside: [ … ] } ].
     function read(html) {
         const top = [], open = [{ inside: top }];
@@ -206,13 +208,58 @@
                 if (tag === 'a' && open.length > 1)
                     open.pop();
             } else {
-                const m = { i: Number((/\bi="(\d+)"/.exec(rest) || [])[1]), inside: [] };
+                const m = { i: number(rest), inside: [] };
                 here.push(m);
                 if (tag === 'a')
                     open.push(m);
             }
         }
         return top;
+    }
+    // The engine loses spaces beside marks ("the command <img i="1">is"), and
+    // puts some before commas: as it was in the source, again.
+    function mend(source, html) {
+        if (!/ [,.)]/.test(source))
+            html = html.replace(/ +([,.)])(?=[\s<]|$)/g, '$1');
+        if (/^(ja|zh|th)/.test(to))
+            return html;   // written without spaces
+        // Where the source has spaces (or its end) beside each mark.
+        const places = new Map(), open = [];
+        let text = '';
+        source.split(/(<[^>]*>)/).forEach((part, k) => {
+            if (k % 2 === 0) {
+                text += part;
+            } else if (part[1] === '/') {
+                places.get(open.pop()).to = text.length;
+            } else {
+                const i = number(part);
+                places.set(i, { from: text.length, to: text.length });
+                if (part[1] === 'a')
+                    open.push(i);
+            }
+        });
+        const spaceAt = i => i < 0 || i >= text.length || /\s/.test(text[i]);
+        // Even ones are text, odd ones marks.
+        const parts = html.split(/(<[^>]*>)/);
+        const before = k => { for (k -= 1; k >= 0; k -= 2) if (parts[k] !== '') return parts[k].at(-1); return ''; };
+        const after = k => { for (k += 1; k < parts.length; k += 2) if (parts[k] !== '') return String.fromCodePoint(parts[k].codePointAt(0)); return ''; };
+        const inside = [];
+        for (let k = 1; k < parts.length; k += 2) {
+            const closes = parts[k][1] === '/', alone = /^<img/.test(parts[k]);
+            const place = places.get(closes ? inside.pop() : number(parts[k]));
+            if (!closes && !alone)
+                inside.push(number(parts[k]));
+            if (!place)
+                continue;
+            if (!closes && spaceAt(place.from - 1) && /[\p{L}\p{N},.;:!?)]/u.test(before(k)))
+                parts[k - 1] += ' ';
+            if ((closes || alone) && spaceAt(place.to) && /[\p{L}\p{N}]/u.test(after(k)) && !(closes && /\s/.test(before(k)))) {
+                if (alone && !spaceAt(place.from - 1))
+                    parts[k - 1] = parts[k - 1].trimEnd();   // a footnote's number stays with its sentence
+                parts[k + 1] = ' ' + parts[k + 1];
+            }
+        }
+        return parts.join('');
     }
     const plain = tree => tree.map(t => typeof t === 'string' ? t : plain(t.inside)).join('');
 
@@ -297,7 +344,7 @@
                 dirty.add(unit.parent);
             return;
         }
-        const tree = read(html), first = unit.run[0], last = unit.run.at(-1);
+        const tree = read(mend(unit.html, html)), first = unit.run[0], last = unit.run.at(-1);
         const lead = isText(first) ? /^\s*/.exec(first.data)[0] : '', trail = isText(last) ? /\s*$/.exec(last.data)[0] : '';
         unit.before = new Map(unit.texts);
         fill(unit, unit.parent, unit.run, [lead, ...tree, trail].filter(t => t !== ''), 0);
@@ -452,6 +499,7 @@
             if (source !== from || target !== to)
                 known = new Map();
             heading = null;
+            labels = new WeakMap();
             from = source;
             to = target;
             on = true;

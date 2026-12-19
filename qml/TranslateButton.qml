@@ -19,8 +19,9 @@ IconButton {
     function openPopup() {
         if (!page || !page.possible)
             return
-        from = page.active || fetching ? page.from : page.language
-        to = page.active || fetching ? page.to : Prefs.translateInto()
+        const into = Prefs.translateInto()
+        from = page.active || fetching ? page.from : page.language === into ? "" : page.language
+        to = page.active || fetching ? page.to : into
         popup.open()
     }
 
