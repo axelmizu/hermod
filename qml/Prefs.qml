@@ -18,6 +18,8 @@ QtObject {
         category: "browser"
         property string searchEngine: "duckduckgo"
         property string startup: "newtab"      // or "restore"
+        // Search shortcuts, as JSON: [{ key, name, url }] (empty: the first ones).
+        property string searchShortcuts: ""
         property bool bookmarksBar: true
         // Ask to save the passwords of logins (Tab.loginSent).
         property bool savePasswords: true
@@ -32,6 +34,9 @@ QtObject {
         // http:// pages are asked for over https://, with a warning before
         // a site without it (Tab, HttpsWarning).
         property bool httpsOnly: true
+        // A warning before sites on the lists of scam and malware sites
+        // (ScamCheck, ScamWarning).
+        property bool scamWarnings: true
         // Dark mode for websites: "off" (only sites you choose) or "all"
         // (except sites you choose); Store keeps the choices.
         property string darkWebsites: "off"
@@ -84,5 +89,48 @@ QtObject {
         return engines[0]
     }
     function searchTemplate() { return engine().url }
+
+    // ---- search shortcuts: "w bridges" in the address bar. None of the
+    // first ones is a word people start a search with ("a", "map").
+    readonly property var firstShortcuts: {
+        const language = Qt.locale().name.split("_")[0]
+        return [
+            { key: "w", name: "Wikipedia", url: "https://" + (/^[a-z]{2,3}$/.test(language) ? language : "en") + ".wikipedia.org/w/index.php?search=%s" },
+            { key: "yt", name: "YouTube", url: "https://www.youtube.com/results?search_query=%s" },
+            { key: "gh", name: "GitHub", url: "https://github.com/search?type=repositories&q=%s" },
+            { key: "aw", name: "ArchWiki", url: "https://wiki.archlinux.org/index.php?search=%s" },
+            { key: "osm", name: "OpenStreetMap", url: "https://www.openstreetmap.org/search?query=%s" },
+            { key: "ddg", name: "DuckDuckGo", url: "https://duckduckgo.com/?q=%s" }
+        ]
+    }
+    readonly property var shortcuts: {
+        if (values.searchShortcuts === "")
+            return firstShortcuts
+        try {
+            return JSON.parse(values.searchShortcuts).filter(s => s.key && /^https?:/i.test(s.url))
+        } catch (e) {
+            return firstShortcuts
+        }
+    }
+    // { name, query, url } when text starts with a shortcut and goes on, or null.
+    function shortcutFor(text) {
+        const m = /^\s*(\S+)\s+(\S.*?)\s*$/.exec(text)
+        const s = m ? shortcuts.find(x => x.key === m[1].toLowerCase()) : null
+        return s ? { name: s.name, query: m[2], url: Backend.searchUrl(m[2], s.url) } : null
+    }
+    // Returns what's wrong with it, or "" once it's added (or replaced).
+    function addShortcut(key, name, url) {
+        const k = key.trim().toLowerCase()
+        const u = url.trim()
+        if (k === "" || /[\s.:/?#]/.test(k))
+            return "The shortcut is one short word, without dots or slashes."
+        if (!/^https?:\/\/[^\s/]+/i.test(u))
+            return "The address has to start with https://"
+        if (u.indexOf("%s") < 0)
+            return "Put %s in the address, where your words go."
+        values.searchShortcuts = JSON.stringify(shortcuts.filter(s => s.key !== k).concat([{ key: k, name: name.trim() || Backend.host(u), url: u }]))
+        return ""
+    }
+    function removeShortcut(key) { values.searchShortcuts = JSON.stringify(shortcuts.filter(s => s.key !== key)) }
     function isSearchUrl(url) { return url.indexOf(engine().url.split("%s")[0]) === 0 }
 }

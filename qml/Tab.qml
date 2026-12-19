@@ -24,7 +24,8 @@ Item {
     readonly property bool isNewTab: url === ""
     readonly property bool isPrivate: profile ? profile.offTheRecord : false
     // The http:// address held back by HTTPS-only mode while its warning shows.
-    readonly property string blockedUrl: httpsWarning.visible ? httpsWarning.insecureUrl : ""
+    // Or the one on a scam list.
+    readonly property string blockedUrl: scamWarning.visible ? scamWarning.address : httpsWarning.visible ? httpsWarning.insecureUrl : ""
     readonly property string title: blockedUrl !== "" ? Backend.host(blockedUrl)
                                   : isNewTab ? (isPrivate ? "Private tab" : "New tab")
                                   : (web.title !== "" ? web.title : Backend.displayUrl(url))
@@ -606,6 +607,7 @@ Item {
                 AdBlock.resetCount(info.url.toString())
                 tab.browser.app.pipTabGone(tab)
                 translatePage.reset()
+                securityKey.cancel()
                 tab.hasVideo = false
                 tab.readerable = false
                 tab.loginForm = false
@@ -656,6 +658,17 @@ Item {
         }
         onNavigationRequested: function (request) {
             const u = request.url.toString()
+            // Sites on the scam lists: a warning instead of the page, and
+            // nothing inside other pages.
+            const listed = tab.browser.app.listedAs(u, tab.isPrivate)
+            if (listed !== "") {
+                request.reject()
+                if (request.isMainFrame)
+                    scamWarning.show(u, listed)
+                return
+            }
+            if (request.isMainFrame)
+                scamWarning.hide()
             if (!request.isMainFrame || !Prefs.values.httpsOnly || !/^http:\/\//i.test(u) || request.hasFormData)
                 return
             const host = Backend.host(u)
@@ -687,6 +700,7 @@ Item {
             request.accept()
             tab.browser.setPageFullScreen(request.toggleOn)
         }
+        onWebAuthUxRequested: function (request) { securityKey.open(request) }
         onPermissionRequested: function (permission) {
             if (permission.permissionType === WebEnginePermission.PermissionType.Notifications
                     && Backend.testGrants().indexOf("notifications") >= 0) {
@@ -834,6 +848,19 @@ Item {
 
     HttpsWarning {
         id: httpsWarning
+        anchors.fill: parent
+        tab: tab
+    }
+
+    ScamWarning {
+        id: scamWarning
+        anchors.fill: parent
+        tab: tab
+    }
+
+    readonly property alias securityKeyDialog: securityKey
+    SecurityKeyDialog {
+        id: securityKey
         anchors.fill: parent
         tab: tab
     }

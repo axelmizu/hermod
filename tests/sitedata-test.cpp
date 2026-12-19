@@ -4,6 +4,12 @@
 #include "../src/sitedata.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QFile>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QTimeZone>
 
 #include <cstdio>
 
@@ -75,6 +81,35 @@ int main(int argc, char **argv)
     check(SiteData::refuse(true, true, QStringLiteral("notexample.com"), allowed), "look-alike site: should be refused");
     check(!SiteData::refuse(true, true, QStringLiteral("192.168.1.20"), lan), "allowed address: should be kept");
     check(SiteData::refuse(true, true, QStringLiteral("10.0.1.20"), lan), "other address: should be refused");
+
+    // When cookies were made, from a file like Chromium's.
+    QTemporaryDir folder;
+    const QString file = folder.filePath(QStringLiteral("Cookies"));
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("made"));
+        db.setDatabaseName(file);
+        check(db.open(), "made-up cookie file");
+        QSqlQuery q(db);
+        check(q.exec(QStringLiteral("CREATE TABLE cookies (creation_utc INTEGER, host_key TEXT, name TEXT, path TEXT, value TEXT, is_secure INTEGER)")), "its table");
+        // 2026-12-19 00:00:00 UTC, in microseconds since 1601.
+        check(q.exec(QStringLiteral("INSERT INTO cookies VALUES (13442112000000000, '.Example.com', 'id', '/', 'x', 1), "
+                                    "(13442112000000000, 'www.example.com', 'id', '/shop', 'y', 0)")), "its cookies");
+    }
+    QSqlDatabase::removeDatabase(QStringLiteral("made"));
+    QList<SiteData::Made> made;
+    check(SiteData::readCookies(file, &made) && made.size() == 2, "two cookies read");
+    if (made.size() == 2) {
+        check(made[0].time == QDateTime(QDate(2026, 12, 19), QTime(0, 0), QTimeZone::UTC).toMSecsSinceEpoch(), "the time is right", QString::number(made[0].time));
+        check(made[0].cookie.isSecure() && !made[1].cookie.isSecure() && made[1].cookie.path() == QStringLiteral("/shop"), "with what's needed to delete it");
+        check(made[0].cookie.value().isEmpty() && made[1].cookie.value().isEmpty(), "and without its value");
+        check(SiteData::cookieKey(made[0].cookie) != SiteData::cookieKey(made[1].cookie), "two different cookies");
+    }
+    made.clear();
+    check(!SiteData::readCookies(folder.filePath(QStringLiteral("none")), &made) && made.isEmpty(), "no file");
+    QFile junk(folder.filePath(QStringLiteral("junk")));
+    check(junk.open(QIODevice::WriteOnly) && junk.write(QByteArray(5000, 'j')) == 5000, "a damaged file is made");
+    junk.close();
+    check(!SiteData::readCookies(junk.fileName(), &made), "a damaged file");
 
     if (failures)
         std::fprintf(stderr, "%d failed\n", failures);

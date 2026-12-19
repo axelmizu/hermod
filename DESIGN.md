@@ -43,8 +43,8 @@ No changes to the engine.
   default DuckDuckGo; startup page).
 - Safety: permission prompts denied by default (answers remembered since
   0.1.3, see below); certificate errors rejected, with "continue" only behind
-  Advanced. There is no Safe Browsing, so tell the user to keep Firefox
-  for banking.
+  Advanced. There is no Safe Browsing (since 0.2.4 there are lists, see
+  below), so tell the user to keep Firefox for banking.
 - Installs bin/valkyrie-browser, the bin/hermod alias,
   share/applications/org.valkyrieos.Browser.desktop and a hicolor icon
   (in ValkyrieOS from its pacman package, under /usr). Do not set it as
@@ -420,9 +420,9 @@ page's site (the domain and every name under it), then clears the page
 origin's localStorage, sessionStorage, IndexedDB, Cache Storage and service
 workers by a script in an isolated world, and reloads. Qt deletes cookies
 only one by one, so SiteData keeps each profile's cookie list from
-cookieAdded/cookieRemoved. Qt has no call to clear one site's storage, so
-storage of other names under the site (another subdomain) is left. Settings →
-Clear cookies still clears every site.
+cookieAdded/cookieRemoved (until 0.2.4 that was all, and cookies from before
+Hermod's last start were left; see "Clearing browsing data"). Qt has no call to clear one site's storage, so
+storage of other names under the site (another subdomain) is left.
 
 Testing: `meson test -C build` also checks the site rules
 (tests/sitedata-test.cpp). Offscreen runs, besides the 0.1.3 actions:
@@ -970,3 +970,57 @@ after the page has loaded, so a page with little text is looked at again after
 (only on 127.0.0.1) takes the store's place, `HERMOD_TRANSLATE_WORKER` the
 engine's (tests/translate-worker.js answers in capitals, without models), and
 `HERMOD_TRANSLATE_IDLE` is the idle time in seconds.
+
+## Scam warnings, security keys, clearing data, search shortcuts (0.2.4)
+
+**Known scam and malware sites** get a warning instead of the page
+(ScamWarning), on by default. Two public lists are downloaded whole, to
+~/.local/share/valkyrieos/hermod/scamlists, shared by all profiles
+(src/scamcheck.cpp): Phishing.Database's active domains (MIT, about 393,000,
+once a day) and the URLhaus filter's online domains (CC0, about 2,200, twice a
+day). They're only fetched again if they changed (ETag). Hosts are looked up
+here, so nobody is told which sites are opened. A download that isn't a list
+(a hotel's sign-in page, an error) leaves the old one in place. Reading both
+takes 0.1 s on a thread of its own; the first page waits for it.
+
+- A host matches if it, or a name it's under up to its registered domain, is
+  listed (src/scamlist.cpp). The lists have whole hosts only: a scam page on a
+  service where everybody shares one name (sites.google.com) isn't found.
+- The phishing list has popular sites by mistake (gravatar.com, amazon.ie,
+  mercadolibre.com.ar …). data/wellknown.txt, written by hand, says which are
+  never flagged: a company with everything under it, or a hosting service's own
+  name, whose customers' pages still are. With it, of the 10,000 most visited
+  sites (Tranco, 2026-12-18) only googll.store is flagged.
+- Checked in Tab's onNavigationRequested, so also after a redirect, for forms,
+  new tabs, private windows and frames (which are just left out), and for
+  downloads (Main.refuseDownload). Pictures and scripts a page takes from a
+  listed host aren't checked.
+- "Open it anyway" allows the host until Hermod closes (from a private window,
+  until the last one closes).
+
+**Security keys and passkeys on them** (SecurityKeyDialog): Qt WebEngine does
+the work, but asks the browser for the windows (webAuthUxRequested). Without
+them a page that asked for a key waited for ever, and a second try failed. Now
+there is one for plugging in and touching the key, its PIN (also a first one),
+the account, and why it failed. Not tried yet: a real key, and passkeys kept on
+a phone or in a password manager. The engine doesn't end the request
+when the site's own time is up; Cancel does.
+
+**Clearing browsing data** (ClearDataView, Ctrl+Shift+Del): history, the list
+of downloads, cookies, cached files; from the last hour to everything. History
+has one row for each page, with the last visit, so a page opened both before
+and after is forgotten. The cache can only be cleared whole. Cookies by time
+need the time they were made, which Qt doesn't tell: it's read from Chromium's
+cookie file, from a copy made by cp (if Hermod opened and closed the file
+itself, SQLite's lock on it, held in the same process, would be lost).
+QWebEngineCookieStore.loadAllCookies() brings no cookies in Qt 6.12, so the
+file is also where "Clear cookies and site data" finds the older ones.
+
+**Search shortcuts** (Prefs.shortcuts, ShortcutsView): "w bridges". The same
+words as an ordinary search are always the next suggestion.
+
+**Tests**: tests/scamlist-test.cpp (with a folder of real lists as argument it
+also reads those), and more in sitedata-test and store-test.
+`HERMOD_SCAM_STORE` (only on 127.0.0.1) takes the lists' place. New steps:
+press:<label> clicks the button that says so, securityKey:<file>,<state> shows
+the window with a made-up request (tests/security-key.qml).

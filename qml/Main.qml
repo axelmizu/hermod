@@ -63,6 +63,7 @@ QtObject {
         privateProfile = null
         privatePrototype = null
         privateHttpAllowed = ({})
+        privateListedAllowed = ({})
         Store.forgetPrivateSiteChoices()
         Notifier.closePrivate()
         if (Backend.debugConsole())
@@ -124,10 +125,12 @@ QtObject {
     function applyPrivacySettings() {
         SiteData.setThirdPartyBlocked(Prefs.values.blockThirdPartyCookies, thirdPartySites())
         AdBlock.setGpc(Prefs.values.gpc)
+        ScamCheck.enabled = Prefs.values.scamWarnings
     }
     property Connections privacyConnections: Connections {
         target: Prefs.values
         function onBlockThirdPartyCookiesChanged() { app.applyPrivacySettings() }
+        function onScamWarningsChanged() { app.applyPrivacySettings() }
         function onThirdPartyCookieSitesChanged() { app.applyPrivacySettings() }
         function onGpcChanged() { app.applyPrivacySettings() }
     }
@@ -147,6 +150,26 @@ QtObject {
     }
     function isHttpAllowed(host, isPrivate) {
         return httpAllowed[host] === true || (isPrivate && privateHttpAllowed[host] === true)
+    }
+
+    // Sites on the scam lists opened anyway, kept the same way.
+    property var listedAllowed: ({})
+    property var privateListedAllowed: ({})
+    function allowListed(host, isPrivate) {
+        const allowed = Object.assign({}, isPrivate ? privateListedAllowed : listedAllowed)
+        allowed[host] = true
+        if (isPrivate)
+            privateListedAllowed = allowed
+        else
+            listedAllowed = allowed
+    }
+    // "scam", "malware", or empty when url may be opened.
+    function listedAs(url, isPrivate) {
+        const kind = ScamCheck.check(url)
+        if (kind === "")
+            return ""
+        const host = Backend.host(url)
+        return listedAllowed[host] === true || (isPrivate && privateListedAllowed[host] === true) ? "" : kind
     }
 
     // ---- extensions (normal windows only: Qt has none for private profiles)
@@ -932,17 +955,38 @@ QtObject {
         activeDownloads = active
         downloadProgress = total > 0 ? received / total : 0
     }
+    // A file from a site on the scam lists isn't downloaded: the list of
+    // downloads says why. Returns whether that's the case.
+    function refuseDownload(url, fileName, session) {
+        const listed = listedAs(url, session > 0)
+        if (listed === "")
+            return false
+        if (Backend.debugConsole())
+            console.log("[scam] refused a download from", Backend.host(url))
+        const reason = Backend.host(url) + (listed === "malware" ? " is known for harmful downloads" : " is known as a scam")
+        downloads.insert(0, {
+            did: nextDownloadId++, fileName: fileName, dir: "", received: 0, total: 0, status: "failed", reason: reason,
+            session: session || 0, when: Date.now()
+        })
+        if (lastActiveWindow)
+            lastActiveWindow.showNotice("Didn't download " + fileName + ": " + reason)
+        return true
+    }
     // session: the private session it belongs to, 0 for normal windows.
     function startDownload(d, session) {
         if (Backend.debugConsole())
             console.log("[downloads] started", d.downloadFileName)
+        if (refuseDownload(d.url.toString(), d.downloadFileName, session)) {
+            d.cancel()
+            return
+        }
         const id = nextDownloadId++
         d.accept()
         downloadObjects[id] = d
         downloads.insert(0, {
             did: id, fileName: d.downloadFileName, dir: d.downloadDirectory,
             received: Number(d.receivedBytes), total: Number(d.totalBytes),
-            status: "progress", reason: "", session: session || 0
+            status: "progress", reason: "", session: session || 0, when: Date.now()
         })
         const update = function () {
             const i = downloadIndex(id)
@@ -998,15 +1042,48 @@ QtObject {
     function pauseDownload(id) { if (downloadObjects[id]) downloadObjects[id].pause() }
     function resumeDownload(id) { if (downloadObjects[id]) downloadObjects[id].resume() }
     function cancelDownload(id) { if (downloadObjects[id]) downloadObjects[id].cancel() }
-    function clearFinishedDownloads() {
+    // since: those started at or after it (ms since 1970); 0 for all.
+    function clearFinishedDownloads(since) {
+        let count = 0
         for (let i = downloads.count - 1; i >= 0; i--) {
             const e = downloads.get(i)
-            if (e.status !== "progress" && e.status !== "paused") {
+            if (e.status !== "progress" && e.status !== "paused" && e.when >= (since || 0)) {
                 delete downloadObjects[e.did]
                 downloads.remove(i)
+                count++
             }
         }
         refreshDownloadStats()
+        return count
+    }
+
+    // ---- clearing browsing data (ClearDataView): what is { history,
+    // downloads, cookies, cache }, since a time in ms since 1970 (0: all of
+    // it). Returns what was done, in words.
+    function clearData(since, what) {
+        const done = []
+        const several = (n, one, many) => n === 0 ? "no " + many : n === 1 ? "1 " + one : n + " " + many
+        let trouble = ""
+        if (what.history) {
+            done.push(several(Store.clearHistory(since), "page", "pages"))
+            for (const w of windows)
+                w.closedTabs = since > 0 ? w.closedTabs.filter(url => Store.inHistory(url)) : []
+        }
+        if (what.downloads)
+            done.push(several(clearFinishedDownloads(since), "download", "downloads"))
+        if (what.cookies) {
+            const count = SiteData.clearCookiesSince(persistentProfile, since)
+            if (count >= 0)
+                done.push(several(count, "cookie", "cookies"))
+            else
+                trouble = " Hermod couldn't tell which cookies are that new, so it left them all. Choose Everything to clear them."
+        }
+        if (what.cache) {
+            persistentProfile.clearHttpCache()
+            done.push("the cached files")
+        }
+        const last = done.pop()
+        return (last === undefined ? "" : "Cleared: " + (done.length > 0 ? done.join(", ") + " and " : "") + last + ".") + trouble
     }
     function formatBytes(n) {
         if (n < 1024) return n + " B"
