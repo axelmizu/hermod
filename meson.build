@@ -15,14 +15,14 @@ nss_dep = dependency('nss')
 
 app_id = 'org.valkyrieos.Browser'
 
-moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h'],
+moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h', 'src/profiles.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
 executable('valkyrie-browser',
   'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
-  'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp', moc, resources,
+  'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp', moc, resources,
   dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
@@ -99,6 +99,14 @@ passwords_test = executable('passwords-test', 'tests/passwords-test.cpp', 'src/p
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('passwords', passwords_test)
+
+# Profiles: their list, names and folders, in a throwaway home.
+profiles_test = executable('profiles-test', 'tests/profiles-test.cpp', 'src/profiles.cpp',
+  qt6.compile_moc(headers: 'src/profiles.h', dependencies: dependency('qt6', modules: ['Core', 'Network'])),
+  dependencies: dependency('qt6', modules: ['Core', 'Network']),
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('profiles', profiles_test)
 
 # Moving bookmarks and folders (qml/Store.qml), in a throwaway database.
 store_test = executable('store-test', 'tests/store-test.cpp',

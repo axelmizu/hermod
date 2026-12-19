@@ -48,6 +48,7 @@
         <file>qml/TabSidebar.qml</file>
         <file>qml/WindowButtons.qml</file>
         <file>qml/WindowLabel.qml</file>
+        <file>qml/ProfilesView.qml</file>
         <file>qml/PasswordsView.qml</file>
         <file>qml/ReadingListView.qml</file>
         <file>qml/ReaderView.qml</file>

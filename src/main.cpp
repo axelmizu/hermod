@@ -12,6 +12,7 @@
 #include "notifier.h"
 #include "passwords.h"
 #include "printer.h"
+#include "profiles.h"
 #include "safestorage.h"
 #include "sitedata.h"
 #include "spellcheck.h"
@@ -31,6 +32,7 @@
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 
 #include <csignal>
+#include <cstdio>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -116,6 +118,43 @@ int main(int argc, char *argv[])
         return FirefoxLogins::run(QString::fromLocal8Bit(argv[2]));
     }
     QCoreApplication::setApplicationVersion(QStringLiteral(HERMOD_VERSION));
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("Hermod — Browser"));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    const QCommandLineOption newWindow(QStringLiteral("new-window"),
+                                       QStringLiteral("Open a new window."));
+    const QCommandLineOption privateWindow(QStringLiteral("private"),
+                                           QStringLiteral("Open a new private window."));
+    const QCommandLineOption profileOption(QStringLiteral("profile"),
+                                           QStringLiteral("Use this profile (\"default\" is the first one)."),
+                                           QStringLiteral("name"));
+    parser.addOption(newWindow);
+    parser.addOption(privateWindow);
+    parser.addOption(profileOption);
+    parser.addPositionalArgument(QStringLiteral("urls"), QStringLiteral("Pages to open."),
+                                 QStringLiteral("[url...]"));
+
+    // The profile comes first: every folder is named after it.
+    QString profile;
+    {
+        QStringList arguments;
+        for (int i = 0; i < argc; ++i)
+            arguments << QString::fromLocal8Bit(argv[i]);
+        parser.parse(arguments); // what's wrong in them is told by process() below
+        if (parser.isSet(profileOption)) {
+            bool known = false;
+            profile = Profiles::find(parser.value(profileOption), &known);
+            if (!known) {
+                fprintf(stderr, "There's no profile called \"%s\".\n", qPrintable(parser.value(profileOption)));
+                return 1;
+            }
+        } else if (!parser.positionalArguments().isEmpty()) {
+            profile = Profiles::forLinks();
+        }
+        QCoreApplication::setApplicationName(Profiles::applicationName(profile));
+    }
     // Every control is drawn by Hermod itself; the Basic style is the one
     // made for that.
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
@@ -149,18 +188,6 @@ int main(int argc, char *argv[])
                            : QStringLiteral("Noto Sans"));
     QGuiApplication::setFont(font);
 
-    QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("Hermod — Browser"));
-    parser.addHelpOption();
-    parser.addVersionOption();
-    const QCommandLineOption newWindow(QStringLiteral("new-window"),
-                                       QStringLiteral("Open a new window."));
-    const QCommandLineOption privateWindow(QStringLiteral("private"),
-                                           QStringLiteral("Open a new private window."));
-    parser.addOption(newWindow);
-    parser.addOption(privateWindow);
-    parser.addPositionalArgument(QStringLiteral("urls"), QStringLiteral("Pages to open."),
-                                 QStringLiteral("[url...]"));
     parser.process(app);
 
     QStringList urls;
@@ -170,7 +197,7 @@ int main(int argc, char *argv[])
             : parser.isSet(newWindow)                ? QStringLiteral("window")
                                                      : QStringLiteral("tab");
 
-    const QString serverName = QStringLiteral("hermod-%1").arg(getuid());
+    const QString serverName = Profiles::serverName(profile);
     {
         QLocalSocket socket;
         socket.connectToServer(serverName);
@@ -185,7 +212,7 @@ int main(int argc, char *argv[])
         }
     }
 
-    if (!moveFromHeimdall()) {
+    if (profile.isEmpty() && !moveFromHeimdall()) {
         qCritical("Heimdall is still open. Close it, then start Hermod again: "
                   "Hermod takes over its settings, history and bookmarks.");
         return 1;
@@ -200,18 +227,22 @@ int main(int argc, char *argv[])
     QObject::connect(&server, &QLocalServer::newConnection, &server, [&server, &backend]() {
         while (QLocalSocket *client = server.nextPendingConnection()) {
             QObject::connect(client, &QLocalSocket::disconnected, client, [client, &backend]() {
-                const QStringList lines =
-                        QString::fromUtf8(client->readAll()).split(QLatin1Char('\n'));
+                const QString message = QString::fromUtf8(client->readAll());
+                client->deleteLater();
+                // Only asking whether this profile runs (Profiles::isRunning).
+                if (message.isEmpty())
+                    return;
+                const QStringList lines = message.split(QLatin1Char('\n'));
                 QStringList requested;
                 for (qsizetype i = 1; i < lines.size(); ++i)
                     if (!lines.at(i).isEmpty())
                         requested << lines.at(i);
                 emit backend.openRequested(requested, lines.value(0, QStringLiteral("tab")));
-                client->deleteLater();
             });
         }
     });
 
+    Profiles profiles(profile);
     AdBlocker adblock;
     Notifier notifier;
     Printer printer;
@@ -223,6 +254,7 @@ int main(int argc, char *argv[])
                         SafeStorage::hermodSecret);
 
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Backend", &backend);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Profiles", &profiles);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "AdBlock", &adblock);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Notifier", &notifier);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Printer", &printer);

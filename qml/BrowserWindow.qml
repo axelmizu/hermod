@@ -42,7 +42,9 @@ Window {
     visible: true
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
-    title: (currentTab ? currentTab.title + " — " : "") + (privateMode ? "Hermod (private)" : "Hermod")
+    readonly property var profileEntry: Profiles.current !== "" ? Profiles.list.find(p => p.current) || null : null
+    title: (currentTab ? currentTab.title + " — " : "") + "Hermod"
+           + (profileEntry ? " (" + profileEntry.name + ")" : "") + (privateMode ? " (private)" : "")
 
     onActiveChanged: if (active) app.windowActivated(win)
     onClosing: app.windowClosing(win)

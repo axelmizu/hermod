@@ -43,6 +43,7 @@ TabGroupEditor 1.0 TabGroupEditor.qml
 TabSidebar 1.0 TabSidebar.qml
 WindowButtons 1.0 WindowButtons.qml
 WindowLabel 1.0 WindowLabel.qml
+ProfilesView 1.0 ProfilesView.qml
 PasswordsView 1.0 PasswordsView.qml
 ReadingListView 1.0 ReadingListView.qml
 ReaderView 1.0 ReaderView.qml

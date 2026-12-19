@@ -35,6 +35,13 @@ Row {
         color: label.browser.privateMode ? Theme.violet : Theme.accent
         font.pixelSize: 20
     }
+    // Not in the first profile's windows.
+    Pill {
+        readonly property var profile: Profiles.list.find(p => p.current) || null
+        visible: Profiles.current !== "" && !!profile
+        text: profile ? profile.name : ""
+        tint: Theme.groupColor(profile ? profile.color : "")
+    }
     Pill {
         visible: label.browser.privateMode
         text: "Private"

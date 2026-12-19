@@ -41,6 +41,7 @@ Popup {
         MenuRow { Layout.fillWidth: true; icon: "plus"; text: "New tab"; shortcut: "Ctrl+T"; onTriggered: menu.run(() => menu.browser.newTab("")) }
         MenuRow { Layout.fillWidth: true; icon: "window"; text: "New window"; shortcut: "Ctrl+N"; onTriggered: menu.run(() => menu.browser.app.newWindow([], false)) }
         MenuRow { Layout.fillWidth: true; icon: "private"; text: "New private window"; shortcut: "Ctrl+Shift+N"; onTriggered: menu.run(() => menu.browser.app.newWindow([], true)) }
+        MenuRow { Layout.fillWidth: true; icon: "user"; text: "Profiles"; onTriggered: menu.run(() => menu.browser.togglePanel("profiles")) }
         MenuRow { Layout.fillWidth: true; icon: "search"; text: "Search tabs"; shortcut: "Ctrl+Shift+A"; onTriggered: menu.run(() => menu.browser.showTabSearch()) }
         Separator {}
 

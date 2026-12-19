@@ -562,6 +562,7 @@ QtObject {
     }
     function windowActivated(w) {
         lastActiveWindow = w
+        Profiles.used()
         if (!w.privateMode)
             lastNormalWindow = w
     }
