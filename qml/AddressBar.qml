@@ -191,6 +191,21 @@ Rectangle {
             onClicked: bar.tab.toggleReader()
         }
 
+        // A page with a login form Hermod has logins for.
+        IconButton {
+            id: keyButton
+            visible: bar.tab ? bar.tab.logins.length > 0 : false
+            implicitWidth: 28
+            implicitHeight: 28
+            icon: "key"
+            iconColor: Theme.accent
+            tip: "Fill in a saved password"
+            onClicked: {
+                const p = mapToItem(null, 0, height + 6)
+                bar.tab.showLogins(p.x - 200, p.y)
+            }
+        }
+
         IconButton {
             id: starButton
             visible: bar.tab ? !bar.tab.isNewTab : false

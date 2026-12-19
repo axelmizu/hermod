@@ -615,3 +615,70 @@ test bus with playerctl and gdbus against a page playing a near-silent sound
 through the page's handlers, play and pause, seeking, PropertiesChanged,
 Raise, the player going when its tab closed, none for a private window or
 with the setting off, and Chromium's own player gone.
+
+## Moving bookmarks, saved passwords (0.1.8)
+
+**Moving bookmarks** (BookmarkDragArea.qml, BrowserWindow's
+startBookmarkDrag..dropBookmarkOn, Store.moveBeside/moveInto/groupInFolder):
+bookmarks and folders are dragged in the bookmarks bar, in the Bookmarks
+panel, and between the two. One label per window follows the pointer, and
+DropAreas take it: the edge of an item means before or after it (a line shows
+where), the middle of a folder means into it, and the middle of a bookmark
+makes a folder of the two in its place and asks for its name. Breadcrumbs
+take drops into their folder, and empty space puts the item last. A folder
+can't go into itself or its subfolders, and a folder over a bookmark goes
+only before or after it. Search results have no order, so they take drops
+only onto them. Both lists are Flickables with Repeaters: a ListView would
+drop the dragged row's delegate when it scrolls away.
+
+**Saved passwords** (src/passwords.cpp): logins are in passwords.sqlite
+(readable only by the user) in Hermod's data folder. Each password is
+encrypted with AES-256-GCM and a random nonce, with its site bound to it, so
+it can't be moved to another site's row. The key is made once and is only in
+the desktop's keyring, over the Secret Service (src/safestorage.cpp,
+"Hermod Safe Storage"; KWallet on ValkyrieOS). Without a keyring nothing is
+saved: there's no fallback to a key in a file. A closed KWallet finds nothing
+when searched, so the keyring is unlocked and searched again before a key is
+made; a second key would make every saved password unreadable. Sites and
+usernames aren't encrypted, so lists work with the keyring locked.
+
+*In pages* (data/passwords.js, Tab's passwordBridge): the script runs in
+WebEngineScript.ApplicationWorld, which the page's scripts can't reach, only
+in the page itself (not in its frames), and talks to Hermod over Qt
+WebChannel. It reports logins being sent and clicks on login fields. A form's
+submit asks at once; a button or Enter outside one asks only when the
+password field goes away or the page moves on, so a wrong password that
+leaves the form there isn't offered. A name sent by itself is remembered for
+10 minutes for logins that ask for the password on the next page. A new
+password sent without a name (pages to change it) updates the site's login if
+there's only one.
+
+*Filling in* happens only when the user picks a login, from the field or from
+the key in the address bar: filling by itself would let any script injected
+in a page collect passwords. The script checks the page's origin again before
+it fills. Logins of the same site's other hosts (by the public suffix list)
+are listed after the page's own, with their host; a page without https is
+never given one saved with it. Private windows can fill in, but save nothing
+and don't count uses. Copied passwords are marked as such
+(x-kde-passwordManagerHint), which clipboard histories leave out, and are
+cleared after a minute if still there.
+
+*Import*: Chrome and browsers built on it (Login Data, decrypted with their
+key from the keyring), Firefox and browsers built on it, and CSV files. A
+login already here keeps its password. Firefox's logins need NSS, which
+Chromium also uses inside Hermod, so a helper process reads them
+(`valkyrie-browser --firefox-logins PROFILE`; a Primary Password goes in over
+its input, never its arguments). Export writes Chrome's CSV format, readable
+only by the user, after a warning.
+
+Not done: logins inside frames, HTTP authentication, making up passwords,
+passkeys.
+
+Testing: tests/store-test moves bookmarks in a throwaway database;
+tests/passwords-test covers encryption, what's offered, matching, CSV, export
+and import from made-up Chrome and Firefox profiles. Dragging and the whole
+password flow were tried in Hermod itself with made-up pages and a stand-in
+keyring on a test bus (open, closed and refused): forms, script-driven
+logins, email first, sign-up, changing a password, Never here, private
+windows, the setting off, and import with a wrong and a right Primary
+Password.

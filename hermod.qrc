@@ -40,6 +40,9 @@
         <file>qml/PermissionsView.qml</file>
         <file>qml/TabSearch.qml</file>
         <file>qml/BookmarkEditor.qml</file>
+        <file>qml/BookmarkDragArea.qml</file>
+        <file>qml/PasswordBar.qml</file>
+        <file>qml/PasswordsView.qml</file>
         <file>qml/ReadingListView.qml</file>
         <file>qml/ReaderView.qml</file>
         <file>qml/ScreenshotOverlay.qml</file>
@@ -47,6 +50,7 @@
         <file alias="store-shim.js">data/store-shim.js</file>
         <file alias="readability/Readability.js">data/readability/Readability.js</file>
         <file alias="readability/Readability-readerable.js">data/readability/Readability-readerable.js</file>
+        <file alias="passwords/passwords.js">data/passwords.js</file>
         <file alias="icons/org.valkyrieos.Browser.svg">data/org.valkyrieos.Browser.svg</file>
   </qresource>
 </RCC>

@@ -310,6 +310,87 @@ Window {
         showMenu(x, y, items)
     }
 
+    // ---- dragging bookmarks and folders, in the bookmarks bar and panel
+    // (BookmarkDragArea starts it). The item's label follows the pointer;
+    // the DropAreas under it show what letting go does (bookmarkDropZone)
+    // and do it (dropBookmarkOn, dropBookmarkInto).
+
+    property var draggedBookmark: null
+    property var draggedTree: []       // a dragged folder and the folders in it
+    function startBookmarkDrag(item, x, y) {
+        draggedBookmark = item
+        draggedTree = item.kind === "folder" ? Store.folderTree(item.id) : []
+        bookmarkGhost.item = item
+        bookmarkGhost.x = x + 14
+        bookmarkGhost.y = y + 10
+        bookmarkGhost.Drag.active = true
+    }
+    function moveBookmarkDrag(x, y) {
+        bookmarkGhost.x = x + 14
+        bookmarkGhost.y = y + 10
+    }
+    function dropBookmark() {
+        if (bookmarkGhost.Drag.active)
+            bookmarkGhost.Drag.drop()
+        endBookmarkDrag()
+    }
+    function cancelBookmarkDrag() {
+        if (bookmarkGhost.Drag.active)
+            bookmarkGhost.Drag.cancel()
+        endBookmarkDrag()
+    }
+    function endBookmarkDrag() {
+        bookmarkGhost.Drag.active = false
+        bookmarkGhost.item = null
+        draggedBookmark = null
+        draggedTree = []
+    }
+    // What letting go of the dragged item over target (in targetFolder) does,
+    // at fraction (0 to 1) along it: "before" or "after" it; "onto" it (into a
+    // folder, or a bookmark on a bookmark makes a folder of both); or "". Not
+    // before or after when the list has no order of its own (search results).
+    function bookmarkDropZone(target, targetFolder, fraction, ordered) {
+        const dragged = draggedBookmark
+        if (!dragged || !target || Store.sameItem(dragged, target))
+            return ""
+        const beside = ordered && draggedTree.indexOf(targetFolder) < 0
+        const onto = target.kind === "folder" ? draggedTree.indexOf(target.id) < 0 : dragged.kind === "bookmark"
+        if (onto && beside)
+            return fraction < 0.25 ? "before" : fraction > 0.75 ? "after" : "onto"
+        if (onto)
+            return "onto"
+        if (beside)
+            return fraction < 0.5 ? "before" : "after"
+        return ""
+    }
+    function dropBookmarkOn(target, zone) {
+        const dragged = draggedBookmark
+        console.log("[bookmarks] drop", JSON.stringify(dragged), zone, JSON.stringify(target))
+        if (!dragged || zone === "")
+            return
+        if (zone === "onto" && target.kind === "folder") {
+            if (Store.moveInto(dragged, target.id))
+                showNotice("Moved into “" + target.name + "”", "", null, true)
+        } else if (zone === "onto") {
+            // The new folder's name is chosen at once (Enter keeps it).
+            const id = Store.groupInFolder(dragged, target, "New folder")
+            if (id)
+                bookmarkEditor.editFolder(id, undefined, undefined, true)
+        } else {
+            Store.moveBeside(dragged, target, zone === "after")
+        }
+    }
+    // Can the dragged item go into folder (at its end)?
+    function canDropInto(folder) {
+        return !!draggedBookmark && draggedTree.indexOf(folder) < 0
+    }
+    function dropBookmarkInto(folder, name) {
+        const dragged = draggedBookmark
+        console.log("[bookmarks] drop", JSON.stringify(dragged), "into", folder)
+        if (dragged && canDropInto(folder) && Store.moveInto(dragged, folder) && name)
+            showNotice("Moved to “" + name + "”", "", null, true)
+    }
+
     function zoom(step) {
         if (!view || currentTab.isNewTab)
             return
@@ -855,59 +936,131 @@ Window {
                 Layout.preferredHeight: 32
                 visible: win.showChrome && Prefs.values.bookmarksBar && items.length > 0
 
-                ListView {
+                Flickable {
+                    id: barFlick
                     anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    orientation: ListView.Horizontal
-                    spacing: 2
+                    anchors.leftMargin: 7
+                    anchors.rightMargin: 7
+                    // Room for the drop line before the first one.
+                    leftMargin: 3
+                    rightMargin: 3
+                    flickableDirection: Flickable.HorizontalFlick
+                    contentWidth: barRow.width
                     clip: true
                     interactive: contentWidth > width
-                    model: bookmarksBar.items
-                    delegate: Rectangle {
-                        y: 2
-                        height: 26
-                        width: Math.min(bookmarkRow.implicitWidth + 18, 200)
-                        radius: 7
-                        color: bookmarkArea.containsMouse ? Theme.alpha(Theme.text, 0.08) : "transparent"
-                        Row {
-                            id: bookmarkRow
-                            anchors.verticalCenter: parent.verticalCenter
-                            x: 9
-                            spacing: 6
-                            Icon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: modelData.kind === "folder" ? "folder" : "star"
-                                filled: modelData.kind !== "folder"
-                                size: 11
-                                color: modelData.kind === "folder" ? Theme.subtext : Theme.accent
-                            }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Math.min(implicitWidth, 160)
-                                elide: Text.ElideRight
-                                text: modelData.kind === "folder" ? modelData.name : (modelData.title || Backend.host(modelData.url))
-                                color: Theme.text
-                                font.pixelSize: Theme.px(12)
-                            }
+
+                    // The empty end of the bar: dropped there, last on the bar.
+                    DropArea {
+                        id: barEndDrop
+                        property bool ok: false
+                        x: barRow.width
+                        width: Math.max(barFlick.width - barRow.width, 0)
+                        height: barFlick.height
+                        keys: ["hermod-bookmark"]
+                        onEntered: ok = win.canDropInto(0)
+                        onExited: ok = false
+                        onDropped: {
+                            ok = false
+                            win.dropBookmarkInto(0, "")
                         }
-                        MouseArea {
-                            id: bookmarkArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                            onClicked: function (mouse) {
-                                if (modelData.kind === "folder") {
-                                    const p = parent.mapToItem(null, 0, parent.height + 4)
-                                    win.showFolderMenu(modelData.id, p.x, p.y)
-                                } else if (mouse.button === Qt.MiddleButton) {
-                                    win.openInNewTab(modelData.url, true)
-                                } else {
-                                    win.openUrl(modelData.url)
+                        Rectangle {
+                            x: 1
+                            y: 5
+                            width: 2
+                            height: 22
+                            radius: 1
+                            color: Theme.accent
+                            visible: barEndDrop.ok
+                        }
+                    }
+
+                    Row {
+                        id: barRow
+                        height: barFlick.height
+                        spacing: 2
+                        Repeater {
+                            model: bookmarksBar.items
+                            delegate: Rectangle {
+                                id: barItem
+                                required property var modelData
+                                y: 2
+                                height: 26
+                                width: Math.min(bookmarkRow.implicitWidth + 18, 200)
+                                radius: 7
+                                color: barDrop.zone === "onto" ? Theme.alpha(Theme.accent, 0.22)
+                                       : bookmarkArea.containsMouse && !win.draggedBookmark ? Theme.alpha(Theme.text, 0.08) : "transparent"
+                                border.color: barDrop.zone === "onto" ? Theme.accent : "transparent"
+                                opacity: Store.sameItem(win.draggedBookmark, modelData) ? 0.4 : 1
+                                Row {
+                                    id: bookmarkRow
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    x: 9
+                                    spacing: 6
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: modelData.kind === "folder" ? "folder" : "star"
+                                        filled: modelData.kind !== "folder"
+                                        size: 11
+                                        color: modelData.kind === "folder" ? Theme.subtext : Theme.accent
+                                    }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.min(implicitWidth, 160)
+                                        elide: Text.ElideRight
+                                        text: modelData.kind === "folder" ? modelData.name : (modelData.title || Backend.host(modelData.url))
+                                        color: Theme.text
+                                        font.pixelSize: Theme.px(12)
+                                    }
+                                }
+                                BookmarkDragArea {
+                                    id: bookmarkArea
+                                    anchors.fill: parent
+                                    browser: win
+                                    item: barItem.modelData
+                                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                    onClicked: function (mouse) {
+                                        if (dragged)
+                                            return
+                                        if (modelData.kind === "folder") {
+                                            const p = parent.mapToItem(null, 0, parent.height + 4)
+                                            win.showFolderMenu(modelData.id, p.x, p.y)
+                                        } else if (mouse.button === Qt.MiddleButton) {
+                                            win.openInNewTab(modelData.url, true)
+                                        } else {
+                                            win.openUrl(modelData.url)
+                                        }
+                                    }
+                                }
+                                DropArea {
+                                    id: barDrop
+                                    property string zone: ""
+                                    anchors.fill: parent
+                                    keys: ["hermod-bookmark"]
+                                    onEntered: function (drag) { zone = win.bookmarkDropZone(barItem.modelData, 0, drag.x / width, true) }
+                                    onPositionChanged: function (drag) { zone = win.bookmarkDropZone(barItem.modelData, 0, drag.x / width, true) }
+                                    onExited: zone = ""
+                                    onDropped: {
+                                        const z = zone
+                                        zone = ""
+                                        win.dropBookmarkOn(barItem.modelData, z)
+                                    }
+                                }
+                                // Where it goes: before or after this one.
+                                Rectangle {
+                                    x: barDrop.zone === "before" ? -2 : parent.width
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 2
+                                    height: 22
+                                    radius: 1
+                                    color: Theme.accent
+                                    visible: barDrop.zone === "before" || barDrop.zone === "after"
+                                }
+                                Tip {
+                                    text: modelData.kind === "folder" ? modelData.name : modelData.url
+                                    shown: bookmarkArea.containsMouse && !win.draggedBookmark
                                 }
                             }
                         }
-                        Tip { text: modelData.kind === "folder" ? modelData.name : modelData.url; shown: bookmarkArea.containsMouse }
                     }
                 }
             }
@@ -1048,6 +1201,46 @@ Window {
         browser: win
     }
 
+    // A dragged bookmark's or folder's label (startBookmarkDrag); the point
+    // of the drag is the pointer, just above and left of it.
+    Rectangle {
+        id: bookmarkGhost
+        property var item: null
+        visible: item !== null
+        z: 1000
+        width: Math.min(ghostRow.implicitWidth + 20, 240)
+        height: 28
+        radius: 8
+        color: Theme.surface
+        border.color: Theme.accent
+        opacity: 0.94
+        Drag.keys: ["hermod-bookmark"]
+        Drag.hotSpot.x: -14
+        Drag.hotSpot.y: -10
+        Row {
+            id: ghostRow
+            anchors.verticalCenter: parent.verticalCenter
+            x: 10
+            spacing: 6
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: bookmarkGhost.item && bookmarkGhost.item.kind === "folder" ? "folder" : "star"
+                filled: !(bookmarkGhost.item && bookmarkGhost.item.kind === "folder")
+                size: 12
+                color: bookmarkGhost.item && bookmarkGhost.item.kind === "folder" ? Theme.subtext : Theme.accent
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, 200)
+                elide: Text.ElideRight
+                text: !bookmarkGhost.item ? "" : bookmarkGhost.item.kind === "folder" ? bookmarkGhost.item.name
+                      : (bookmarkGhost.item.title || Backend.host(bookmarkGhost.item.url))
+                color: Theme.text
+                font.pixelSize: Theme.px(12)
+            }
+        }
+    }
+
     TabSearch {
         id: tabSearch
         browser: win
@@ -1173,6 +1366,9 @@ Window {
         } else if (action === "hover") {
             const p = step.argument.split(",").map(Number)
             Backend.hoverForTest(target, p[0], p[1])
+        } else if (action === "mousedown" || action === "mousemove" || action === "mouseup" || action === "mousewheel") {
+            const p = step.argument.split(",").map(Number)
+            Backend.mouseForTest(target, action.substring(5), p[0], p[1])
         } else if (action === "click" || action === "drag") {
             const p = step.argument.split(",").map(Number)
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])

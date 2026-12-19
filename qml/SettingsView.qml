@@ -179,6 +179,26 @@ Flickable {
             font.pixelSize: Theme.px(12)
         }
 
+        Heading { text: "Passwords" }
+        Toggle {
+            text: "Offer to save passwords"
+            checked: Prefs.values.savePasswords
+            onToggled: Prefs.values.savePasswords = !Prefs.values.savePasswords
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Passwords are encrypted, with the key in your desktop's keyring. Click a login field, or the key in the address bar, to fill one in: nothing is filled in by itself."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Btn {
+            Layout.leftMargin: 8
+            text: "Saved passwords"
+            onClicked: view.browser.panelPage = "passwords"
+        }
+
         Heading { text: "Spelling" }
         Toggle {
             text: "Check spelling as you type"

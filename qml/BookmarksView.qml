@@ -1,6 +1,8 @@
 // The bookmarks panel: the folders and bookmarks of one folder (the top one
 // is what the bookmarks bar shows), or every bookmark that matches a search.
-// Each row has a menu to open, change, move or delete it.
+// Each row has a menu to open, change, move or delete it, and can be dragged:
+// between others, into a folder (a row, or one of the folders above), or
+// onto another bookmark to make a folder of both.
 import QtQuick
 import QtQuick.Layouts
 import Hermod
@@ -10,6 +12,7 @@ ColumnLayout {
 
     property var browser
     property int folder: 0
+    readonly property var dragged: browser ? browser.draggedBookmark : null
     readonly property bool searching: search.text.trim() !== ""
     readonly property var path: {
         Store.bookmarksVersion
@@ -133,7 +136,9 @@ ColumnLayout {
                             width: crumbText.implicitWidth + 12
                             height: 24
                             radius: 6
-                            color: crumbArea.containsMouse ? Theme.alpha(Theme.text, 0.08) : "transparent"
+                            color: crumbDrop.ok ? Theme.alpha(Theme.accent, 0.22)
+                                   : crumbArea.containsMouse ? Theme.alpha(Theme.text, 0.08) : "transparent"
+                            border.color: crumbDrop.ok ? Theme.accent : "transparent"
                             Text {
                                 id: crumbText
                                 anchors.centerIn: parent
@@ -147,6 +152,19 @@ ColumnLayout {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 onClicked: view.openFolder(modelData.id)
+                            }
+                            // Dropped here: into this folder, last.
+                            DropArea {
+                                id: crumbDrop
+                                property bool ok: false
+                                anchors.fill: parent
+                                keys: ["hermod-bookmark"]
+                                onEntered: ok = view.browser.canDropInto(modelData.id)
+                                onExited: ok = false
+                                onDropped: {
+                                    ok = false
+                                    view.browser.dropBookmarkInto(modelData.id, modelData.name)
+                                }
                             }
                         }
                     }
@@ -163,90 +181,164 @@ ColumnLayout {
         }
     }
 
-    ListView {
+    // A Flickable and Repeater rather than a ListView: a row being dragged
+    // must not be destroyed by scrolling.
+    Flickable {
         id: list
+        readonly property int count: rowsRepeater.count
         Layout.fillWidth: true
         Layout.fillHeight: true
         clip: true
-        spacing: 2
-        model: view.rows
+        contentWidth: width
+        // Room below the last row to drop things at the end.
+        contentHeight: Math.max(rowsColumn.height + 48, height)
+        boundsBehavior: Flickable.StopAtBounds
 
-        delegate: Rectangle {
-            id: row
-            required property var modelData
-            readonly property bool isFolder: modelData.kind === "folder"
+        // Below the rows: dropped there, last in this folder.
+        DropArea {
+            id: endDrop
+            property bool ok: false
+            y: rowsColumn.height
             width: list.width
-            height: 46
-            radius: 8
-            color: rowArea.containsMouse || moreButton.hovered ? Theme.alpha(Theme.text, 0.06) : "transparent"
-
-            MouseArea {
-                id: rowArea
-                anchors.fill: parent
-                hoverEnabled: true
-                acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-                onClicked: function (mouse) {
-                    if (mouse.button === Qt.RightButton) {
-                        const p = mapToItem(null, mouse.x, mouse.y)
-                        view.showItemMenu(row.modelData, p.x, p.y)
-                    } else if (row.isFolder) {
-                        view.openFolder(row.modelData.id)
-                    } else if (mouse.button === Qt.MiddleButton) {
-                        view.browser.openInNewTab(row.modelData.url, true)
-                    } else {
-                        view.browser.openUrl(row.modelData.url)
-                    }
-                }
+            height: list.contentHeight - rowsColumn.height
+            enabled: !view.searching
+            keys: ["hermod-bookmark"]
+            onEntered: ok = view.browser.canDropInto(view.folder)
+            onExited: ok = false
+            onDropped: {
+                ok = false
+                view.browser.dropBookmarkInto(view.folder, "")
             }
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 4
-                spacing: 10
-                Icon {
-                    name: row.isFolder ? "folder" : "star"
-                    filled: !row.isFolder
-                    size: 15
-                    color: row.isFolder ? Theme.subtext : Theme.accent
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 1
-                    Text {
-                        Layout.fillWidth: true
-                        text: row.isFolder ? row.modelData.name : (row.modelData.title || row.modelData.url)
-                        elide: Text.ElideRight
-                        color: Theme.text
-                        font.pixelSize: Theme.px(13)
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: {
-                            if (row.isFolder) {
-                                Store.bookmarksVersion
-                                const n = Store.folderCounts(row.modelData.id)
-                                return n.bookmarks === 0 && n.folders === 0 ? "Empty"
-                                       : n.bookmarks === 1 ? "1 bookmark" : n.bookmarks + " bookmarks"
+            Rectangle {
+                x: 6
+                y: 0
+                width: parent.width - 12
+                height: 2
+                radius: 1
+                color: Theme.accent
+                visible: endDrop.ok
+            }
+        }
+
+        Column {
+            id: rowsColumn
+            width: list.width
+            spacing: 2
+            Repeater {
+                id: rowsRepeater
+                model: view.rows
+
+                delegate: Rectangle {
+                    id: row
+                    required property var modelData
+                    readonly property bool isFolder: modelData.kind === "folder"
+                    width: rowsColumn.width
+                    height: 46
+                    radius: 8
+                    color: rowDrop.zone === "onto" ? Theme.alpha(Theme.accent, 0.18)
+                           : (rowArea.containsMouse && !view.dragged) || moreButton.hovered ? Theme.alpha(Theme.text, 0.06) : "transparent"
+                    border.color: rowDrop.zone === "onto" ? Theme.accent : "transparent"
+                    opacity: Store.sameItem(view.dragged, modelData) ? 0.4 : 1
+
+                    BookmarkDragArea {
+                        id: rowArea
+                        anchors.fill: parent
+                        browser: view.browser
+                        item: row.modelData
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                        onClicked: function (mouse) {
+                            if (dragged)
+                                return
+                            if (mouse.button === Qt.RightButton) {
+                                const p = mapToItem(null, mouse.x, mouse.y)
+                                view.showItemMenu(row.modelData, p.x, p.y)
+                            } else if (row.isFolder) {
+                                view.openFolder(row.modelData.id)
+                            } else if (mouse.button === Qt.MiddleButton) {
+                                view.browser.openInNewTab(row.modelData.url, true)
+                            } else {
+                                view.browser.openUrl(row.modelData.url)
                             }
-                            const where = view.searching && row.modelData.folder ? Store.folderName(row.modelData.folder) + " · " : ""
-                            return where + Backend.displayUrl(row.modelData.url)
                         }
-                        elide: Text.ElideRight
-                        color: Theme.subtext
-                        font.pixelSize: Theme.px(11)
                     }
-                }
-                IconButton {
-                    id: moreButton
-                    implicitWidth: 26
-                    implicitHeight: 26
-                    icon: "menu"
-                    iconSize: 13
-                    opacity: rowArea.containsMouse || hovered ? 1 : 0
-                    tip: "More"
-                    onClicked: {
-                        const p = mapToItem(null, 0, height + 2)
-                        view.showItemMenu(row.modelData, p.x - 240, p.y)
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 4
+                        spacing: 10
+                        Icon {
+                            name: row.isFolder ? "folder" : "star"
+                            filled: !row.isFolder
+                            size: 15
+                            color: row.isFolder ? Theme.subtext : Theme.accent
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            Text {
+                                Layout.fillWidth: true
+                                text: row.isFolder ? row.modelData.name : (row.modelData.title || row.modelData.url)
+                                elide: Text.ElideRight
+                                color: Theme.text
+                                font.pixelSize: Theme.px(13)
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: {
+                                    if (row.isFolder) {
+                                        Store.bookmarksVersion
+                                        const n = Store.folderCounts(row.modelData.id)
+                                        return n.bookmarks === 0 && n.folders === 0 ? "Empty"
+                                               : n.bookmarks === 1 ? "1 bookmark" : n.bookmarks + " bookmarks"
+                                    }
+                                    const where = view.searching && row.modelData.folder ? Store.folderName(row.modelData.folder) + " · " : ""
+                                    return where + Backend.displayUrl(row.modelData.url)
+                                }
+                                elide: Text.ElideRight
+                                color: Theme.subtext
+                                font.pixelSize: Theme.px(11)
+                            }
+                        }
+                        IconButton {
+                            id: moreButton
+                            implicitWidth: 26
+                            implicitHeight: 26
+                            icon: "menu"
+                            iconSize: 13
+                            opacity: (rowArea.containsMouse && !view.dragged) || hovered ? 1 : 0
+                            tip: "More"
+                            onClicked: {
+                                const p = mapToItem(null, 0, height + 2)
+                                view.showItemMenu(row.modelData, p.x - 240, p.y)
+                            }
+                        }
+                    }
+                    DropArea {
+                        id: rowDrop
+                        property string zone: ""
+                        function update(drag) {
+                            zone = view.browser.bookmarkDropZone(row.modelData, view.folder, drag.y / height, !view.searching)
+                        }
+                        anchors.fill: parent
+                        keys: ["hermod-bookmark"]
+                        onEntered: function (drag) { update(drag) }
+                        onPositionChanged: function (drag) { update(drag) }
+                        onExited: zone = ""
+                        onDropped: {
+                            const z = zone
+                            zone = ""
+                            view.browser.dropBookmarkOn(row.modelData, z)
+                        }
+                    }
+                    // Where it goes: above or below this row.
+                    Rectangle {
+                        x: 6
+                        y: rowDrop.zone === "before" ? -2 : parent.height
+                        width: parent.width - 12
+                        height: 2
+                        radius: 1
+                        color: Theme.accent
+                        visible: rowDrop.zone === "before" || rowDrop.zone === "after"
                     }
                 }
             }

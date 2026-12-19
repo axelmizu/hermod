@@ -13,6 +13,7 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QVariant>
 
 namespace SafeStorage {
 
@@ -31,6 +32,11 @@ QByteArray encrypt(const QByteArray &plain, const QByteArray &secret);
 // *error set, if there are none.
 QList<QByteArray> secrets(const QString &browser, QString *error);
 
+// Hermod's own secret in the Secret Service ("Hermod Safe Storage"), the key
+// of its saved passwords: made (32 random bytes) if there is none and create
+// is set. Empty, with *error set, if there's no keyring or it stays locked.
+QByteArray hermodSecret(bool create, QString *error);
+
 } // namespace SafeStorage
 
 // Waits for a Secret Service prompt to finish (used by SafeStorage::secrets).
@@ -40,6 +46,7 @@ class SecretPromptWaiter : public QObject
 public:
     bool done = false;
     bool dismissed = true;
+    QVariant result;
 public slots:
     void completed(bool dismissed, const QDBusVariant &result);
 signals:

@@ -49,50 +49,6 @@ qint64 toMs(qint64 t)
     return t * 1000;
 }
 
-// A SQLite database read from a copy: browsers lock their own files while
-// they run, and a copy also can't harm the original. The -wal file holds the
-// latest changes of a database in WAL mode.
-class Copy
-{
-public:
-    explicit Copy(const QString &file)
-    {
-        static std::atomic<int> counter { 0 };
-        m_name = str("hermod-import-%1").arg(++counter);
-        if (!QFileInfo::exists(file)) {
-            error = str("%1 is missing.").arg(QFileInfo(file).fileName());
-            return;
-        }
-        const QString copy = m_dir.path() + QLatin1Char('/') + QFileInfo(file).fileName();
-        if (!m_dir.isValid() || !QFile::copy(file, copy)) {
-            error = str("%1 can't be read.").arg(QFileInfo(file).fileName());
-            return;
-        }
-        if (QFileInfo::exists(file + str("-wal")))
-            QFile::copy(file + str("-wal"), copy + str("-wal"));
-        QSqlDatabase db = QSqlDatabase::addDatabase(str("QSQLITE"), m_name);
-        db.setDatabaseName(copy);
-        if (!db.open())
-            error = db.lastError().text();
-    }
-    ~Copy()
-    {
-        {
-            QSqlDatabase db = QSqlDatabase::database(m_name, false);
-            if (db.isValid())
-                db.close();
-        }
-        QSqlDatabase::removeDatabase(m_name);
-    }
-    QSqlDatabase db() const { return QSqlDatabase::database(m_name, false); }
-
-    QString error;
-
-private:
-    QString m_name;
-    QTemporaryDir m_dir;
-};
-
 void addBookmark(QList<Bookmark> &out, QSet<QString> &seen, const QString &url, const QString &title,
                  const QStringList &folders = {})
 {

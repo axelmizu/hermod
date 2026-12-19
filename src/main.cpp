@@ -6,10 +6,13 @@
 
 #include "adblock.h"
 #include "backend.h"
+#include "firefoxlogins.h"
 #include "importer.h"
-#include "notifier.h"
-#include "printer.h"
 #include "mpris.h"
+#include "notifier.h"
+#include "passwords.h"
+#include "printer.h"
+#include "safestorage.h"
 #include "sitedata.h"
 #include "spellcheck.h"
 
@@ -105,6 +108,13 @@ int main(int argc, char *argv[])
 {
     QCoreApplication::setOrganizationName(QStringLiteral("valkyrieos"));
     QCoreApplication::setApplicationName(QStringLiteral("hermod"));
+
+    // Started by Hermod itself, to read Firefox's saved passwords in a
+    // process without Chromium (src/firefoxlogins.h).
+    if (argc == 3 && qstrcmp(argv[1], FirefoxLogins::argument) == 0) {
+        QCoreApplication helper(argc, argv);
+        return FirefoxLogins::run(QString::fromLocal8Bit(argv[2]));
+    }
     QCoreApplication::setApplicationVersion(QStringLiteral(HERMOD_VERSION));
     // Every control is drawn by Hermod itself; the Basic style is the one
     // made for that.
@@ -209,6 +219,8 @@ int main(int argc, char *argv[])
     SiteData siteData;
     SpellCheck spellCheck;
     Mpris mpris;
+    Passwords passwords(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/passwords.sqlite"),
+                        SafeStorage::hermodSecret);
 
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Backend", &backend);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "AdBlock", &adblock);
@@ -218,6 +230,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SiteData", &siteData);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SpellCheck", &spellCheck);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Mpris", &mpris);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Passwords", &passwords);
 
     QQmlApplicationEngine engine;
     // Store.qml's database (QtQuick.LocalStorage names its file after the

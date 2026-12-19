@@ -2,6 +2,7 @@
 // certificate warning and the link preview drawn over it.
 import QtQuick
 import QtQuick.Layouts
+import QtWebChannel
 import QtWebEngine
 import Hermod
 
@@ -170,6 +171,116 @@ Item {
     Connections {
         target: Prefs.values
         function onGpcChanged() { tab.applyGpc() }
+    }
+
+    // ---- saved passwords (Passwords). The page's side is data/passwords.js,
+    // in a world of its own the page can't reach; it talks over Qt
+    // WebChannel. Private windows fill in saved logins but never save any.
+    property bool loginForm: false      // the page has one
+    property var userStep: null         // a name sent by itself: { origin, username, at }
+    property var unsureLogin: null      // sent by a button: asked about if the page goes on
+    readonly property var logins: {
+        Passwords.version
+        return loginForm ? Passwords.loginsFor(url) : []
+    }
+    function applyPasswordScript() {
+        const source = Backend.passwordScript()
+        if (source === "")
+            return
+        const script = WebEngine.script()
+        script.name = "hermod-passwords"
+        script.sourceCode = source
+        script.injectionPoint = WebEngineScript.DocumentCreation
+        script.worldId = WebEngineScript.ApplicationWorld
+        script.runsOnSubFrames = false
+        web.userScripts.insert(script)
+    }
+    function passwordLog(what) {
+        // Never the name or password themselves.
+        if (Backend.debugConsole())
+            console.log("[passwords]", what)
+    }
+    function loginSent(d) {
+        if (isPrivate || !Prefs.values.savePasswords)
+            return
+        const origin = Passwords.originOf(url)
+        const step = userStep && userStep.origin === origin && Date.now() - userStep.at < 600000 ? userStep.username : ""
+        const login = { url: url, username: d.username || step, password: d.password, at: Date.now() }
+        passwordLog("login sent, " + (d.sure ? "by a form" : "by a button") + (login.username === "" ? ", no name" : ""))
+        unsureLogin = d.sure ? null : login
+        if (d.sure)
+            askToSave(login)
+    }
+    // The page went on after a button was pressed: it was a login.
+    function settleLogin() {
+        const login = unsureLogin
+        unsureLogin = null
+        if (login && Date.now() - login.at < 20000)
+            askToSave(login)
+    }
+    function askToSave(login) {
+        // Later: comparing with the saved one may wait for the keyring.
+        Qt.callLater(() => {
+            const o = Passwords.offer(login.url, login.username, login.password)
+            passwordLog("offer: " + (o.action || "nothing"))
+            if (o.action === "update")
+                login.username = o.username
+            if (o.action !== "")
+                passwordBar.ask(login, o.action)
+        })
+    }
+    // The saved logins for this page, at x, y in the window: picking one
+    // fills it in.
+    function showLogins(x, y) {
+        const items = logins.map(l => ({ text: (l.username || "No username") + (l.exact ? "" : " · " + l.site), icon: "key",
+                                         action: () => fillLogin(l.id) }))
+        items.push({ separator: true })
+        items.push({ text: "Saved passwords", icon: "sliders", action: () => browser.panelPage = "passwords" })
+        browser.showMenu(x, y, items)
+    }
+    function fillLogin(id) {
+        const login = Passwords.loginsFor(url).find(l => l.id === id)
+        const origin = Passwords.originOf(url)
+        if (!login)
+            return
+        const password = Passwords.password(id)
+        if (password === "") {
+            browser.showNotice(Passwords.problem)
+            return
+        }
+        web.runJavaScript("window.__hermodPasswords ? window.__hermodPasswords.fill("
+                          + [origin, login.username, password].map(s => JSON.stringify(s)).join(", ") + ") : 'no script'",
+                          WebEngineScript.ApplicationWorld, function (result) {
+            passwordLog("fill: " + result)
+            if (result === "filled" || result === "username") {
+                // A private window leaves no trace, not even that.
+                if (!isPrivate)
+                    Passwords.markUsed(id)
+            } else
+                browser.showNotice("There's no login form to fill in here")
+        })
+    }
+    QtObject {
+        id: passwordBridge
+        WebChannel.id: "hermodPasswords"
+        function formsFound(json) { tab.loginForm = JSON.parse(json).login === true }
+        function candidate(json) { tab.loginSent(JSON.parse(json)) }
+        function settled(json) { tab.settleLogin() }
+        function usernameStep(json) {
+            if (!tab.isPrivate)
+                tab.userStep = { origin: Passwords.originOf(tab.url), username: JSON.parse(json).username, at: Date.now() }
+        }
+        function fieldClicked(json) {
+            if (tab.logins.length === 0)
+                return
+            const box = JSON.parse(json), z = web.zoomFactor
+            const p = web.mapToItem(null, box.x * z, (box.y + box.height) * z + 4)
+            tab.showLogins(p.x, p.y)
+        }
+    }
+    WebChannel {
+        id: passwordChannel
+        registeredObjects: [passwordBridge]
     }
 
     // ---- media keys and the desktop's media controls (Main.mediaStarted):
@@ -425,6 +536,8 @@ Item {
         anchors.fill: parent
         visible: !tab.isNewTab
         profile: tab.profile
+        webChannel: passwordChannel
+        webChannelWorld: WebEngineScript.ApplicationWorld
 
         settings.fullScreenSupportEnabled: true
         settings.pluginsEnabled: true
@@ -439,6 +552,8 @@ Item {
                     tab.upgradingHost = ""
                 AdBlock.resetCount(info.url.toString())
                 tab.readerable = false
+                tab.loginForm = false
+                tab.settleLogin()
                 tab.closeReader()
                 tab.applyCosmetics(info.url.toString())
                 tab.applyStoreScript(info.url.toString())
@@ -473,8 +588,10 @@ Item {
         // The zoom follows the site once the new page takes over (not when it
         // starts loading, which would redraw the old page first).
         onUrlChanged: {
-            if (!loading)
+            if (!loading) {
                 tab.record()
+                tab.settleLogin()
+            }
             tab.applyZoom()
             // Another page of a web app: reader view was of the last one.
             if (tab.readerOpen && tab.url.split("#")[0] !== tab.readerBase.split("#")[0])
@@ -572,6 +689,7 @@ Item {
         Component.onCompleted: {
             tab.applyGpc()
             tab.applyMediaScript()
+            tab.applyPasswordScript()
             if (tab.initialUrl !== "") {
                 tab.applyCosmetics(tab.initialUrl)
                 tab.applyStoreScript(tab.initialUrl)
@@ -588,6 +706,12 @@ Item {
 
     PermissionBar {
         id: permissionBar
+    }
+
+    PasswordBar {
+        id: passwordBar
+        browser: tab.browser
+        anchors.topMargin: permissionBar.visible ? 72 : 10
     }
 
     Loader {

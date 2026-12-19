@@ -56,6 +56,9 @@ public:
     Q_INVOKABLE void dragForTest(QObject *window, qreal x1, qreal y1, qreal x2, qreal y2) const;
     // For HERMOD_TEST_STEPS: the pointer moves to x, y, no button down.
     Q_INVOKABLE void hoverForTest(QObject *window, qreal x, qreal y) const;
+    // One step of a drag ("down", "move" or "up" with the left button), to
+    // look at the window in the middle of it; or "wheel" one notch down.
+    Q_INVOKABLE void mouseForTest(QObject *window, const QString &kind, qreal x, qreal y) const;
     // Types text into window's focused item ("\n" is Return).
     Q_INVOKABLE void typeForTest(QObject *window, const QString &text) const;
 
@@ -82,6 +85,9 @@ public:
     Q_INVOKABLE bool isDefaultBrowser() const;
     Q_INVOKABLE void makeDefaultBrowser() const;
     Q_INVOKABLE void showInFolder(const QString &filePath) const;
+    // secret: marked as a password, which clipboard histories leave out, and
+    // taken off the clipboard after a minute if it's still there.
+    Q_INVOKABLE void copyText(const QString &text, bool secret) const;
     Q_INVOKABLE bool fileExists(const QString &filePath) const;
     // A screenshot (an ItemGrabResult's image): the part rect of it (in the
     // image's pixels; all of it if empty) saved as a PNG in Downloads and
@@ -106,6 +112,9 @@ public:
     // Reader view: Mozilla Readability's scripts ("readerable", "readability")
     // and the page made of the article it found (Reader::page).
     Q_INVOKABLE QString readerScript(const QString &name) const;
+    // The page's side of saved passwords (data/passwords.js), after Qt
+    // WebChannel's client, which it uses.
+    Q_INVOKABLE QString passwordScript() const;
     Q_INVOKABLE QString readerPage(const QVariantMap &article, const QVariantMap &look) const;
     // For HERMOD_INSTALL_EXTENSION (tests and scripts): a file to install at startup.
     Q_INVOKABLE QString installAtStartup() const;

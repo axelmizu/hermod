@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.1.7',
+  version: '0.1.8',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -7,20 +7,23 @@ qt6 = import('qt6')
 qt_dep = dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Qml', 'Quick', 'DBus', 'Sql',
                                      'WebEngineCore', 'WebEngineQuick'])
 psl_dep = dependency('libpsl')
-# Decrypting Chromium's encrypted bookmarks (src/safestorage.cpp).
+# Saved passwords, and decrypting Chromium's bookmarks and passwords
+# (src/passwords.cpp, src/safestorage.cpp).
 crypto_dep = dependency('libcrypto')
+# Reading Firefox's saved passwords (src/firefoxlogins.cpp).
+nss_dep = dependency('nss')
 
 app_id = 'org.valkyrieos.Browser'
 
-moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h'],
+moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
 executable('valkyrie-browser',
   'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
-  'src/spellcheck.cpp', 'src/mpris.cpp', moc, resources,
-  dependencies: [qt_dep, psl_dep, crypto_dep],
+  'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp', moc, resources,
+  dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
   install: true)
@@ -87,3 +90,20 @@ spellcheck_test = executable('spellcheck-test', 'tests/spellcheck-test.cpp', 'sr
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('spellcheck', spellcheck_test)
+
+# Saved passwords, with made-up logins, profiles and keyring key.
+passwords_test = executable('passwords-test', 'tests/passwords-test.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp',
+  'src/safestorage.cpp', 'src/importer.cpp', 'src/sitedata.cpp',
+  qt6.compile_moc(headers: ['src/passwords.h', 'src/safestorage.h', 'src/importer.h', 'src/sitedata.h'], dependencies: qt_dep),
+  dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('passwords', passwords_test)
+
+# Moving bookmarks and folders (qml/Store.qml), in a throwaway database.
+store_test = executable('store-test', 'tests/store-test.cpp',
+  dependencies: dependency('qt6', modules: ['Core', 'Gui', 'Qml']),
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('store', store_test, args: [meson.current_source_dir() / 'tests/store-test.qml', meson.current_source_dir() / 'qml/Store.qml'],
+  env: ['QT_QPA_PLATFORM=offscreen'])
