@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QHostAddress>
 #include <QJsonObject>
+#include <QList>
 #include <QObject>
 #include <QTcpServer>
 
@@ -63,10 +64,19 @@ public:
 
     explicit GnaServer(Handler handler, QObject *parent = nullptr);
 
-    bool listen(quint16 port);
+    // One of this computer's addresses, and how much of it is the network's.
+    struct Place
+    {
+        QHostAddress address;
+        int prefix = 32;
+        bool operator==(const Place &o) const { return address == o.address && prefix == o.prefix; }
+    };
+    // Only at those addresses, only for their networks, and at all or none.
+    bool listen(const QList<Place> &places, quint16 port);
     void close();
-    bool isListening() const { return m_server.isListening(); }
-    quint16 port() const { return m_server.serverPort(); }
+    bool isListening() const { return !m_servers.isEmpty(); }
+    QList<Place> places() const { return m_places; }
+    quint16 port() const { return m_servers.isEmpty() ? 0 : m_servers.first()->serverPort(); }
 
     // Is that address on this computer or a private network?
     static bool isNear(const QHostAddress &address);
@@ -76,10 +86,11 @@ public:
     static Parsed parse(const QByteArray &data, Request *request, int *status);
 
 private:
-    void accept();
+    void accept(QTcpServer *server, const Place &place);
     static void answer(QTcpSocket *socket, const Answer &answer);
 
     Handler m_handler;
-    int m_open = 0; // counted down by the server's connections as they go
-    QTcpServer m_server;
+    int m_open = 0;
+    QList<QTcpServer *> m_servers;
+    QList<Place> m_places;
 };

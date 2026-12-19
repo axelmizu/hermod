@@ -86,6 +86,12 @@ struct Phone
     }
 };
 
+// Only the networks the test says there are.
+struct MadeUpNetworks : Networks
+{
+    void watch() override { }
+};
+
 static int parsed(const QByteArray &request, GnaServer::Request *out = nullptr)
 {
     GnaServer::Request r;
@@ -93,7 +99,7 @@ static int parsed(const QByteArray &request, GnaServer::Request *out = nullptr)
     const auto p = GnaServer::parse(request, out ? out : &r, &status);
     return p == GnaServer::Complete ? 200 : p == GnaServer::Incomplete ? 0 : status;
 }
-static QByteArray fetch(quint16 port, const QByteArray &request)
+static QByteArray fetch(quint16 port, const QByteArray &request, const char *from = "127.0.0.1")
 {
     QTcpSocket socket;
     QByteArray got;
@@ -103,6 +109,7 @@ static QByteArray fetch(quint16 port, const QByteArray &request)
     QObject::connect(&socket, &QTcpSocket::disconnected, &loop, &QEventLoop::quit);
     QObject::connect(&socket, &QTcpSocket::errorOccurred, &loop, &QEventLoop::quit);
     QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    socket.bind(QHostAddress(s(from)));
     socket.connectToHost(QHostAddress::LocalHost, port);
     loop.exec();
     return got;
@@ -154,21 +161,52 @@ int main(int argc, char **argv)
     for (const char *far : { "8.8.8.8", "172.32.0.1", "192.169.0.1", "100.128.0.1", "2001:db8::1", "::ffff:8.8.8.8" })
         check(!GnaServer::isNear(QHostAddress(s(far))), "not near", s(far));
 
+    // ---- which network this is
+    const QByteArray routes = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+        "wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n"
+        "wlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n"
+        "eth0\t00000000\t0102A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"
+        "tun0\t00000000\t00000000\t0001\t0\t0\t50\t00000000\t0\t0\t0\nnonsense\n";
+    const QByteArray neighbours = "IP address       HW type     Flags       HW address            Mask     Device\n"
+        "192.168.1.1      0x1         0x2         AA:bb:cc:00:11:22     *        wlan0\n"
+        "192.168.1.1      0x1         0x2         66:66:66:66:66:66     *        eth0\n"
+        "192.168.2.1      0x1         0x0         00:00:00:00:00:00     *        eth0\n";
+    const QList<Networks::Way> ways = Networks::ways(routes, neighbours);
+    check(ways.size() == 2 && ways.at(0).interface == s("eth0") && ways.at(0).gateway == QHostAddress(s("192.168.2.1")) && ways.at(0).router.isEmpty(), "the best way first; its router isn't known yet");
+    check(ways.size() == 2 && ways.at(1).gateway == QHostAddress(s("192.168.1.1")) && ways.at(1).router == s("aa:bb:cc:00:11:22"), "another's router is, on its own interface");
+    check(Networks::ways({}, {}).isEmpty() && Networks::ways("x\ny z\n", "x\n").isEmpty(), "no network at all");
+    check(Networks::letsAnyoneIn(0, 0, 0) && Networks::letsAnyoneIn(1, 0, 0x8 | 0x80 | 0x800), "Wi-Fi without a password, also when it's encrypted");
+    check(!Networks::letsAnyoneIn(1, 0, 0) && !Networks::letsAnyoneIn(1, 0, 0x188) && !Networks::letsAnyoneIn(1, 0x144, 0) && !Networks::letsAnyoneIn(1, 0, 0x400), "and with one");
+
+    // ---- setting it up: this computer's own address stands in for a network
+    MadeUpNetworks near;
+    const Networks::Network homeNet { s("uuid-home|aa:aa"), s("Home\nWi-Fi"), QHostAddress(s("127.0.0.1")), 30, true, false, s("wlan0"), s("aa:aa") };
+    Networks::Network cafe = homeNet, sameName = homeNet, noPassword = homeNet;
+    cafe.id = s("uuid-cafe|bb:bb"), cafe.name = s("Caf\u00e9"), cafe.router = s("bb:bb");
+    sameName.id = s("uuid-home|cc:cc"), sameName.router = s("cc:cc"); // another router, all else the same
+    noPassword.open = true;
+    auto gna = std::make_unique<Gna>(data, down, &near);
+    gna->startPairing();
+    check(gna->port() == 0 && gna->pairing().isEmpty() && gna->networks().isEmpty() && gna->here().isEmpty(), "nothing works before it's set up");
+    check(!gna->allowNetwork(homeNet.id), "nor can a network be chosen that isn't here");
+    near.set({ noPassword });
+    check(gna->here().value(s("open")).toBool() && !gna->allowNetwork(homeNet.id) && gna->networks().isEmpty(), "nor one without a password");
+    near.set({ homeNet });
+    check(gna->here().value(s("name")) == homeNet.name && !gna->here().value(s("allowed")).toBool() && !gna->isWorking(), "a network is only offered");
+    gna->startPairing();
+    check(gna->port() == 0 && gna->pairing().isEmpty(), "being on it isn't enough");
+    check(gna->allowNetwork(homeNet.id) && gna->isWorking() && gna->networks().first().toMap().value(s("name")) == s("Home Wi-Fi"), "chosen: now it works here");
+
     // ---- pairing
-    auto gna = std::make_unique<Gna>(data, down);
     check(gna->port() == 0 && gna->devices().isEmpty(), "nothing listens before there's a phone");
-    const auto code = [&gna] { // without a network there's no address to show
+    const auto code = [&gna] {
         return gna->pairing().value(s("url")).toString();
     };
     gna->startPairing();
     check(gna->port() != 0, "with a code on show it does");
     const quint16 port = gna->port();
     QString url = code();
-    if (url.isEmpty()) {
-        check(false, "this test needs a network address (any)");
-        return 1;
-    }
-    check(url.startsWith(s("http://")) && url.section(QLatin1Char('#'), 1).size() == 16 + 1 + 43 && gna->pairing().value(s("code")).toString().startsWith(s("data:image/png")), "the code", url.left(30));
+    check(url.startsWith(s("http://127.0.0.1:")) && url.section(QLatin1Char('#'), 1).size() == 16 + 1 + 43 && gna->pairing().value(s("code")).toString().startsWith(s("data:image/png")), "the code", url.left(30));
     Phone phone { *gna, {}, {}, {}, 0, 0, {}, {} };
     Phone stranger { *gna, s("0123456789abcdef"), key, {}, 0, 0, {}, {} };
     stranger.hello();
@@ -297,13 +335,36 @@ int main(int argc, char **argv)
         check(fetch(port, QByteArray("GET ") + file + " HTTP/1.1\r\n" + me + "\r\n").startsWith("HTTP/1.1 404"), "nothing else", s(file));
     check(fetch(port, "POST /api/x HTTP/1.1\r\n" + me + "Content-Length: 5\r\n\r\nhello").startsWith("HTTP/1.1 403"), "nor without a key");
     check(fetch(port, "GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n").startsWith("HTTP/1.1 403"), "nor by name");
+    check(fetch(port, "GET / HTTP/1.1\r\n" + me + "\r\n", "127.0.0.2").startsWith("HTTP/1.1 200") && fetch(port, "GET / HTTP/1.1\r\n" + me + "\r\n", "127.0.0.9").isEmpty(),
+          "only for addresses of the same network");
+
+    // ---- somewhere else
+    const auto closed = [&] { return gna->port() == 0 && !gna->isWorking() && fetch(port, "GET / HTTP/1.1\r\n" + me + "\r\n").isEmpty(); };
+    near.set({ cafe });
+    check(closed() && gna->networks().size() == 1 && !gna->networks().first().toMap().value(s("here")).toBool(), "on another network it's closed");
+    gna->startPairing();
+    check(gna->port() == 0 && gna->pairing().isEmpty() && !gna->devices().first().toMap().value(s("online")).toBool(), "without codes or phones");
+    near.set({ sameName });
+    check(closed(), "also with the same name and address, but another router");
+    near.set({ noPassword });
+    check(closed(), "also at home, if the password is gone");
+    near.set({});
+    check(closed(), "and without a network");
+    near.set({ cafe, homeNet });
+    check(gna->port() == port && gna->isWorking() && gna->here().value(s("id")) == homeNet.id, "at home it's open again, at the same port");
+    check(phone.ask("poll").value(s("error")) == s("session") && phone.hello().value(s("v")) == 1, "and the phone goes on");
+    gna->startPairing();
+    near.set({ cafe });
+    check(gna->pairing().isEmpty(), "leaving ends a code on show");
+    near.set({ homeNet });
+    check(gna->pairing().isEmpty() && gna->port() == port, "for good");
 
     // ---- kept, and ended
     const int kept = int(gna->messages().size());
     const QByteArray oldKey = phone.key;
     check(QFile::permissions(data + s("/gna.sqlite")) == (QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser), "only the user can read what's kept");
     gna.reset();
-    gna = std::make_unique<Gna>(data, down);
+    gna = std::make_unique<Gna>(data, down, &near);
     check(gna->port() == port && gna->messages().size() == kept, "after a restart: the same port, the same messages");
     Phone again { *gna, phone.id, phone.key, phone.session, 0, 0, {}, {} };
     check(again.ask("poll").value(s("error")) == s("session") && !again.hello().value(s("messages")).toArray().isEmpty(), "the phone says hello again");
@@ -333,6 +394,9 @@ int main(int argc, char **argv)
     gna->startPairing();
     gna->stopPairing();
     check(gna->port() == 0 && gna->pairing().isEmpty(), "nor after a code that wasn't used");
+    gna->removeNetwork(homeNet.id);
+    gna->startPairing();
+    check(gna->networks().isEmpty() && !gna->isWorking() && gna->pairing().isEmpty(), "a network taken back: it has to be set up again");
     check(gna->qrCode(s("https://example.org/")).startsWith(s("data:image/png")) && gna->qrCode(QString(5000, QLatin1Char('a'))).isEmpty(), "any text as a code, up to a length");
 
     QTextStream(stdout) << (failures ? "FAILED" : "all passed") << Qt::endl;

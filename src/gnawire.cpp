@@ -87,16 +87,34 @@ GnaServer::GnaServer(Handler handler, QObject *parent)
     : QObject(parent)
     , m_handler(std::move(handler))
 {
-    connect(&m_server, &QTcpServer::newConnection, this, &GnaServer::accept);
 }
 
-bool GnaServer::listen(quint16 port)
+bool GnaServer::listen(const QList<Place> &places, quint16 port)
 {
     close();
-    return m_server.listen(QHostAddress::AnyIPv4, port);
+    for (const Place &place : places) {
+        auto *server = new QTcpServer(this);
+        m_servers.append(server);
+        connect(server, &QTcpServer::newConnection, this, [this, server, place] { accept(server, place); });
+        if (!server->listen(place.address, port)) {
+            close();
+            return false;
+        }
+    }
+    m_places = places;
+    return !places.isEmpty();
 }
 
-void GnaServer::close() { m_server.close(); }
+void GnaServer::close()
+{
+    // Open connections stay, to get the answers they wait for.
+    for (QTcpServer *server : std::as_const(m_servers)) {
+        server->close();
+        server->deleteLater();
+    }
+    m_servers.clear();
+    m_places.clear();
+}
 
 bool GnaServer::isNear(const QHostAddress &address)
 {
@@ -139,7 +157,7 @@ GnaServer::Parsed GnaServer::parse(const QByteArray &data, Request *request, int
     }
     // Asked for by its number, as the code does: a site whose name was
     // pointed at this computer (DNS rebinding) is turned away here.
-    static const QRegularExpression number(QStringLiteral("^([0-9]{1,3}(\\.[0-9]{1,3}){3}|localhost)(:[0-9]{1,5})?$"));
+    static const QRegularExpression number(QStringLiteral("^[0-9]{1,3}(\\.[0-9]{1,3}){3}(:[0-9]{1,5})?$"));
     const QByteArray host = headers.value("host");
     if (!number.match(QString::fromLatin1(host)).hasMatch())
         return refuse(403);
@@ -166,10 +184,12 @@ GnaServer::Parsed GnaServer::parse(const QByteArray &data, Request *request, int
     return Complete;
 }
 
-void GnaServer::accept()
+void GnaServer::accept(QTcpServer *server, const Place &place)
 {
-    while (QTcpSocket *socket = m_server.nextPendingConnection()) {
-        if (m_open >= maxConnections || !isNear(socket->peerAddress())) {
+    while (QTcpSocket *socket = server->nextPendingConnection()) {
+        socket->setParent(this); // it may outlive this server
+        // Only from the same network, not from one behind or beside it.
+        if (m_open >= maxConnections || !isNear(socket->peerAddress()) || !socket->peerAddress().isInSubnet(place.address, place.prefix)) {
             socket->abort();
             socket->deleteLater();
             continue;

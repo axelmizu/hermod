@@ -265,7 +265,8 @@ int main(int argc, char *argv[])
 
     Profiles profiles(profile);
     SiteApps siteApps(profile);
-    Gna gna(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), backend.downloadsDir());
+    Networks networks;
+    Gna gna(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), backend.downloadsDir(), &networks);
     AdBlocker adblock;
     Notifier notifier;
     Printer printer;

@@ -760,7 +760,8 @@ Window {
     function sendToPhone(text) {
         const ok = Gna.sendText(text)
         showNotice(!ok ? "That's too long to send" : Gna.devices.some(d => d.online) ? "Sent to your phone"
-                       : "Your phone gets it when you open " + Gna.title + " there", "", null, true)
+                       : Gna.working ? "Your phone gets it when you open " + Gna.title + " there"
+                       : "Your phone can get it when you're on your own network", "", null, true)
     }
     // second: another button, { text, action }, beside a brief notice's own.
     function showNotice(message, actionText, action, brief, second) {
@@ -1638,6 +1639,9 @@ Window {
         } else if (action === "nameGroup") {
             const p = step.argument.split(",")
             target.changeGroup(Number(p[0]), { name: p[1] })
+        } else if (action === "gnaAllow") {
+            Gna.look()
+            console.log("[gna] allowed", Gna.allowNetwork(Gna.here.id || ""))
         } else if (action === "gnaPair") {
             Gna.startPairing()
             console.log("[gna] code", Gna.pairing.url)

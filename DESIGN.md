@@ -749,10 +749,24 @@ only in Gna::title. The phone needs no app: it scans a code and opens a page
 that Hermod itself serves (data/gna). An app could take the page's place later,
 speaking what's described here.
 
+**Where it works** (src/networks.cpp): nowhere, until the user has set it up by
+choosing the network they're on. On all others it's closed. A network is known
+by two things together: its router's hardware address, and which saved
+connection of NetworkManager it is. A network's name proves nothing, since
+anyone can give theirs the same one. For Wi-Fi with a password, the saved
+connection means the network knew it. Without NetworkManager only the router
+counts, which is weaker: hardware addresses can be copied. Wi-Fi without a
+password can't be chosen, and a chosen one that loses its password is closed.
+Cable and Wi-Fi at home count as two networks, and so does a new router. The
+kernel tells (netlink) when links, addresses or routes change; what's gone is
+closed at once, and a network is open only after it was recognised again. VPN
+tunnels are never considered.
+
 **The network** (GnaServer in src/gnawire.cpp): a small HTTP server for this
-one use. It listens only while there's a connected phone or a code on show, on
-a port from 47600 to 47699 that it keeps. It answers private addresses only,
-and only requests that name this computer by its number (against DNS
+one use. It listens only while there's a connected phone or a code on show,
+only at this computer's address on a chosen network, on a port from 47600 to
+47699 that it keeps. It answers only addresses of that same network, and only
+requests that name this computer by its number (against DNS
 rebinding) and come from its own page (Origin). One request per connection,
 with limits on their number, size and time. The files it serves are a fixed
 list in the program.
@@ -800,8 +814,8 @@ there's no certificate for an address at home. Someone who only listens on the
 network sees when and how much is sent, not what. Someone who can change the
 network's traffic (a hostile router, say) could change the page while the
 phone loads it, and so get its key. An app wouldn't have that gap. Others on
-the same network can also see that a Hermod is there. On networks of strangers,
-switch it off or don't use it.
+the same network can also see that a Hermod is there. That's why it works only
+on networks the user chose as their own.
 
 Private windows offer nothing of it. Not done: phones outside the network (it
 would need a server in between), discovery without a code, sending from the
@@ -809,8 +823,10 @@ phone's share menu, and the phone's home screen on iPhones, where a page added
 there has storage of its own and so no key.
 
 Testing: tests/gna-test has the standard's example for the cipher, what the
-server refuses, pairing, replays, odd file names, links in the folder,
-interrupted files and removed phones. The whole exchange was also run between
+server refuses, setting up, other networks, pairing, replays, odd file names,
+links in the folder, interrupted files and removed phones. The whole exchange was also run between
 two browsers in an isolated network, with Hermod itself and with Firefox as
 the phone, at a phone's size, and the code was read back from a picture of the
-window.
+window. There the computer was also taken to other networks and back: other
+addresses, the same addresses with another router, the same router with another
+saved connection (with a stand-in for NetworkManager), and none.

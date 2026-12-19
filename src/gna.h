@@ -6,6 +6,7 @@
 #pragma once
 
 #include "gnawire.h"
+#include "networks.h"
 
 #include <QDateTime>
 #include <QDeadlineTimer>
@@ -26,8 +27,16 @@ class Gna : public QObject
     Q_OBJECT
     // Its name, everywhere it's shown.
     Q_PROPERTY(QString title READ title CONSTANT)
+    // Nothing works before the user has set it up, by choosing the network
+    // they're on: [{ id, name, here }]. It's closed on all others.
+    Q_PROPERTY(QVariantList networks READ networks NOTIFY changed)
+    // The network this computer is on: { id, name, open, allowed }, or {} if
+    // there's none that could be recognised again.
+    Q_PROPERTY(QVariantMap here READ here NOTIFY changed)
     // Phones may connect (nothing listens before there is one).
     Q_PROPERTY(bool on READ isOn WRITE setOn NOTIFY changed)
+    // On, and on a network of the user's.
+    Q_PROPERTY(bool working READ isWorking NOTIFY changed)
     Q_PROPERTY(QString problem READ problem NOTIFY changed)
     // [{ id, name, seen, online }]
     Q_PROPERTY(QVariantList devices READ devices NOTIFY changed)
@@ -41,18 +50,28 @@ class Gna : public QObject
 
 public:
     // dataDir: where gna.sqlite is kept; downloads: where files go.
-    Gna(const QString &dataDir, const QString &downloads, QObject *parent = nullptr);
+    Gna(const QString &dataDir, const QString &downloads, Networks *networks, QObject *parent = nullptr);
     ~Gna() override;
 
     QString title() const { return QStringLiteral("Gn\u00e1"); }
     bool isOn() const { return m_on; }
     void setOn(bool on);
+    QVariantList networks() const;
+    QVariantMap here() const;
+    bool isWorking() const { return m_on && !places().isEmpty(); }
     QString problem() const { return m_problem; }
     QVariantList devices() const;
     QVariantMap pairing() const;
     QVariantList arriving() const;
     int version() const { return m_version; }
     int unread() const;
+
+    // Starts to look which network this is (nobody asks before the panel is
+    // opened, or it's been set up).
+    Q_INVOKABLE void look() { m_near->watch(); }
+    // The id is the one that was shown: it may be another network by now.
+    Q_INVOKABLE bool allowNetwork(const QString &id);
+    Q_INVOKABLE void removeNetwork(const QString &id);
 
     // Shows a code for a new phone, or for one it knows (it moved to another
     // network, or lost its key). The code works once, for five minutes.
@@ -83,8 +102,6 @@ public:
 
     // A file name that's safe to make in a folder, whatever the phone says.
     static QString safeName(const QString &name);
-    // This computer's addresses a phone could reach, the likeliest first.
-    static QStringList addresses();
     static QString firstLink(const QString &text);
 
 signals:
@@ -142,6 +159,8 @@ private:
     QString state(const QString &name, const QString &otherwise = QString()) const;
     void setState(const QString &name, const QString &value);
     qint64 revision() const;
+    // Where it may listen now: this computer's addresses on allowed networks.
+    QList<GnaServer::Place> places() const;
     void listen();
 
     void api(const QString &device, const QByteArray &sealed, const GnaServer::Reply &reply);
@@ -162,6 +181,8 @@ private:
     QVariantMap message(const QSqlQuery &row) const;
     QByteArray smallPicture(int id);
 
+    Networks *m_near;
+    QHash<QString, QString> m_allowed; // id and name
     QString m_connection;
     QString m_downloads;
     bool m_on = true;

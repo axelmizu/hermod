@@ -1,5 +1,5 @@
-// Gna (Gna, in C++): what was sent to and from the phone, the code that
-// connects one, and the phones there are.
+// Gna (Gna, in C++): setting it up, what was sent to and from the phone, the
+// code that connects one, and the phones and networks there are.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -10,8 +10,12 @@ Item {
     id: view
 
     property var browser
-    property string page: "chat"       // or "phones", or "code" (this page's address)
+    property string page: "chat"       // or "phones", "setup", or "code" (this page's address)
     property string problem: ""
+    // Nothing works before the user chose the network it may work on.
+    readonly property bool isSetUp: Gna.networks.length > 0
+    readonly property bool settingUp: !isSetUp && (!started || page === "setup")
+    readonly property string networkNames: Gna.networks.map(n => "“" + n.name + "”").join(", ")
     readonly property bool connected: Gna.devices.length > 0
     // What was sent stays readable when the last phone is gone.
     readonly property bool started: connected || list.count > 0
@@ -44,6 +48,7 @@ Item {
             list.positionViewAtBeginning()   // which is at the bottom
     }
     Component.onCompleted: {
+        Gna.look()
         refresh()
         Qt.callLater(seen)
     }
@@ -73,8 +78,16 @@ Item {
     component Note: Text {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
+        textFormat: Text.PlainText      // networks have whatever names people give them
         color: Theme.subtext
         font.pixelSize: Theme.px(12)
+    }
+    // Why it's closed here.
+    component Away: Note {
+        visible: view.isSetUp && Gna.on && !Gna.working
+        color: Theme.warning
+        text: (Gna.here.allowed && Gna.here.open ? "Closed: this Wi-Fi has no password any more."
+                                                 : "Closed: this isn't a network you allowed.") + " It works on " + view.networkNames + "."
     }
     component Code: Rectangle {
         property alias source: codeImage.source
@@ -108,26 +121,123 @@ Item {
         }
     }
 
+    // ---- setting it up
+    ColumnLayout {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        visible: view.settingUp
+        spacing: 12
+
+        Note {
+            text: "Send links, notes and files between Hermod and your phone. There's nothing to install: the phone opens a page from this computer, and everything stays on your own network."
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            wrapMode: Text.WordWrap
+            text: "Set it up at home"
+            color: Theme.text
+            font.pixelSize: Theme.px(16)
+            font.weight: Font.DemiBold
+        }
+        Note {
+            text: Gna.title + " is off until you choose the network it may work on. On every other network it stays closed, so it's safe to take this computer along."
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: thisNetwork.implicitHeight + 24
+            radius: 10
+            color: Theme.alpha(Theme.text, 0.05)
+            ColumnLayout {
+                id: thisNetwork
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 12
+                spacing: 8
+                Note {
+                    text: Gna.here.id ? "You're on this network now:" : "Hermod can't see a network it would know again. Connect to your home network first."
+                }
+                Text {
+                    visible: Gna.here.id !== undefined
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    text: Gna.here.name || ""
+                    color: Theme.text
+                    font.pixelSize: Theme.px(15)
+                    font.weight: Font.Medium
+                }
+                Note {
+                    visible: Gna.here.open === true
+                    color: Theme.warning
+                    text: "It has no password, so anyone nearby can be on it. " + Gna.title + " can't be used here."
+                }
+                Note {
+                    visible: Gna.here.open === false
+                    text: "Is it your own? Don't choose a network of a café, school, hotel or workplace."
+                }
+                Btn {
+                    visible: Gna.here.open === false
+                    text: "Yes, it's mine: use it here"
+                    primary: true
+                    onClicked: {
+                        Gna.allowNetwork(Gna.here.id)
+                        view.page = "chat"
+                    }
+                }
+            }
+        }
+        Btn {
+            visible: view.page === "setup"
+            text: "Back"
+            onClicked: view.page = "chat"
+        }
+        Btn {
+            visible: view.page !== "setup" && view.address !== ""
+            text: view.page === "code" ? "Hide the code" : "Only show a code for this page"
+            onClicked: view.page = view.page === "code" ? "chat" : "code"
+        }
+        Code {
+            visible: view.page === "code" && view.address !== ""
+            source: visible ? Gna.qrCode(view.address) : ""
+        }
+    }
+
     // ---- connecting a phone
     ColumnLayout {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        visible: view.pairing || !view.started
+        visible: !view.settingUp && (view.pairing || (!view.started && view.page !== "phones"))
         spacing: 12
 
         Note {
-            visible: !view.pairing
-            text: "Send links, notes and files between Hermod and your phone. There's nothing to install: the phone opens a page from this computer, and everything stays on your own network."
+            visible: !view.pairing && Gna.working
+            text: "It's set up for " + view.networkNames + " and stays closed everywhere else. Now connect your phone, while it's on the same network."
         }
-        Btn {
+        Away { }
+        Note {
+            visible: !view.pairing && !Gna.on
+            text: "It's switched off."
+        }
+        Row {
             visible: !view.pairing
-            text: "Connect a phone"
-            primary: true
-            onClicked: Gna.startPairing()
+            spacing: 8
+            Btn {
+                text: "Connect a phone"
+                primary: true
+                enabled: Gna.working
+                onClicked: Gna.startPairing()
+            }
+            Btn {
+                text: "Settings"
+                onClicked: view.page = "phones"
+            }
         }
         Code {
-            visible: view.pairing && Gna.pairing.url !== ""
+            visible: view.pairing
             source: Gna.pairing.code || ""
         }
         Text {
@@ -135,13 +245,12 @@ Item {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: Gna.pairing.url === "" ? "This computer isn't on a network. Connect it to the same Wi-Fi as your phone."
-                                         : "Scan this with your phone's camera and open the page."
+            text: "Scan this with your phone's camera and open the page."
             color: Theme.text
             font.pixelSize: Theme.px(14)
         }
         Note {
-            visible: view.pairing && Gna.pairing.url !== ""
+            visible: view.pairing
             horizontalAlignment: Text.AlignHCenter
             text: "The phone has to be on the same network as this computer. The code works once, for five minutes."
         }
@@ -175,7 +284,7 @@ Item {
     // ---- what was sent
     ColumnLayout {
         anchors.fill: parent
-        visible: !view.pairing && view.started && view.page === "chat"
+        visible: !view.settingUp && !view.pairing && view.started && view.page === "chat"
         spacing: 8
 
         RowLayout {
@@ -191,8 +300,10 @@ Item {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                text: !view.connected ? "No phone is connected"
+                text: !view.isSetUp ? "Not set up"
+                              : !view.connected ? "No phone is connected"
                               : !Gna.on ? "Switched off"
+                              : !Gna.working ? "Closed on this network"
                               : view.online ? Gna.devices.filter(d => d.online).map(d => d.name).join(", ") + " — connected"
                                             : "Your phone gets things when its page is open"
                 color: Theme.subtext
@@ -205,6 +316,13 @@ Item {
                 onClicked: view.page = "phones"
             }
         }
+        Btn {
+            visible: !view.isSetUp
+            primary: true
+            text: "Choose where it works"
+            onClicked: view.page = "setup"
+        }
+        Away { }
         Note {
             visible: Gna.problem !== ""
             color: Theme.warning
@@ -459,10 +577,10 @@ Item {
         }
     }
 
-    // ---- the phones
+    // ---- the phones and the networks
     Flickable {
         anchors.fill: parent
-        visible: !view.pairing && view.started && view.page !== "chat"
+        visible: !view.settingUp && !view.pairing && view.page !== "chat" && (view.started || view.page === "phones")
         contentHeight: phones.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -487,7 +605,70 @@ Item {
                     onToggled: Gna.on = !Gna.on
                 }
             }
-            Note { text: "While it's on and Hermod is open, this computer answers on your network, but only to phones you've connected." }
+            Note { text: "While it's on and Hermod is open, this computer answers on the networks below, but only to phones you've connected." }
+            Text {
+                Layout.topMargin: 4
+                text: "Where it works"
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+                font.weight: Font.DemiBold
+            }
+            Repeater {
+                model: Gna.networks
+                delegate: RowLayout {
+                    id: network
+                    required property var modelData
+                    property bool removing: false
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        text: network.modelData.name + (network.modelData.here ? " (here)" : "")
+                        color: Theme.text
+                        font.pixelSize: Theme.px(13)
+                    }
+                    Btn {
+                        text: network.removing ? "Really remove it?" : "Remove"
+                        danger: network.removing
+                        onClicked: {
+                            if (network.removing)
+                                Gna.removeNetwork(network.modelData.id)
+                            else
+                                network.removing = true
+                        }
+                    }
+                }
+            }
+            Note { text: "Everywhere else it's closed. A new router, or Wi-Fi instead of a cable, counts as another network." }
+            Note {
+                visible: Gna.here.id !== undefined && !Gna.here.allowed && Gna.here.open === true
+                color: Theme.warning
+                text: "You're on “" + Gna.here.name + "”. It has no password, so it can't be added."
+            }
+            Btn {
+                id: addButton
+                // Asked again for another network.
+                property string asked: ""
+                visible: Gna.here.id !== undefined && !Gna.here.allowed && Gna.here.open === false
+                Layout.maximumWidth: parent.width
+                text: asked === Gna.here.id ? "It's my own network: add it" : "Add “" + (Gna.here.name || "") + "”"
+                danger: asked === Gna.here.id
+                onClicked: {
+                    if (asked === Gna.here.id)
+                        Gna.allowNetwork(asked)
+                    asked = asked === Gna.here.id ? "" : Gna.here.id
+                }
+            }
+            Text {
+                visible: view.connected
+                Layout.topMargin: 4
+                text: "Phones"
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+                font.weight: Font.DemiBold
+            }
             Repeater {
                 model: Gna.devices
                 delegate: Rectangle {
@@ -547,6 +728,7 @@ Item {
                             Layout.fillWidth: true
                             Btn {
                                 text: "New code"
+                                enabled: Gna.working
                                 onClicked: Gna.startPairing(phone.modelData.id)
                             }
                             Item { Layout.fillWidth: true }
@@ -564,11 +746,14 @@ Item {
                     }
                 }
             }
-            Note { text: "If a phone can't find this computer, its address probably changed (a new network, for example). Choose New code and scan it with that phone." }
+            Note {
+                visible: view.connected
+                text: "If a phone can't find this computer at home, the computer's address probably changed. Choose New code and scan it with that phone."
+            }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
-                Btn { text: view.connected ? "Connect another phone" : "Connect a phone"; onClicked: Gna.startPairing() }
+                Btn { text: view.connected ? "Connect another phone" : "Connect a phone"; enabled: Gna.working; onClicked: Gna.startPairing() }
                 Btn {
                     id: clearButton
                     property bool asked: false

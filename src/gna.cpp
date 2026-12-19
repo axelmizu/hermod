@@ -8,7 +8,6 @@
 #include <QImage>
 #include <QJsonArray>
 #include <QMimeDatabase>
-#include <QNetworkInterface>
 #include <QPainter>
 #include <QRandomGenerator>
 #include <QRegularExpression>
@@ -16,7 +15,6 @@
 #include <QSqlError>
 #include <QStorageInfo>
 #include <QSysInfo>
-#include <QUdpSocket>
 #include <QUrl>
 
 #include <qrencode.h>
@@ -56,8 +54,9 @@ const char *const columns = "id, uid, device, kind, text, path, name, type, size
 
 } // namespace
 
-Gna::Gna(const QString &dataDir, const QString &downloads, QObject *parent)
+Gna::Gna(const QString &dataDir, const QString &downloads, Networks *networks, QObject *parent)
     : QObject(parent)
+    , m_near(networks)
     , m_connection(str("gna-%1").arg(quintptr(this)))
     , m_downloads(downloads)
     , m_server([this](const GnaServer::Request &request, const GnaServer::Reply &reply) { handle(request, reply); })
@@ -71,6 +70,7 @@ Gna::Gna(const QString &dataDir, const QString &downloads, QObject *parent)
         QFile::setPermissions(file, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
         query(str("CREATE TABLE IF NOT EXISTS state (name TEXT PRIMARY KEY, value TEXT)"));
         query(str("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT, key BLOB, seen INTEGER)"));
+        query(str("CREATE TABLE IF NOT EXISTS networks (id TEXT PRIMARY KEY, name TEXT)"));
         query(str("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT UNIQUE, device TEXT, kind TEXT, "
                   "text TEXT, path TEXT, name TEXT, type TEXT, size INTEGER, time INTEGER, rev INTEGER, gone INTEGER DEFAULT 0)"));
     } else {
@@ -79,6 +79,8 @@ Gna::Gna(const QString &dataDir, const QString &downloads, QObject *parent)
     m_on = state(str("on"), str("1")) == str("1");
     for (QSqlQuery q = query(str("SELECT id, name, key, seen FROM devices")); q.next();)
         m_devices.insert(q.value(0).toString(), { q.value(1).toString(), q.value(2).toByteArray(), QDateTime::fromMSecsSinceEpoch(q.value(3).toLongLong()) });
+    for (QSqlQuery q = query(str("SELECT id, name FROM networks")); q.next();)
+        m_allowed.insert(q.value(0).toString(), q.value(1).toString());
 
     // What a crash left of files half received (another profile may be
     // receiving one right now).
@@ -105,6 +107,12 @@ Gna::Gna(const QString &dataDir, const QString &downloads, QObject *parent)
             emit changed();
         }
     });
+    connect(m_near, &Networks::changed, this, [this] {
+        listen();
+        emit changed();
+    });
+    if (m_on && !m_allowed.isEmpty())
+        m_near->watch();
     listen();
 }
 
@@ -154,34 +162,42 @@ void Gna::setOn(bool on)
         return;
     m_on = on;
     setState(str("on"), on ? str("1") : str("0"));
-    if (!on)
-        stopPairing();
+    if (on)
+        m_near->watch();
     listen();
     emit changed();
 }
 
 void Gna::listen()
 {
-    const bool wanted = m_on && (!m_devices.isEmpty() || m_pairing.active());
-    if (!wanted) {
+    const QList<GnaServer::Place> where = m_on ? places() : QList<GnaServer::Place>();
+    if (where.isEmpty() && !m_pairing.device.isEmpty()) {
+        // The code has this network's address.
+        m_pairing = {};
+        m_pairingEnd.stop();
+        emit pairingChanged();
+    }
+    if (where.isEmpty() || (m_devices.isEmpty() && !m_pairing.active())) {
         m_server.close();
         // Those that wait for news hear that there won't be any.
         const QList<Waiting> waiting = std::exchange(m_waiting, {});
         for (const Waiting &w : waiting)
             w.answer({ { str("error"), str("session") } }, {});
         m_sessions.clear();
-        m_tidy.stop();
+        m_online.clear();
+        if (m_uploads.isEmpty()) // or else they end by themselves
+            m_tidy.stop();
         return;
     }
-    if (m_server.isListening())
+    if (m_server.isListening() && m_server.places() == where)
         return;
     // Always the same port, so a phone's page keeps its address (and its key
     // with it). Every profile has its own.
     m_problem.clear();
     const quint16 before = quint16(state(str("port")).toUInt());
-    if (before == 0 || !m_server.listen(before)) {
+    if (before == 0 || !m_server.listen(where, before)) {
         for (int tries = 0; tries < 20 && !m_server.isListening(); ++tries)
-            m_server.listen(quint16(47600 + QRandomGenerator::global()->bounded(100)));
+            m_server.listen(where, quint16(47600 + QRandomGenerator::global()->bounded(100)));
         if (!m_server.isListening())
             m_problem = str("Phones can't connect: no port is free.");
         else if (before != 0 && !m_devices.isEmpty())
@@ -193,33 +209,63 @@ void Gna::listen()
     emit changed();
 }
 
-QStringList Gna::addresses()
+QList<GnaServer::Place> Gna::places() const
 {
-    // The way out to the internet is most likely the phone's network too.
-    // Connecting a UDP socket sends nothing; it only picks the way.
-    QUdpSocket way;
-    way.connectToHost(QHostAddress(str("192.0.2.1")), 9);
-    const QHostAddress out = way.localAddress();
-    QList<std::pair<int, QString>> found;
-    for (const QNetworkInterface &net : QNetworkInterface::allInterfaces()) {
-        const auto flags = net.flags();
-        if (!(flags & QNetworkInterface::IsUp) || !(flags & QNetworkInterface::IsRunning) || (flags & QNetworkInterface::IsLoopBack))
-            continue;
-        // Containers' and virtual machines' own networks.
-        static const QRegularExpression inside(str("^(docker|veth|virbr|br-|podman|cni|vmnet|vboxnet)"));
-        if (inside.match(net.name()).hasMatch())
-            continue;
-        const bool real = net.type() == QNetworkInterface::Wifi || net.type() == QNetworkInterface::Ethernet;
-        for (const QNetworkAddressEntry &entry : net.addressEntries())
-            if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol && GnaServer::isNear(entry.ip()))
-                found.append({ (real ? 0 : 2) + (entry.ip() == out ? 0 : 1), entry.ip().toString() });
+    QList<GnaServer::Place> out;
+    for (const Networks::Network &n : m_near->list())
+        if (m_allowed.contains(n.id) && !n.open)
+            out.append({ n.address, n.prefix });
+    return out;
+}
+
+QVariantList Gna::networks() const
+{
+    QVariantList out;
+    const QList<Networks::Network> near = m_near->list();
+    for (QSqlQuery q = query(str("SELECT id, name FROM networks ORDER BY rowid")); q.next();) {
+        const QString id = q.value(0).toString();
+        const bool here = std::any_of(near.cbegin(), near.cend(), [&id](const Networks::Network &n) { return n.id == id; });
+        out.append(QVariantMap { { str("id"), id }, { str("name"), q.value(1).toString() }, { str("here"), here } });
     }
-    std::stable_sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-    QStringList list;
-    for (const auto &[rank, address] : std::as_const(found))
-        if (!list.contains(address))
-            list.append(address);
-    return list;
+    return out;
+}
+
+QVariantMap Gna::here() const
+{
+    const QList<Networks::Network> near = m_near->list();
+    if (near.isEmpty())
+        return {};
+    Networks::Network n = near.first();
+    for (const Networks::Network &other : near)
+        if (m_allowed.contains(other.id)) {
+            n = other;
+            break;
+        }
+    return { { str("id"), n.id }, { str("name"), n.name }, { str("open"), n.open }, { str("allowed"), m_allowed.contains(n.id) } };
+}
+
+bool Gna::allowNetwork(const QString &id)
+{
+    for (const Networks::Network &n : m_near->list()) {
+        if (n.id != id || n.open)
+            continue;
+        const QString name = line(n.name, 60);
+        m_allowed.insert(id, name);
+        query(str("INSERT OR REPLACE INTO networks (id, name) VALUES (?, ?)"), { id, name });
+        listen();
+        emit changed();
+        return true;
+    }
+    return false;
+}
+
+void Gna::removeNetwork(const QString &id)
+{
+    if (m_allowed.remove(id) == 0)
+        return;
+    query(str("DELETE FROM networks WHERE id = ?"), { id });
+    listen();
+    emit changed();
 }
 
 // ---- phones
@@ -237,15 +283,14 @@ QVariantList Gna::devices() const
 
 void Gna::startPairing(const QString &device)
 {
+    if (!isWorking())
+        return;
     m_pairing = {};
     m_pairing.device = m_devices.contains(device) ? device : hex(GnaWire::randomBytes(8));
     m_pairing.codeKey = GnaWire::randomBytes(GnaWire::keySize);
     m_pairing.until.setRemainingTime(pairingSeconds * 1000);
     m_pairingEnd.start(pairingSeconds * 1000);
-    if (!m_on)
-        setOn(true);
-    else
-        listen();
+    listen();
     emit pairingChanged();
 }
 
@@ -269,11 +314,9 @@ QVariantMap Gna::pairing() const
 {
     if (!m_pairing.active() || !m_server.isListening())
         return {};
-    const QStringList here = addresses();
-    if (here.isEmpty())
-        return { { str("url"), QString() }, { str("code"), QString() }, { str("device"), m_pairing.device }, { str("addresses"), 0 } };
+    const QList<GnaServer::Place> here = m_server.places();
     // The key is after the #, which browsers never send.
-    const QString url = str("http://%1:%2/#%3.%4").arg(here.at(m_address % here.size())).arg(m_server.port())
+    const QString url = str("http://%1:%2/#%3.%4").arg(here.at(m_address % here.size()).address.toString()).arg(m_server.port())
                                 .arg(m_pairing.device, base64(m_pairing.codeKey));
     return { { str("url"), url }, { str("code"), qrCode(url) }, { str("device"), m_pairing.device }, { str("addresses"), here.size() } };
 }

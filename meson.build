@@ -18,7 +18,7 @@ qr_dep = dependency('libqrencode')
 app_id = 'org.valkyrieos.Browser'
 
 moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h', 'src/profiles.h', 'src/siteapps.h',
-                                'src/gna.h', 'src/gnawire.h'],
+                                'src/gna.h', 'src/gnawire.h', 'src/networks.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
@@ -26,7 +26,7 @@ executable('valkyrie-browser',
   'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
   'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
-  'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', moc, resources,
+  'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', moc, resources,
   dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep, qr_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
@@ -121,9 +121,9 @@ siteapps_test = executable('siteapps-test', 'tests/siteapps-test.cpp', 'src/site
 test('siteapps', siteapps_test)
 
 # Links, notes and files to and from a phone: sealing, pairing, what's refused.
-gna_test = executable('gna-test', 'tests/gna-test.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/pictures.cpp', resources,
-  qt6.compile_moc(headers: ['src/gna.h', 'src/gnawire.h'], dependencies: dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Sql'])),
-  dependencies: [dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Sql']), crypto_dep, qr_dep],
+gna_test = executable('gna-test', 'tests/gna-test.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pictures.cpp', resources,
+  qt6.compile_moc(headers: ['src/gna.h', 'src/gnawire.h', 'src/networks.h'], dependencies: dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Sql', 'DBus'])),
+  dependencies: [dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Sql', 'DBus']), crypto_dep, qr_dep],
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('gna', gna_test)

@@ -26,7 +26,8 @@ Tabs can be put in named, coloured groups, and listed down the side instead of
 along the top. Profiles keep separate sets of history, logins and settings, and
 any site can be installed as an app with its own window and menu entry.
 Gná sends links, notes and files between Hermod and your phone over your own
-network: the phone scans a code and opens a page, with nothing to install.
+network: the phone scans a code and opens a page, with nothing to install. You
+set it up at home first, and it stays closed on every other network.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -39,9 +40,9 @@ Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), libpsl, 
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
 mode's rules, the paper choice for printing, the cookie site rules, reader
 view's page, the spelling dictionaries, moving bookmarks, saved passwords,
-profiles, site apps, and what phones may and may not do.
-Gná needs the phone and the computer on the same network, and a firewall has
-to let TCP ports 47600 to 47699 in (ValkyrieOS has none by default).
+profiles, site apps, and what phones may do and on which networks.
+Gná recognises your network best with NetworkManager. It needs the phone and
+the computer on the same network, and a firewall has to let TCP ports 47600 to 47699 in (ValkyrieOS has none by default).
 Saving passwords needs a keyring with the Secret Service (KWallet, GNOME
 Keyring, KeePassXC). Spell checking uses the Hunspell
 dictionaries installed (hunspell-en_us, hunspell-de, ...).
