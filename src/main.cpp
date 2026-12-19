@@ -32,6 +32,8 @@
 #include <QIcon>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QPointer>
+#include <QWindow>
 #include <QQmlApplicationEngine>
 #include <QSocketNotifier>
 #include <QStandardPaths>
@@ -110,6 +112,28 @@ static bool moveFromHeimdall()
         }
     }
     return true;
+}
+
+// Ends every page while the QML engine is still there. A page that ends
+// answers what it was last asked (runJavaScript), and an answer that comes
+// once the engine is going crashes Hermod as it quits.
+static void endPages(const QQmlApplicationEngine &engine)
+{
+    QList<QPointer<QObject>> ending;
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (QWindow *window : windows)
+        ending.append(window);
+    // Translation's, which is in no window.
+    const auto roots = engine.rootObjects();
+    for (const QObject *root : roots) {
+        const auto children = root->findChildren<QObject *>();
+        for (QObject *child : children) {
+            if (child->inherits("QQuickWebEngineView"))
+                ending.append(child);
+        }
+    }
+    for (const auto &object : std::as_const(ending))
+        delete object.data();
 }
 
 int main(int argc, char *argv[])
@@ -317,5 +341,7 @@ int main(int argc, char *argv[])
     // From here Main.qml answers Backend.quitRequested; before, a signal
     // ends Hermod the default way.
     quitOnSignals(app, backend);
-    return app.exec();
+    const int code = app.exec();
+    endPages(engine);
+    return code;
 }
