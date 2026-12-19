@@ -20,6 +20,7 @@
 #include "siteapps.h"
 #include "sitedata.h"
 #include "spellcheck.h"
+#include "scamcheck.h"
 #include "translator.h"
 
 #include <QCommandLineParser>
@@ -281,6 +282,9 @@ int main(int argc, char *argv[])
     // The languages fetched are every profile's: kept with the first one.
     Translator translator(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/valkyrieos/")
                           + Profiles::applicationName(QString()) + QStringLiteral("/translation"));
+    // The lists of scam and malware sites are every profile's too.
+    ScamCheck scamCheck(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/valkyrieos/")
+                        + Profiles::applicationName(QString()) + QStringLiteral("/scamlists"));
     Passwords passwords(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/passwords.sqlite"),
                         SafeStorage::hermodSecret);
 
@@ -298,6 +302,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Mpris", &mpris);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Passwords", &passwords);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Translator", &translator);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "ScamCheck", &scamCheck);
 
     QQmlApplicationEngine engine;
     // Store.qml's database (QtQuick.LocalStorage names its file after the

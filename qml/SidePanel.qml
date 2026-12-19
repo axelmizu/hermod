@@ -15,6 +15,7 @@ Rectangle {
         "history": "History", "bookmarks": "Bookmarks", "readinglist": "Reading list",
         "downloads": "Downloads", "extensions": "Extensions", "adblock": "Ad blocking", "settings": "Settings",
         "import": "Import from another browser", "permissions": "Site permissions",
+        "cleardata": "Clear browsing data", "shortcuts": "Search shortcuts",
         "passwords": "Passwords",
         "profiles": "Profiles",
         "siteapps": "Site apps",
@@ -75,6 +76,8 @@ Rectangle {
                            : panel.shownPage === "settings" ? settingsView
                            : panel.shownPage === "import" ? importView
                            : panel.shownPage === "permissions" ? permissionsView
+                           : panel.shownPage === "cleardata" ? clearDataView
+                           : panel.shownPage === "shortcuts" ? shortcutsView
                            : panel.shownPage === "passwords" ? passwordsView
                            : panel.shownPage === "profiles" ? profilesView
                            : panel.shownPage === "siteapps" ? siteAppsView
@@ -91,6 +94,8 @@ Rectangle {
     Component { id: settingsView; SettingsView { browser: panel.browser } }
     Component { id: importView; ImportView { browser: panel.browser } }
     Component { id: permissionsView; PermissionsView { browser: panel.browser } }
+    Component { id: clearDataView; ClearDataView { browser: panel.browser } }
+    Component { id: shortcutsView; ShortcutsView { browser: panel.browser } }
     Component { id: passwordsView; PasswordsView { browser: panel.browser } }
     Component { id: profilesView; ProfilesView { browser: panel.browser } }
     Component { id: siteAppsView; SiteAppsView { browser: panel.browser } }

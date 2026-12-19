@@ -84,6 +84,18 @@ QtObject {
         Store.saveSession(open)
         check(JSON.stringify(Store.loadSession()) === JSON.stringify(open), "the session comes back with its groups", JSON.stringify(Store.loadSession()))
 
+        // History of the last hour, and all of it.
+        const hour = 3600 * 1000
+        for (const p of [["old", 3 * hour], ["edge", hour + 5000], ["new", hour - 5000], ["now", 0]]) {
+            Store.addVisit("https://" + p[0] + ".example/", p[0])
+            Store.db().transaction(tx => tx.executeSql("UPDATE history SET last = ? WHERE url = ?", [Date.now() - p[1], "https://" + p[0] + ".example/"]))
+        }
+        const pages = () => Store.history("", 50).map(h => h.title).sort().join(" ")
+        check(Store.clearHistory(Date.now() - hour) === 2 && pages() === "edge old", "the last hour's pages go, older ones stay", pages())
+        check(Store.inHistory("https://old.example/") && !Store.inHistory("https://new.example/"), "and it knows which are left")
+        check(Store.loadSession().length === 2, "the open tabs stay saved")
+        check(Store.clearHistory(0) === 2 && pages() === "" && Store.loadSession().length === 0, "everything: pages and saved tabs", pages())
+
         finished = true
     }
 }

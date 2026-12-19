@@ -32,6 +32,10 @@ StoreBar 1.0 StoreBar.qml
 DevTools 1.0 DevTools.qml
 ImportView 1.0 ImportView.qml
 HttpsWarning 1.0 HttpsWarning.qml
+ScamWarning 1.0 ScamWarning.qml
+ClearDataView 1.0 ClearDataView.qml
+ShortcutsView 1.0 ShortcutsView.qml
+SecurityKeyDialog 1.0 SecurityKeyDialog.qml
 PermissionsView 1.0 PermissionsView.qml
 TabSearch 1.0 TabSearch.qml
 BookmarkEditor 1.0 BookmarkEditor.qml

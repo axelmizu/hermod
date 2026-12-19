@@ -7,7 +7,6 @@ Flickable {
 
     property var browser
     property bool isDefault: Backend.isDefaultBrowser()
-    property string cleared: ""
 
     component Heading: Text {
         Layout.fillWidth: true
@@ -126,16 +125,9 @@ Flickable {
     // Dictionaries installed since Hermod started are found when Settings opens.
     Component.onCompleted: SpellCheck.refresh()
 
-    function done(what) {
-        cleared = what
-        clearedTimer.restart()
-    }
-
     clip: true
     contentHeight: column.implicitHeight
     boundsBehavior: Flickable.StopAtBounds
-
-    Timer { id: clearedTimer; interval: 3000; onTriggered: view.cleared = "" }
 
     ColumnLayout {
         id: column
@@ -150,6 +142,12 @@ Flickable {
                 selected: Prefs.values.searchEngine === modelData.id
                 onPicked: Prefs.values.searchEngine = modelData.id
             }
+        }
+
+        Btn {
+            Layout.leftMargin: 8
+            text: "Search shortcuts"
+            onClicked: view.browser.panelPage = "shortcuts"
         }
 
         Heading { text: "When Hermod starts" }
@@ -516,6 +514,24 @@ Flickable {
             font.pixelSize: Theme.px(12)
         }
         Toggle {
+            text: "Warn about scam and malware sites"
+            checked: Prefs.values.scamWarnings
+            onToggled: Prefs.values.scamWarnings = !Prefs.values.scamWarnings
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Hermod downloads lists of known bad sites and checks them on this computer, so nobody is told which sites you open."
+                  + (!Prefs.values.scamWarnings ? ""
+                     : ScamCheck.sites > 0 ? " " + ScamCheck.sites.toLocaleString(Qt.locale(), "f", 0) + " sites, updated "
+                                             + new Date(ScamCheck.updated).toLocaleString(Qt.locale(), Locale.ShortFormat) + "."
+                     : ScamCheck.updating ? " Downloading them now…" : " There are no lists yet, so nothing is checked.")
+                  + (Prefs.values.scamWarnings && ScamCheck.lastError !== "" ? " " + ScamCheck.lastError : "")
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Toggle {
             text: "Block other sites' cookies"
             checked: Prefs.values.blockThirdPartyCookies
             onToggled: Prefs.values.blockThirdPartyCookies = !Prefs.values.blockThirdPartyCookies
@@ -550,32 +566,15 @@ Flickable {
                 onClicked: view.browser.panelPage = "permissions"
             }
             Btn {
-                text: "Clear history"
-                onClicked: { Store.clearHistory(); view.done("History cleared.") }
-            }
-            Btn {
-                text: "Clear cookies"
-                onClicked: { Backend.clearCookies(view.browser.app.persistentProfile); view.done("Cookies cleared: you are signed out of websites.") }
-            }
-            Btn {
-                text: "Clear cached files"
-                onClicked: { view.browser.app.persistentProfile.clearHttpCache(); view.done("Cached files cleared.") }
+                text: "Clear browsing data…"
+                onClicked: view.browser.panelPage = "cleardata"
             }
         }
         Text {
             Layout.fillWidth: true
             Layout.leftMargin: 8
-            visible: view.cleared !== ""
             wrapMode: Text.WordWrap
-            text: view.cleared
-            color: Theme.success
-            font.pixelSize: Theme.px(12)
-        }
-        Text {
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            wrapMode: Text.WordWrap
-            text: "Sites must ask before they use your camera, microphone, location or notifications. Hermod remembers your answer for notifications, location and the clipboard (change it in Site permissions); the camera and microphone are asked for every time. Hermod has no scam-site check like Firefox's, so use Firefox for banking."
+            text: "Sites must ask before they use your camera, microphone, location or notifications. Hermod remembers your answer for notifications, location and the clipboard (change it in Site permissions); the camera and microphone are asked for every time. Hermod's scam lists catch less than Firefox's check, so keep using Firefox for banking."
             color: Theme.subtext
             font.pixelSize: Theme.px(12)
         }

@@ -6,7 +6,6 @@ ColumnLayout {
     id: view
 
     property var browser
-    property bool confirmClear: false
     readonly property var rows: {
         Store.historyVersion
         return Store.history(search.text, 500)
@@ -107,16 +106,7 @@ ColumnLayout {
 
     Btn {
         Layout.fillWidth: true
-        danger: true
-        enabled: list.count > 0 || view.confirmClear
-        text: view.confirmClear ? "Click again to clear all history" : "Clear all history"
-        onClicked: {
-            if (view.confirmClear) {
-                Store.clearHistory()
-                view.confirmClear = false
-            } else {
-                view.confirmClear = true
-            }
-        }
+        text: "Clear browsing data…"
+        onClicked: view.browser.panelPage = "cleardata"
     }
 }

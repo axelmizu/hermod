@@ -84,7 +84,6 @@ public:
     Q_INVOKABLE QString localPath(const QString &url) const;
     Q_INVOKABLE QString searchUrl(const QString &text, const QString &searchTemplate) const;
 
-    Q_INVOKABLE void clearCookies(QObject *profile) const;
     Q_INVOKABLE bool isDefaultBrowser() const;
     Q_INVOKABLE void makeDefaultBrowser() const;
     Q_INVOKABLE void showInFolder(const QString &filePath) const;

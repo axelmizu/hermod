@@ -432,7 +432,8 @@ Window {
     // ---- navigation
 
     function navigate(text) {
-        const url = Backend.inputToUrl(text, Prefs.searchTemplate())
+        const shortcut = Prefs.shortcutFor(text)
+        const url = shortcut ? shortcut.url : Backend.inputToUrl(text, Prefs.searchTemplate())
         if (url !== "")
             openUrl(url)
     }
@@ -852,7 +853,11 @@ Window {
             items.push(
                        { text: "Add link to reading list", icon: "glasses", enabled: Store.recordable(link),
                          action: () => addToReadingList(link, request.linkText.trim()) },
-                       { text: "Download link", icon: "download", action: () => v.triggerWebAction(WebEngineView.DownloadLinkToDisk) },
+                       { text: "Download link", icon: "download", action: () => {
+                           // Asked before the site is: the engine doesn't for these.
+                           if (!app.refuseDownload(link, link.split(/[?#]/)[0].split("/").pop() || Backend.host(link), tab.isPrivate ? app.privateSession : 0))
+                               v.triggerWebAction(WebEngineView.DownloadLinkToDisk)
+                       } },
                        sep)
         }
         if (request.mediaType === ContextMenuRequest.MediaTypeImage) {
@@ -1592,6 +1597,7 @@ Window {
     Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
     Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.togglePanel("bookmarks") }
     Shortcut { sequence: "Ctrl+J"; onActivated: win.togglePanel("downloads") }
+    Shortcut { sequence: "Ctrl+Shift+Del"; onActivated: win.togglePanel("cleardata") }
     Shortcut { sequence: "Ctrl+,"; onActivated: win.togglePanel("settings") }
     Shortcut { sequence: "Ctrl+Shift+E"; onActivated: win.togglePanel("extensions") }
     Shortcut { sequence: "Ctrl+Shift+B"; enabled: !win.siteApp; onActivated: Prefs.values.bookmarksBar = !Prefs.values.bookmarksBar }
@@ -1711,6 +1717,32 @@ Window {
         } else if (action === "evalPage") {
             // In the page's own world; the answer goes to the console.
             target.currentTab.view.runJavaScript(step.argument, r => console.log("[test] page says", JSON.stringify(r)))
+        } else if (action === "press") {
+            // press:<label>: a click on the button that says so.
+            const find = function (item) {
+                for (let i = item.children.length - 1; i >= 0; i--) {
+                    const c = item.children[i]
+                    if (!c.visible)
+                        continue
+                    if (c.text === step.argument && (typeof c.clicked === "function" || typeof c.triggered === "function") && c.width > 0)
+                        return c
+                    const inside = find(c)
+                    if (inside)
+                        return inside
+                }
+                return null
+            }
+            const button = find(target.contentItem)
+            console.log("[test] press", step.argument, button ? (button.enabled ? "" : "(disabled)") : "(not found)")
+            if (button) {
+                const at = button.mapToItem(null, button.width / 2, button.height / 2)
+                Backend.dragForTest(target, at.x, at.y, at.x, at.y)
+            }
+        } else if (action === "securityKey") {
+            // securityKey:<file>,<state>: a made-up request (tests/security-key.qml).
+            const p = step.argument.split(",")
+            const made = Qt.createComponent("file://" + p[0])
+            target.currentTab.securityKeyDialog.open(made.createObject(target, { start: p[1] }))
         } else if (action === "menu") {
             mainMenu.open()
         } else if (action === "closePrivate") {
