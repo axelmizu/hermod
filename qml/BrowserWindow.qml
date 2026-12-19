@@ -365,7 +365,8 @@ Window {
     }
     function dropBookmarkOn(target, zone) {
         const dragged = draggedBookmark
-        console.log("[bookmarks] drop", JSON.stringify(dragged), zone, JSON.stringify(target))
+        if (Backend.debugConsole())
+            console.log("[bookmarks] drop", JSON.stringify(dragged), zone, JSON.stringify(target))
         if (!dragged || zone === "")
             return
         if (zone === "onto" && target.kind === "folder") {
@@ -386,7 +387,8 @@ Window {
     }
     function dropBookmarkInto(folder, name) {
         const dragged = draggedBookmark
-        console.log("[bookmarks] drop", JSON.stringify(dragged), "into", folder)
+        if (Backend.debugConsole())
+            console.log("[bookmarks] drop", JSON.stringify(dragged), "into", folder)
         if (dragged && canDropInto(folder) && Store.moveInto(dragged, folder) && name)
             showNotice("Moved to “" + name + "”", "", null, true)
     }
