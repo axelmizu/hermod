@@ -839,3 +839,67 @@ addresses, the same addresses with another router, the same router with another
 saved connection (with a stand-in for NetworkManager), and none. In another, a
 far phone came in through a relay with address translation: 0.2.0 answers it,
 0.2.1 doesn't, and a phone at home is answered by both.
+
+## Picture-in-picture (0.2.2)
+
+Started from the address bar's button (shown when the page has a video),
+Ctrl+Alt+P, the menu, or a right-click on a video. One at a time.
+
+**Why it's Hermod's own**: Qt WebEngine has Chromium's picture-in-picture
+switched off. `document.pictureInPictureEnabled` is false,
+`requestPictureInPicture()` is refused, and there is no
+`documentPictureInPicture`. Sites therefore don't offer their own button.
+
+**The page moves, not the video** (Main.openPip, PipWindow): the tab's
+WebEngineView is put in the little window, as it is when a tab is dragged to
+another window, and a note takes its place in the tab. It is the same live
+page, so any video works, also protected or cross-site ones, and nothing
+reloads. The cost: the tab can't be read while its video is out.
+
+**The video is lifted over its page** (data/pip.js, run through PipPage in the
+isolated world): made a manual popover, so it is in the browser's top layer,
+where no parent can clip, scale or cover it; and styled, by a constructed
+style sheet (which a page's content policy doesn't stop), to sit at the top
+left at exactly the window's size. The view itself keeps the size it had in the
+tab and the window shows its top-left part. So the page sees no resize, keeps
+its layout and its scroll position, and players keep their quality. All of it
+is undone when it ends.
+
+**Videos in frames**: each frame is asked for its best video (the one
+right-clicked, else one that plays, else the largest). The video fills its
+frame, and each frame around it is lifted the same way. A frame finds its
+number in `parent[i]`, which also works across sites and shows the pages
+nothing. `QWebEngineFrame.runJavaScript(script, world)` without a callback
+takes the world for the callback and runs in the page's own world: always pass
+one.
+
+**While it lasts**: PipWindow asks what plays twice a second. If the page swaps
+its video (after an advert), the new one is lifted; if none comes within two
+seconds, or the tab goes to another page or closes, the window closes. The tab
+isn't put to sleep. The address bar's button isn't shown for silent clips that
+loop or start by themselves (decoration).
+
+**Playing sound** needs a press on the page. A press on play or unmute in the
+little window is one, so it is passed on as F24, a key no page uses, if the
+page never had one (Backend.pressForPage). The view's
+playbackRequiresUserGesture setting isn't used: either value differs from
+Chromium's default, and QML can't set it back.
+
+**Staying on top** (src/pip.cpp): Wayland has no request for it. On ValkyrieOS
+Hermod reads odin-wm's window list (`$XDG_RUNTIME_DIR/odin-workspaces`) and
+sends `above ID` and `all-workspaces ID` to its socket, as the overview does.
+These switch, so they're only sent for what is off. The window has its own
+name, `org.valkyrieos.Browser.Pip`, because odin-wm keeps window sizes by name
+(browser windows would open as small as the video otherwise), with a hidden
+desktop entry for its icon in the dock. On X11 the StaysOnTop flag does it.
+Wayland also doesn't let a program choose where its window opens.
+
+**Not there**: subtitles a site draws itself, next to its video (YouTube's);
+those that are the video's own tracks show. Videos in a frame inside a shadow
+root, or in a closed shadow root, aren't found.
+
+Checked in headless Weston with made-up pages (a clipped, rotated and faded
+player; a portrait one in a shadow root; one two cross-site frames deep; one
+that swaps its video; one whose frame goes away; full screen; 150% zoom), and
+on YouTube, on its own page and embedded. The commands to odin-wm were checked
+against a stand-in, not in a real session.

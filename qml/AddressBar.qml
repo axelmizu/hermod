@@ -191,6 +191,16 @@ Rectangle {
             onClicked: bar.tab.toggleReader()
         }
 
+        IconButton {
+            visible: bar.tab ? bar.tab.hasVideo || bar.tab.inPip : false
+            implicitWidth: 28
+            implicitHeight: 28
+            icon: "pip"
+            iconColor: bar.tab && bar.tab.inPip ? Theme.accent : Theme.subtext
+            tip: bar.tab && bar.tab.inPip ? "Bring the video back (Ctrl+Alt+P)" : "Picture-in-picture (Ctrl+Alt+P)"
+            onClicked: bar.browser.togglePip()
+        }
+
         // A page with a login form Hermod has logins for.
         IconButton {
             id: keyButton

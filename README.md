@@ -28,7 +28,9 @@ any site can be installed as an app with its own window and menu entry.
 Gná sends links, notes and files between Hermod and your phone over your own
 network: the phone scans a code and opens a page, with nothing to install. You
 set it up at home first, and it stays closed on every other network, and to
-phones that come in from elsewhere through a VPN.
+phones that come in from elsewhere through a VPN. Picture-in-picture
+(Ctrl+Alt+P) puts a page's video in a little window that stays above the
+others while you do something else.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -41,7 +43,11 @@ Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), libpsl, 
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
 mode's rules, the paper choice for printing, the cookie site rules, reader
 view's page, the spelling dictionaries, moving bookmarks, saved passwords,
-profiles, site apps, and what phones may do and on which networks.
+profiles, site apps, what phones may do and on which networks, and what
+picture-in-picture asks of the window manager.
+On Wayland no program can put its own window above the others. Hermod asks
+ValkyrieOS's window manager to do it for picture-in-picture; on other Wayland
+desktops, use the window's own menu (its name is `org.valkyrieos.Browser.Pip`).
 Gná recognises your network best with NetworkManager. It needs the phone and
 the computer on the same network, and a firewall has to let TCP ports 47600 to 47699 in (ValkyrieOS has none by default).
 Saving passwords needs a keyring with the Secret Service (KWallet, GNOME
@@ -55,7 +61,7 @@ sudo ninja -C build install   # or install for yourself only with --prefix ~/.lo
 ```
 
 This installs `valkyrie-browser`, the `hermod` alias, the desktop entry
-`org.valkyrieos.Browser.desktop` and its icon. In ValkyrieOS, install the
+`org.valkyrieos.Browser.desktop`, a hidden one for picture-in-picture's window, and the icon. In ValkyrieOS, install the
 `hermod-browser` package instead.
 
 Hermod has no scam-site check like Firefox's Safe Browsing, so keep another

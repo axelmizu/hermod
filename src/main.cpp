@@ -13,6 +13,7 @@
 #include "mpris.h"
 #include "notifier.h"
 #include "passwords.h"
+#include "pip.h"
 #include "printer.h"
 #include "profiles.h"
 #include "safestorage.h"
@@ -274,10 +275,12 @@ int main(int argc, char *argv[])
     SiteData siteData;
     SpellCheck spellCheck;
     Mpris mpris;
+    Pip pip;
     Passwords passwords(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/passwords.sqlite"),
                         SafeStorage::hermodSecret);
 
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Backend", &backend);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Pip", &pip);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Profiles", &profiles);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SiteApps", &siteApps);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Gna", &gna);

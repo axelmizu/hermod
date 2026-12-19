@@ -478,6 +478,94 @@ QtObject {
         }
     }
 
+    // ---- picture-in-picture: one little window (PipWindow) with the live
+    // page of the tab whose video it shows. The engine has none of its own.
+    property var pipTab: null
+    property var pipWindow: null
+    property Component pipComponent: Component {
+        PipWindow {}
+    }
+    function openPip(t, src) {
+        if (!t || t === pipTab)
+            return
+        // Out of full screen first: the page must be its usual size.
+        if (t.browser.pageFullScreen) {
+            t.view.triggerWebAction(WebEngineView.ExitFullScreen)
+            pipLater.tab = t
+            pipLater.src = src
+            pipLater.restart()
+            return
+        }
+        closePip(false)
+        const at = t.url
+        t.pip.take(src, function (shape) {
+            if (!t.browser || t.url !== at || app.pipTab) {
+                t.pip.putBack()
+                return
+            }
+            if (!shape) {
+                t.browser.showNotice("No video was found on this page")
+                return
+            }
+            // A window tells the desktop its name when it's made.
+            Pip.nameWindows(true)
+            const w = pipComponent.createObject(null, { app: app, shape: Qt.size(shape.width, shape.height) })
+            const size = w.sizeFor(Prefs.values.pipSize)
+            w.width = size.width
+            w.height = size.height
+            w.tab = t
+            t.pip.resize(w.width, w.height)
+            app.pipWindow = w
+            app.pipTab = t
+            t.view.parent = w.holder
+            w.takeKeys()
+            w.show()
+            Pip.nameWindows(false)
+            Pip.keepAbove()
+            w.refresh()
+            if (Backend.debugConsole())
+                console.log("[pip] open", shape.width + "x" + shape.height, "in", w.width + "x" + w.height)
+        })
+    }
+    property Timer pipLater: Timer {
+        property var tab: null
+        property string src
+        interval: 400
+        onTriggered: {
+            if (tab && tab.browser && !tab.browser.pageFullScreen)
+                app.openPip(tab, src)
+            tab = null
+        }
+    }
+    // Puts the page back in its tab: paused, or playing on there; show: and
+    // brings that tab to the front.
+    function closePip(pause, show) {
+        const t = pipTab, w = pipWindow
+        if (!t)
+            return
+        if (pause)
+            t.pip.act("pause")
+        t.pip.putBack()
+        t.view.parent = t.pageFrame()
+        pipTab = null
+        pipWindow = null
+        w.tab = null
+        w.visible = false
+        Qt.callLater(() => w.destroy())
+        if (Backend.debugConsole())
+            console.log("[pip] closed", pause ? "paused" : "")
+        if (show) {
+            t.browser.activate(t)
+            t.browser.raise()
+            t.browser.requestActivate()
+        }
+    }
+    // The tab closes, or goes to another page.
+    function pipTabGone(t) {
+        if (t && t === pipTab)
+            closePip(false)
+    }
+
     // A site's notification was clicked: show a tab of that site, in the
     // window used last if it has one.
     function showSite(origin) {
@@ -683,6 +771,8 @@ QtObject {
     }
     function windowClosing(w) {
         const lastNormal = w.ordinary && windows.filter(x => x !== w && x.ordinary).length === 0
+        if (pipTab && pipTab.browser === w)
+            closePip(false)
         windows = windows.filter(x => x !== w)
         // The last normal window's tabs are what "continue where you left
         // off" opens; another window that closes just leaves the session.

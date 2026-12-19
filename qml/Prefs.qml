@@ -44,6 +44,8 @@ QtObject {
         // Reader view: its text size (the view's zoom) and font, "sans" or "serif".
         property real readerZoom: 1.0
         property string readerFont: "sans"
+        // Picture-in-picture: the longer side of its window (PipWindow).
+        property int pipSize: 480
         // Global Privacy Control: tells sites not to sell or share your data.
         property bool gpc: true
         // Cookies of other sites inside a page (trackers, mostly) are refused,

@@ -112,6 +112,7 @@ Window {
             return
         if (!t.isNewTab && !privateMode)
             closedTabs = closedTabs.concat([t.url]).slice(-25)
+        app.pipTabGone(t)
         const list = tabs.slice()
         list.splice(i, 1)
         tabs = list
@@ -674,7 +675,7 @@ Window {
     }
 
     function openFind() {
-        if (currentTab && !currentTab.isNewTab)
+        if (currentTab && !currentTab.isNewTab && !currentTab.inPip)
             findBar.open()
     }
     function findResult(result) { findBar.result(result) }
@@ -810,9 +811,21 @@ Window {
         onTriggered: if (!win.previewWanted) tabPreview.tab = null
     }
 
+    // ---- picture-in-picture (Main.openPip): the tab's video in a little
+    // window above the others. src: the video meant, if one was pointed at.
+    function togglePip(src) {
+        const t = currentTab
+        if (!t || t.isNewTab)
+            return
+        if (t.inPip)
+            app.closePip(false)
+        else
+            app.openPip(t, src || "")
+    }
+
     // ---- screenshots (ScreenshotOverlay)
     function takeScreenshot() {
-        if (currentTab)
+        if (currentTab && !currentTab.inPip)
             screenshotOverlay.start(currentTab)
     }
 
@@ -846,6 +859,8 @@ Window {
                        { text: "Save image", icon: "download", action: () => v.triggerWebAction(WebEngineView.DownloadImageToDisk) },
                        sep)
         }
+        if (request.mediaType === ContextMenuRequest.MediaTypeVideo)
+            items.push({ text: "Picture-in-picture", icon: "pip", action: () => togglePip(media) }, sep)
         // A word the spell checker doesn't know: what it may be, or a word to keep.
         const misspelled = request.misspelledWord
         if (Backend.debugConsole() && request.isContentEditable)
@@ -1557,6 +1572,7 @@ Window {
     Shortcut { sequences: ["Ctrl+Shift+R", "Shift+F5"]; onActivated: if (win.view) win.view.triggerWebAction(WebEngineView.ReloadAndBypassCache) }
     Shortcut { sequence: "Ctrl+D"; enabled: !win.siteApp; onActivated: win.bookmarkPage() }
     Shortcut { sequences: ["F9", "Ctrl+Alt+R"]; onActivated: win.toggleReader() }
+    Shortcut { sequence: "Ctrl+Alt+P"; onActivated: win.togglePip() }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.takeScreenshot() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
     Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.togglePanel("bookmarks") }
@@ -1615,7 +1631,18 @@ Window {
             if (!target)
                 return
         }
-        if (action === "openPrivate") {
+        // pip.<action> acts on picture-in-picture's window; pipShot:<file>
+        // saves what it shows.
+        if (action.startsWith("pip.")) {
+            target = app.pipWindow
+            action = action.substring(4)
+            if (!target)
+                return
+        }
+        if (action === "pipShot") {
+            if (app.pipWindow)
+                app.pipWindow.contentItem.grabToImage(result => result.saveToFile(step.argument))
+        } else if (action === "openPrivate") {
             app.newWindow([step.argument], true)
         } else if (action === "openWindow") {
             app.newWindow(step.argument ? [step.argument] : [], false)
@@ -1649,6 +1676,8 @@ Window {
             Gna.sendText(step.argument)
         } else if (action === "gnaFile") {
             console.log("[gna] file", Gna.sendFile(step.argument) || "sent")
+        } else if (action === "moveToNewWindow") {
+            app.moveTabToNewWindow(target.currentTab, target)
         } else if (action === "openSiteApp") {
             app.openSiteApp(SiteApps.list[n] ? SiteApps.list[n].id : "")
         } else if (action === "appMenu") {
@@ -1671,7 +1700,8 @@ Window {
             const p = step.argument.split(",").map(Number)
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
         } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate", "togglePin", "showTabSearch",
-                    "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader", "takeScreenshot"].indexOf(action) >= 0) {
+                    "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader", "takeScreenshot", "togglePip",
+                    "openInNewTab"].indexOf(action) >= 0) {
             target[action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
         } else {
             console.warn("HERMOD_TEST_STEPS: unknown action", step.action)
