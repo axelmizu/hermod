@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark light">
+<title>{{title}}</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="gna.css">
+<script type="module" src="gna.js"></script>
+</head>
+<body>
+<header>
+  <h1>{{title}}</h1>
+  <p id="status" role="status">Connecting…</p>
+  <button id="leave" class="quiet" hidden>Disconnect</button>
+</header>
+<main id="setup" hidden>
+  <h2 id="setup-title"></h2>
+  <p id="setup-text"></p>
+  <button id="again" hidden>Try again</button>
+</main>
+<main id="chat" hidden>
+  <p id="empty">Send a link, a note or a file. It shows up in Hermod, and what you send from there shows up here.</p>
+  <ol id="messages"></ol>
+</main>
+<footer id="composer" hidden>
+  <label id="attach" title="Send files"><input id="files" type="file" multiple><span aria-hidden="true">+</span><span class="hidden">Send files</span></label>
+  <textarea id="text" rows="1" maxlength="60000" placeholder="Link or note" aria-label="Link or note"></textarea>
+  <button id="send">Send</button>
+</footer>
+<div id="toast" role="alert" hidden></div>
+<noscript><p>This page needs JavaScript.</p></noscript>
+</body>
+</html>
