@@ -373,12 +373,6 @@ QString Backend::localPath(const QString &url) const
     return QUrl(url).toLocalFile();
 }
 
-void Backend::clearCookies(QObject *profile) const
-{
-    if (auto *p = qobject_cast<QQuickWebEngineProfile *>(profile))
-        p->cookieStore()->deleteAllCookies();
-}
-
 bool Backend::isDefaultBrowser() const
 {
     QProcess p;

@@ -32,6 +32,9 @@ phones that come in from elsewhere through a VPN. Picture-in-picture
 (Ctrl+Alt+P) puts a page's video in a little window that stays above the
 others while you do something else. Pages and selected text can be translated
 between 58 languages on your own computer: the text is never sent anywhere.
+Hermod warns you before known scam and malware sites, with lists it checks on
+your computer, and signs in with security keys. You choose what browsing data
+to clear and how far back, and typing `w bridges` searches Wikipedia.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -66,14 +69,16 @@ This installs `valkyrie-browser`, the `hermod` alias, the desktop entry
 `org.valkyrieos.Browser.desktop`, a hidden one for picture-in-picture's window, and the icon. In ValkyrieOS, install the
 `hermod-browser` package instead.
 
-Hermod has no scam-site check like Firefox's Safe Browsing, so keep another
-browser for banking. See [DESIGN.md](DESIGN.md) for how it works and what
+Hermod's lists of scam sites catch less than Firefox's Safe Browsing, so keep
+another browser for banking. See [DESIGN.md](DESIGN.md) for how it works and what
 Qt WebEngine's extension support can and can't do.
 
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE). The ad-blocking filter lists are
-AdGuard's (GPL-3.0); Hermod downloads them at run time and doesn't ship them.
+AdGuard's (GPL-3.0), the lists of scam and malware sites are Phishing.Database's
+(MIT) and the URLhaus filter's (CC0); Hermod downloads them at run time and
+doesn't ship them.
 Reader view uses Mozilla's [Readability](https://github.com/mozilla/readability)
 0.6.0, unchanged in `data/readability` (Apache License 2.0, Copyright (c) 2010
 Arc90 Inc; see [its license](data/readability/LICENSE.md)).

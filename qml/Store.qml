@@ -225,12 +225,25 @@ QtObject {
         db().transaction(function (tx) { tx.executeSql("DELETE FROM history WHERE url = ?", [url]) })
         historyVersion++
     }
-    function clearHistory() {
+    // since: pages last opened at or after it (ms since 1970); 0 for all of
+    // them, and the saved session. Returns how many pages were forgotten.
+    function clearHistory(since) {
+        let count = 0
         db().transaction(function (tx) {
-            tx.executeSql("DELETE FROM history")
-            tx.executeSql("DELETE FROM session")
+            if (since > 0) {
+                count = tx.executeSql("DELETE FROM history WHERE last >= ?", [since]).rowsAffected
+            } else {
+                count = tx.executeSql("DELETE FROM history").rowsAffected
+                tx.executeSql("DELETE FROM session")
+            }
         })
         historyVersion++
+        return count
+    }
+    function inHistory(url) {
+        let found = false
+        db().readTransaction(function (tx) { found = tx.executeSql("SELECT 1 FROM history WHERE url = ?", [url]).rows.length > 0 })
+        return found
     }
 
     // ---- bookmarks, in folders. Folder 0 is the top: what's in it is on

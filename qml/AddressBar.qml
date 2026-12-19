@@ -48,7 +48,12 @@ Rectangle {
             popup.close()
             return
         }
+        // A search shortcut comes first; the same words as an ordinary search
+        // are right below it.
         const out = [{ kind: "go", text: t, url: Backend.inputToUrl(t, Prefs.searchTemplate()) }]
+        const shortcut = Prefs.shortcutFor(t)
+        if (shortcut)
+            out.unshift({ kind: "shortcut", text: shortcut.query, url: shortcut.url, name: shortcut.name })
         for (const r of Store.suggestions(t, 6))
             out.push({ kind: r.bookmark ? "bookmark" : "history", text: r.title || r.url, url: r.url })
         suggestions = out
@@ -270,7 +275,7 @@ Rectangle {
                         spacing: 10
                         Icon {
                             name: modelData.kind === "bookmark" ? "star" : modelData.kind === "history" ? "history"
-                                : parent.parent.isSearch ? "search" : "globe"
+                                : parent.parent.isSearch || modelData.kind === "shortcut" ? "search" : "globe"
                             filled: modelData.kind === "bookmark"
                             size: 14
                             color: modelData.kind === "bookmark" ? Theme.accent : Theme.subtext
@@ -286,7 +291,8 @@ Rectangle {
                         Text {
                             Layout.maximumWidth: popup.availableWidth * 0.45
                             elide: Text.ElideRight
-                            text: modelData.kind !== "go" ? Backend.displayUrl(modelData.url)
+                            text: modelData.kind === "shortcut" ? "Search " + modelData.name
+                                : modelData.kind !== "go" ? Backend.displayUrl(modelData.url)
                                 : parent.parent.isSearch ? "Search with " + Prefs.engine().name : "Go to the site"
                             color: Theme.subtext
                             font.pixelSize: Theme.px(11)

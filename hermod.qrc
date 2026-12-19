@@ -39,6 +39,10 @@
         <file>qml/DevTools.qml</file>
         <file>qml/ImportView.qml</file>
         <file>qml/HttpsWarning.qml</file>
+        <file>qml/ScamWarning.qml</file>
+        <file>qml/ClearDataView.qml</file>
+        <file>qml/ShortcutsView.qml</file>
+        <file>qml/SecurityKeyDialog.qml</file>
         <file>qml/PermissionsView.qml</file>
         <file>qml/TabSearch.qml</file>
         <file>qml/BookmarkEditor.qml</file>
@@ -70,6 +74,7 @@
         <file alias="readability/Readability-readerable.js">data/readability/Readability-readerable.js</file>
         <file alias="passwords/passwords.js">data/passwords.js</file>
         <file alias="pip/pip.js">data/pip.js</file>
+        <file alias="scam/wellknown.txt">data/wellknown.txt</file>
         <file alias="translate/pairs.txt">data/translate/pairs.txt</file>
         <file alias="translate/page.js">data/translate/page.js</file>
         <file alias="translate/engine.html">data/translate/engine.html</file>

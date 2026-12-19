@@ -27,6 +27,14 @@ public:
     // Deletes the cookies of host's site (example.com and every
     // sub.example.com) from profile; returns how many.
     Q_INVOKABLE int clearCookies(QObject *profile, const QString &host);
+    // Deletes the cookies made at or after since (ms since 1970; 0: all of
+    // them) and returns how many, or -1 if their times can't be read.
+    Q_INVOKABLE int clearCookiesSince(QObject *profile, double since);
+    // A cookie (without its value) and when it was made, ms since 1970.
+    struct Made { QNetworkCookie cookie; qint64 time; };
+    // The cookies in a copy of Chromium's cookie file. False if it can't be read.
+    static bool readCookies(const QString &file, QList<Made> *cookies);
+    static QString cookieKey(const QNetworkCookie &cookie);
     // The site a host belongs to: its registrable domain (www.bbc.co.uk ->
     // bbc.co.uk); an address or a name without one stays as it is.
     Q_INVOKABLE static QString siteOf(const QString &host);
@@ -36,7 +44,11 @@ public:
     static bool refuse(bool blocked, bool thirdParty, const QString &firstPartyHost, const QSet<QString> &allowedSites);
 
 private:
-    QHash<QQuickWebEngineProfile *, QList<QNetworkCookie>> m_cookies;
+    bool allCookies(QQuickWebEngineProfile *profile, QList<Made> *cookies) const;
+
+    // Cookies made, and the keys of those deleted, since Hermod started.
+    QHash<QQuickWebEngineProfile *, QList<Made>> m_cookies;
+    QHash<QQuickWebEngineProfile *, QSet<QString>> m_gone;
     std::atomic<bool> m_blocked { true };
     QMutex m_lock; // m_allowed is read from the network side
     QSet<QString> m_allowed;
