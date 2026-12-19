@@ -40,6 +40,8 @@ Notifier::~Notifier()
     // Their pages are gone with Hermod: nothing would answer a click.
     QList<uint> ids = m_shown.keys();
     ids += m_downloads.keys();
+    if (m_phone != 0)
+        ids += m_phone;
     for (const uint id : std::as_const(ids)) {
         QDBusMessage call = QDBusMessage::createMethodCall(service, path, interface, QStringLiteral("CloseNotification"));
         call << id;
@@ -145,8 +147,44 @@ void Notifier::downloadFinished(const QString &filePath, bool ok, const QString 
     });
 }
 
+void Notifier::fromPhone(const QString &title, const QString &text)
+{
+    // Some services read HTML in the text; it's shown as it was written.
+    auto *asking = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(
+            QDBusMessage::createMethodCall(service, path, interface, QStringLiteral("GetCapabilities"))), this);
+    connect(asking, &QDBusPendingCallWatcher::finished, this, [this, asking, title, text] {
+        asking->deleteLater();
+        const QDBusPendingReply<QStringList> can = *asking;
+        const bool markup = !can.isError() && can.value().contains(QStringLiteral("body-markup"));
+        showFromPhone(title, markup ? text.toHtmlEscaped() : text);
+    });
+}
+
+void Notifier::showFromPhone(const QString &title, const QString &body)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(service, path, interface, QStringLiteral("Notify"));
+    call << QStringLiteral("Hermod") << m_phone << QStringLiteral("org.valkyrieos.Browser") << title << body
+         << QStringList { QStringLiteral("default"), QStringLiteral("Show") }
+         << QVariantMap { { QStringLiteral("desktop-entry"), QStringLiteral("org.valkyrieos.Browser") },
+                          { QStringLiteral("category"), QStringLiteral("im.received") } }
+         << int(-1);
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        const QDBusPendingReply<uint> reply = *watcher;
+        if (reply.isError())
+            qWarning("Hermod: the phone's notification couldn't be shown: %s", qPrintable(reply.error().message()));
+        else
+            m_phone = reply.value();
+    });
+}
+
 void Notifier::actionInvoked(uint id, const QString &action)
 {
+    if (id != 0 && id == m_phone) {
+        emit phoneClicked();
+        return;
+    }
     if (m_downloads.contains(id)) {
         const auto [file, finished] = m_downloads.value(id);
         emit downloadAction(file, action == QLatin1String("folder") ? QStringLiteral("folder")
@@ -163,6 +201,8 @@ void Notifier::actionInvoked(uint id, const QString &action)
 void Notifier::notificationClosed(uint id, uint /*reason*/)
 {
     m_downloads.remove(id);
+    if (id == m_phone)
+        m_phone = 0;
     const Shown shown = m_shown.value(id);
     if (!shown.notification)
         return;

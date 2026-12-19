@@ -294,20 +294,21 @@ void Gna::removeDevice(const QString &id)
     if (m_devices.remove(id) == 0)
         return;
     query(str("DELETE FROM devices WHERE id = ?"), { id });
-    forget(id);
+    // Told now: later it may find nothing listening.
+    forget(id, "removed");
     if (m_pairing.device == id)
         stopPairing();
     listen();
     emit changed();
 }
 
-void Gna::forget(const QString &device)
+void Gna::forget(const QString &device, const char *why)
 {
     m_sessions.removeIf([&device](const std::pair<const QByteArray &, Session &> &s) { return s.second.device == device; });
     const QList<Waiting> waiting = std::exchange(m_waiting, {});
     for (const Waiting &w : waiting) {
         if (w.device == device)
-            w.answer({ { str("error"), str("session") } }, {});
+            w.answer({ { str("error"), str(why) } }, {});
         else
             m_waiting.append(w);
     }
@@ -549,7 +550,7 @@ void Gna::api(const QString &id, const QByteArray &sealed, const GnaServer::Repl
     if (pairing && !m_pairing.newKey.isEmpty() && GnaWire::open(m_pairing.newKey, sealed, fromPhone, &packet)) {
         const QByteArray key = m_pairing.newKey;
         const QString name = m_devices.contains(id) ? m_devices.value(id).name : line(packet.head.value(str("name")).toString(), 40);
-        forget(id);
+        forget(id, "session");
         m_devices.insert(id, { name.isEmpty() ? str("Phone") : name, key, QDateTime::currentDateTime() });
         query(str("INSERT OR REPLACE INTO devices (id, name, key, seen) VALUES (?, ?, ?, ?)"),
               { id, m_devices.value(id).name, key, QDateTime::currentMSecsSinceEpoch() });

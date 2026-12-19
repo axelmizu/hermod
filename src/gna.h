@@ -149,7 +149,8 @@ private:
     void request(const QString &device, const QString &op, const GnaWire::Packet &packet, const Answer &answer);
     void upload(const QString &device, const QString &op, const GnaWire::Packet &packet, const Answer &answer);
     void poll(const QString &device, qint64 since, const Answer &answer);
-    void forget(const QString &device);
+    // why: what its held requests are told.
+    void forget(const QString &device, const char *why);
 
     // uid: the phone's own id for it, so sending again after a lost answer
     // doesn't make two.

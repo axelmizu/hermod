@@ -8,6 +8,7 @@
 #include "backend.h"
 #include "desktopapps.h"
 #include "firefoxlogins.h"
+#include "gna.h"
 #include "importer.h"
 #include "mpris.h"
 #include "notifier.h"
@@ -264,6 +265,7 @@ int main(int argc, char *argv[])
 
     Profiles profiles(profile);
     SiteApps siteApps(profile);
+    Gna gna(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), backend.downloadsDir());
     AdBlocker adblock;
     Notifier notifier;
     Printer printer;
@@ -277,6 +279,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Backend", &backend);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Profiles", &profiles);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SiteApps", &siteApps);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Gna", &gna);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "AdBlock", &adblock);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Notifier", &notifier);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Printer", &printer);

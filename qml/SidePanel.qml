@@ -2,6 +2,7 @@
 // settings and the pages they open.
 import QtQuick
 import QtQuick.Layouts
+import Hermod
 
 Rectangle {
     id: panel
@@ -16,7 +17,8 @@ Rectangle {
         "import": "Import from another browser", "permissions": "Site permissions",
         "passwords": "Passwords",
         "profiles": "Profiles",
-        "siteapps": "Site apps"
+        "siteapps": "Site apps",
+        "gna": Gna.title
     })
 
     onPageChanged: if (page !== "") shownPage = page
@@ -75,7 +77,8 @@ Rectangle {
                            : panel.shownPage === "permissions" ? permissionsView
                            : panel.shownPage === "passwords" ? passwordsView
                            : panel.shownPage === "profiles" ? profilesView
-                           : panel.shownPage === "siteapps" ? siteAppsView : null
+                           : panel.shownPage === "siteapps" ? siteAppsView
+                           : panel.shownPage === "gna" ? gnaView : null
         }
     }
 
@@ -91,4 +94,5 @@ Rectangle {
     Component { id: passwordsView; PasswordsView { browser: panel.browser } }
     Component { id: profilesView; ProfilesView { browser: panel.browser } }
     Component { id: siteAppsView; SiteAppsView { browser: panel.browser } }
+    Component { id: gnaView; GnaView { browser: panel.browser } }
 }

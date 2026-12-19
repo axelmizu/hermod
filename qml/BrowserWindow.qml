@@ -755,7 +755,16 @@ Window {
     // is used or closed. A short message over one with a button hides it
     // only for a moment.
     // A notice with an action stays until it's closed, unless brief.
-    function showNotice(message, actionText, action, brief) {
+    // Something for the phone (Gna). It waits there until the phone's page is open.
+    readonly property bool hasPhone: Gna.devices.length > 0 && !privateMode
+    function sendToPhone(text) {
+        const ok = Gna.sendText(text)
+        showNotice(!ok ? "That's too long to send" : Gna.devices.some(d => d.online) ? "Sent to your phone"
+                       : "Your phone gets it when you open " + Gna.title + " there", "", null, true)
+    }
+    // second: another button, { text, action }, beside a brief notice's own.
+    function showNotice(message, actionText, action, brief, second) {
+        notice.second = second || null
         if (!action && notice.action && !notice.brief && notice.opacity > 0)
             notice.waiting = { message: noticeText.text, actionText: notice.actionText, action: notice.action }
         else if (action)
@@ -820,7 +829,10 @@ Window {
             items.push({ text: "Open link in new tab", icon: "plus", action: () => openInNewTab(link, true) },
                        { text: "Open link in new window", icon: "window", action: () => app.newWindow([link], false) },
                        { text: "Open link in private window", icon: "private", action: () => app.newWindow([link], true) },
-                       { text: "Copy link address", icon: "copy", action: () => v.triggerWebAction(WebEngineView.CopyLinkToClipboard) },
+                       { text: "Copy link address", icon: "copy", action: () => v.triggerWebAction(WebEngineView.CopyLinkToClipboard) })
+            if (hasPhone && /^https?:/i.test(link))
+                items.push({ text: "Send link to phone", icon: "phone", action: () => sendToPhone(link) })
+            items.push(
                        { text: "Add link to reading list", icon: "glasses", enabled: Store.recordable(link),
                          action: () => addToReadingList(link, request.linkText.trim()) },
                        { text: "Download link", icon: "download", action: () => v.triggerWebAction(WebEngineView.DownloadLinkToDisk) },
@@ -867,6 +879,8 @@ Window {
             items.push({ text: "Copy", icon: "copy", action: () => v.triggerWebAction(WebEngineView.Copy) },
                        { text: "Search " + Prefs.engine().name + " for “" + shown + "”", icon: "search",
                          action: () => openInNewTab(Backend.searchUrl(selection, Prefs.searchTemplate()), false) })
+            if (hasPhone)
+                items.push({ text: "Send “" + shown + "” to phone", icon: "phone", action: () => sendToPhone(selection) })
         }
         if (link === "" && media === "" && selection === "" && !request.isContentEditable) {
             items.push({ text: "Back", icon: "back", enabled: v.canGoBack, action: () => v.goBack() },
@@ -875,6 +889,7 @@ Window {
                        sep,
                        { text: "Add page to reading list", icon: "glasses", enabled: Store.recordable(tab.url),
                          action: () => addToReadingList(tab.url, tab.title) },
+                       { text: "Send page to phone", icon: "phone", enabled: hasPhone && /^https?:/i.test(tab.url), action: () => sendToPhone(tab.url) },
                        { text: "Take a screenshot", icon: "camera", action: () => takeScreenshot() },
                        { text: "Print…", icon: "file", action: () => printPage(tab) },
                        { text: "Save page as PDF", icon: "file", action: () => savePdf() },
@@ -1090,6 +1105,23 @@ Window {
                                 width: parent.width * win.app.downloadProgress
                                 color: Theme.accent
                             }
+                        }
+                    }
+                    IconButton {
+                        visible: win.hasPhone
+                        icon: "phone"
+                        checked: win.panelPage === "gna"
+                        tip: Gna.title + ": your phone"
+                        onClicked: win.togglePanel("gna")
+                        Rectangle {
+                            visible: Gna.unread > 0
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 5
+                            width: 8
+                            height: 8
+                            radius: 4
+                            color: Theme.accent
                         }
                     }
                     IconButton {
@@ -1341,6 +1373,7 @@ Window {
     // Short messages at the bottom ("Bookmarked", downloads, …)
     Rectangle {
         id: notice
+        property var second: null
         property string actionText: ""
         property var action: null
         property var waiting: null
@@ -1363,9 +1396,21 @@ Window {
             spacing: 10
             Text {
                 id: noticeText
+                textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.text
                 font.pixelSize: Theme.px(13)
+            }
+            Btn {
+                visible: notice.action !== null && notice.second !== null
+                anchors.verticalCenter: parent.verticalCenter
+                text: notice.second ? notice.second.text : ""
+                onClicked: {
+                    const act = notice.second.action
+                    notice.action = null
+                    notice.opacity = 0
+                    act()
+                }
             }
             Btn {
                 visible: notice.action !== null
@@ -1593,6 +1638,13 @@ Window {
         } else if (action === "nameGroup") {
             const p = step.argument.split(",")
             target.changeGroup(Number(p[0]), { name: p[1] })
+        } else if (action === "gnaPair") {
+            Gna.startPairing()
+            console.log("[gna] code", Gna.pairing.url)
+        } else if (action === "gnaText") {
+            Gna.sendText(step.argument)
+        } else if (action === "gnaFile") {
+            console.log("[gna] file", Gna.sendFile(step.argument) || "sent")
         } else if (action === "openSiteApp") {
             app.openSiteApp(SiteApps.list[n] ? SiteApps.list[n].id : "")
         } else if (action === "appMenu") {

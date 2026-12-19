@@ -516,6 +516,36 @@ QtObject {
         }
     }
 
+    // ---- Gna: what the phone sends
+
+    function showGna() {
+        const w = lastNormalWindow || newWindow([], false)
+        w.panelPage = "gna"
+        w.raise()
+        w.requestActivate()
+    }
+    property Connections gnaConnections: Connections {
+        target: Gna
+        function onReceived(message) {
+            if (Backend.debugConsole())
+                console.log("[gna] received", message.kind, message.kind === "file" ? message.name : message.text.length + " characters")
+            // Not over the list that shows it already.
+            if (app.windows.some(w => w.active && w.panelPage === "gna"))
+                return
+            Notifier.fromPhone("From " + message.from, message.kind === "file" ? message.name : message.text.substring(0, 300))
+        }
+        function onPaired(name) {
+            if (Backend.debugConsole())
+                console.log("[gna] connected", name)
+            if (app.lastNormalWindow)
+                app.lastNormalWindow.showNotice(name + " is connected", "", null, true)
+        }
+    }
+    property Connections phoneNotifications: Connections {
+        target: Notifier
+        function onPhoneClicked() { app.showGna() }
+    }
+
     // ---- windows
 
     function newWindow(urls, isPrivate) {

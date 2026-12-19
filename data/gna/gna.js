@@ -86,6 +86,8 @@ async function ask(op, head, body, signal) {
     if (!session)
       await hello()
     const r = await exchange(me, { ...head, op, s: session, id: hex(random(8)) }, body, signal)
+    if (r.error === 'removed')
+      throw Object.assign(new Error('removed'), { refused: true, removed: true })
     if (r.error !== 'session' || i > 0)
       return r
     session = ''       // Hermod was started again
@@ -148,7 +150,7 @@ async function start() {
 }
 async function follow() {
   let pause = 1000
-  for (;;) {
+  while (me) {
     try {
       if (!session)
         await hello()
@@ -162,9 +164,15 @@ async function follow() {
       rev = r.rev
       take(r.messages || [])
     } catch (e) {
+      if (!me)
+        return               // disconnected here meanwhile
       if (e.refused) {
         session = ''
-        return setup('This phone isn’t connected any more', 'In Hermod, open the menu, choose ' + document.title + ' and scan a new code.', true)
+        messages.clear()
+        $('messages').replaceChildren()
+        if (e.removed)
+          keep(null)
+        return setup('This phone isn’t connected any more', 'In Hermod, open the menu, choose ' + document.title + ' and scan a new code.', !e.removed)
       }
       if (reading && reading.woken)
         continue
@@ -476,13 +484,24 @@ $('files').addEventListener('change', () => {
   $('files').value = ''
 })
 $('again').addEventListener('click', () => location.reload())
+// A code scanned into this very tab only changes what's after the #.
+window.addEventListener('hashchange', () => location.reload())
 $('leave').addEventListener('click', async () => {
   if (!confirm('Disconnect this phone? To connect it again you scan a new code.'))
     return
   try {
     await ask('leave', {})
   } catch { /* Hermod can also remove it */ }
+  // No loading again: without a phone to wait for, Hermod may not answer.
   keep(null)
-  location.reload()
+  me = null
+  session = ''
+  messages.clear()
+  outbox.length = 0
+  $('messages').replaceChildren()
+  wake()
+  if (reading)
+    reading.abort()
+  setup('This phone is disconnected', 'To connect it again, open the menu in Hermod, choose ' + document.title + ' and scan the code it shows.')
 })
 start()

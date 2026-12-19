@@ -317,7 +317,17 @@ int main(int argc, char **argv)
     gna->setOn(true);
     gna->clear();
     check(gna->messages().isEmpty() && gna->port() == port, "cleared");
+    again.hello();
+    QString news;
+    const QByteArray held = GnaWire::seal(again.key, { { { s("op"), s("poll") }, { s("s"), again.session }, { s("id"), s("held-poll") }, { s("since"), 1 << 30 } }, {} }, "gna1 phone");
+    gna->handle({ "POST", "/api/" + phone.id.toLatin1(), held }, [&](const GnaServer::Answer &a) {
+        GnaWire::Packet p;
+        GnaWire::open(again.key, a.body, "gna1 hermod" + held.left(12), &p);
+        news = p.head.value(s("error")).toString();
+    });
+    check(news.isEmpty(), "a phone is waiting");
     gna->removeDevice(phone.id);
+    check(news == s("removed"), "it hears that it was removed", news);
     again.hello();
     check(again.status == 403 && gna->port() == 0 && gna->devices().isEmpty(), "disconnected: refused, and nothing listens");
     gna->startPairing();
