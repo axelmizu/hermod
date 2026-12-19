@@ -36,6 +36,8 @@ PermissionsView 1.0 PermissionsView.qml
 TabSearch 1.0 TabSearch.qml
 BookmarkEditor 1.0 BookmarkEditor.qml
 BookmarkDragArea 1.0 BookmarkDragArea.qml
+PasswordBar 1.0 PasswordBar.qml
+PasswordsView 1.0 PasswordsView.qml
 ReadingListView 1.0 ReadingListView.qml
 ReaderView 1.0 ReaderView.qml
 ScreenshotOverlay 1.0 ScreenshotOverlay.qml

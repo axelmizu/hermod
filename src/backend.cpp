@@ -9,6 +9,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QTimer>
+#include <QMimeData>
 #include <QImage>
 #include <QMouseEvent>
 
@@ -597,6 +599,39 @@ QString Backend::readerScript(const QString &name) const
     static const QString readerable = load(":/readability/Readability-readerable.js");
     static const QString readability = load(":/readability/Readability.js");
     return name == QLatin1String("readerable") ? readerable : name == QLatin1String("readability") ? readability : QString();
+}
+
+void Backend::copyText(const QString &text, bool secret) const
+{
+    auto *data = new QMimeData;
+    data->setText(text);
+    if (secret)
+        data->setData(QStringLiteral("x-kde-passwordManagerHint"), QByteArrayLiteral("secret"));
+    QClipboard *clipboard = QGuiApplication::clipboard();
+    clipboard->setMimeData(data);
+    if (!secret)
+        return;
+    QTimer::singleShot(60000, clipboard, [clipboard, text] {
+        if (clipboard->ownsClipboard() && clipboard->text() == text)
+            clipboard->clear();
+    });
+}
+
+QString Backend::passwordScript() const
+{
+    static const QString script = [] {
+        QString out;
+        for (const char *path : { ":/qtwebchannel/qwebchannel.js", ":/passwords/passwords.js" }) {
+            QFile f(QString::fromLatin1(path));
+            if (!f.open(QIODevice::ReadOnly)) {
+                qWarning("Saved passwords: %s is missing", path);
+                return QString();
+            }
+            out += QString::fromUtf8(f.readAll()) + QLatin1Char('\n');
+        }
+        return out;
+    }();
+    return script;
 }
 
 QString Backend::readerPage(const QVariantMap &article, const QVariantMap &look) const
