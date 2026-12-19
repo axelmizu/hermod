@@ -682,3 +682,61 @@ keyring on a test bus (open, closed and refused): forms, script-driven
 logins, email first, sign-up, changing a password, Never here, private
 windows, the setting off, and import with a wrong and a right Primary
 Password.
+
+## Tab groups, tabs down the side, profiles, site apps (0.1.9)
+
+**Tab groups** (BrowserWindow's groups and stripItems, TabGroupChip,
+TabGroupEditor): a tab has its group's id, and a group's tabs are always
+beside each other. What the strip shows is worked out from the two: a group's
+name, then its tabs unless it's folded away. One function, placeItem, decides
+what a drop means. A tab joins a group when it's put on its name, right after
+the name or between two of its tabs, and leaves its own when it's put past
+them. A whole group never lands inside another. Pinned tabs aren't in groups.
+The open tab is never folded away: folding its group opens the nearest tab
+outside. A link's new tab joins the group it came from; Ctrl+T's doesn't.
+Groups are saved with the session (a tabgroup column, added to older
+databases).
+
+**Tabs down the side** (TabSidebar, Prefs.verticalTabs): TabStrip is the same
+component in both directions. The title bar goes and the toolbar takes its
+place, with the window buttons. The sidebar can show only icons.
+
+**Profiles** (src/profiles.cpp, ProfilesView): each profile is a process of
+its own with its own application name, so Qt and Chromium keep its data,
+cache and settings in other folders (hermod-profile-<id>) and nothing can be
+shared by mistake. The first profile stays "hermod". The list is
+profiles.json in the first one's folder, changed under a lock. Each process
+has its own socket. A link from another program goes to the profile used last
+while that one runs, or else to the first. Deleting a profile deletes only
+the folders of a listed id, and never one that's open. Profiles keep things
+apart, but they are no protection from each other: all belong to the same
+user, and the key for saved passwords in the keyring is the same.
+
+**Site apps** (src/siteapps.cpp, src/desktopapps.cpp, SiteAppBar,
+SiteAppsView): an app is a .desktop file, org.valkyrieos.Browser.<id>, and
+those files are the only list. It opens with `--site-app ID`, in the profile
+it was installed from, so it has that profile's logins. Its windows have that
+name as their app id, which is how the desktop gives them their icon: Qt
+reads the name when a window is made, so it's set just around that. Its name,
+address and icon come from the web manifest (the address only if it's the
+same site's), or else the page. Icons are fetched without cookies, over https
+unless they're the page's own, and only PNG, JPEG, WebP and ICO are read,
+going by their first bytes. What the page shows as the icon is what's saved.
+
+An app's window has one page. Links that want a new tab open in a normal
+window, unless they're the same site's; pop-ups are windows of the app, which
+logins need. A plain link to another site stays, with the site's name in the
+title bar. App windows aren't in the session. If Hermod starts only as an app,
+the session, and whether the last run crashed, are left for the first normal
+window.
+
+Not done: moving tabs between profiles, notifications under an app's own
+name, SVG icons, opening links to an app's site in the app.
+
+Testing: tests/store-test saves and reads groups; tests/profiles-test and
+tests/siteapps-test cover names, ids, what's deleted, the menu entries, icons
+and downloads, with made-up homes and a small web server. Tried in Hermod
+itself with made-up pages: dragging tabs and groups in both directions,
+sessions with groups, two profiles side by side, installing, opening and
+removing an app, its links and pop-ups, and the app ids on a test Wayland
+desktop.

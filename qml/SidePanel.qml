@@ -14,7 +14,9 @@ Rectangle {
         "history": "History", "bookmarks": "Bookmarks", "readinglist": "Reading list",
         "downloads": "Downloads", "extensions": "Extensions", "adblock": "Ad blocking", "settings": "Settings",
         "import": "Import from another browser", "permissions": "Site permissions",
-        "passwords": "Passwords"
+        "passwords": "Passwords",
+        "profiles": "Profiles",
+        "siteapps": "Site apps"
     })
 
     onPageChanged: if (page !== "") shownPage = page
@@ -71,7 +73,9 @@ Rectangle {
                            : panel.shownPage === "settings" ? settingsView
                            : panel.shownPage === "import" ? importView
                            : panel.shownPage === "permissions" ? permissionsView
-                           : panel.shownPage === "passwords" ? passwordsView : null
+                           : panel.shownPage === "passwords" ? passwordsView
+                           : panel.shownPage === "profiles" ? profilesView
+                           : panel.shownPage === "siteapps" ? siteAppsView : null
         }
     }
 
@@ -85,4 +89,6 @@ Rectangle {
     Component { id: importView; ImportView { browser: panel.browser } }
     Component { id: permissionsView; PermissionsView { browser: panel.browser } }
     Component { id: passwordsView; PasswordsView { browser: panel.browser } }
+    Component { id: profilesView; ProfilesView { browser: panel.browser } }
+    Component { id: siteAppsView; SiteAppsView { browser: panel.browser } }
 }

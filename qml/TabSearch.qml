@@ -24,7 +24,7 @@ Popup {
     function show() {
         const out = []
         for (const w of browser.app.windows) {
-            if (w.privateMode !== browser.privateMode)
+            if (w.privateMode !== browser.privateMode || w.siteApp)
                 continue
             for (const t of w.tabs)
                 out.push({ tab: t, window: w, title: t.title, url: t.isNewTab ? "" : Backend.displayUrl(t.url),

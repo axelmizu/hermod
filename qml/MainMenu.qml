@@ -35,78 +35,95 @@ Popup {
         border.color: Theme.border
     }
 
-    contentItem: ColumnLayout {
-        spacing: 0
+    height: Math.min(implicitHeight, (browser ? browser.height : 800) - 100)
+    onOpened: rows.contentY = 0
 
-        MenuRow { Layout.fillWidth: true; icon: "plus"; text: "New tab"; shortcut: "Ctrl+T"; onTriggered: menu.run(() => menu.browser.newTab("")) }
-        MenuRow { Layout.fillWidth: true; icon: "window"; text: "New window"; shortcut: "Ctrl+N"; onTriggered: menu.run(() => menu.browser.app.newWindow([], false)) }
-        MenuRow { Layout.fillWidth: true; icon: "private"; text: "New private window"; shortcut: "Ctrl+Shift+N"; onTriggered: menu.run(() => menu.browser.app.newWindow([], true)) }
-        MenuRow { Layout.fillWidth: true; icon: "search"; text: "Search tabs"; shortcut: "Ctrl+Shift+A"; onTriggered: menu.run(() => menu.browser.showTabSearch()) }
-        Separator {}
+    contentItem: Flickable {
+        id: rows
+        implicitHeight: column.implicitHeight
+        contentHeight: column.implicitHeight
+        clip: true
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: rows.interactive ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
 
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 10
-            Layout.rightMargin: 4
-            implicitHeight: 34
-            spacing: 2
-            Text {
+        ColumnLayout {
+            id: column
+            width: rows.width
+            spacing: 0
+
+            MenuRow { Layout.fillWidth: true; icon: "plus"; text: "New tab"; shortcut: "Ctrl+T"; onTriggered: menu.run(() => menu.browser.newTab("")) }
+            MenuRow { Layout.fillWidth: true; icon: "window"; text: "New window"; shortcut: "Ctrl+N"; onTriggered: menu.run(() => menu.browser.app.newWindow([], false)) }
+            MenuRow { Layout.fillWidth: true; icon: "private"; text: "New private window"; shortcut: "Ctrl+Shift+N"; onTriggered: menu.run(() => menu.browser.app.newWindow([], true)) }
+            MenuRow { Layout.fillWidth: true; icon: "user"; text: "Profiles"; onTriggered: menu.run(() => menu.browser.togglePanel("profiles")) }
+            MenuRow { Layout.fillWidth: true; icon: "search"; text: "Search tabs"; shortcut: "Ctrl+Shift+A"; onTriggered: menu.run(() => menu.browser.showTabSearch()) }
+            Separator {}
+
+            RowLayout {
                 Layout.fillWidth: true
-                text: "Zoom"
-                color: Theme.text
-                font.pixelSize: Theme.px(13)
+                Layout.leftMargin: 10
+                Layout.rightMargin: 4
+                implicitHeight: 34
+                spacing: 2
+                Text {
+                    Layout.fillWidth: true
+                    text: "Zoom"
+                    color: Theme.text
+                    font.pixelSize: Theme.px(13)
+                }
+                IconButton { icon: "minus"; tip: "Zoom out (Ctrl+−)"; enabled: menu.tab && !menu.tab.isNewTab; onClicked: menu.browser.zoom(-1) }
+                Text {
+                    Layout.preferredWidth: 46
+                    horizontalAlignment: Text.AlignHCenter
+                    text: menu.tab ? Math.round(menu.tab.view.zoomFactor * 100) + "%" : "100%"
+                    color: Theme.text
+                    font.pixelSize: Theme.px(12)
+                }
+                IconButton { icon: "plus"; tip: "Zoom in (Ctrl++)"; enabled: menu.tab && !menu.tab.isNewTab; onClicked: menu.browser.zoom(1) }
+                Rectangle { implicitWidth: 1; implicitHeight: 18; color: Theme.alpha(Theme.border, 0.9) }
+                IconButton { icon: "expand"; tip: "Full screen (F11)"; onClicked: menu.run(() => menu.browser.toggleFullScreen()) }
             }
-            IconButton { icon: "minus"; tip: "Zoom out (Ctrl+−)"; enabled: menu.tab && !menu.tab.isNewTab; onClicked: menu.browser.zoom(-1) }
-            Text {
-                Layout.preferredWidth: 46
-                horizontalAlignment: Text.AlignHCenter
-                text: menu.tab ? Math.round(menu.tab.view.zoomFactor * 100) + "%" : "100%"
-                color: Theme.text
-                font.pixelSize: Theme.px(12)
-            }
-            IconButton { icon: "plus"; tip: "Zoom in (Ctrl++)"; enabled: menu.tab && !menu.tab.isNewTab; onClicked: menu.browser.zoom(1) }
-            Rectangle { implicitWidth: 1; implicitHeight: 18; color: Theme.alpha(Theme.border, 0.9) }
-            IconButton { icon: "expand"; tip: "Full screen (F11)"; onClicked: menu.run(() => menu.browser.toggleFullScreen()) }
-        }
-        // Dark mode for websites is the user's choice, site by site
-        // (or every site, in Settings).
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 10
-            Layout.rightMargin: 10
-            implicitHeight: 34
-            spacing: 10
-            visible: menu.tab ? !menu.tab.isNewTab : false
-            Icon { name: "moon"; size: 16; color: Theme.subtext }
-            Text {
+            // Dark mode for websites is the user's choice, site by site
+            // (or every site, in Settings).
+            RowLayout {
                 Layout.fillWidth: true
-                text: "Dark mode on this site"
-                color: Theme.text
-                font.pixelSize: Theme.px(13)
+                Layout.leftMargin: 10
+                Layout.rightMargin: 10
+                implicitHeight: 34
+                spacing: 10
+                visible: menu.tab ? !menu.tab.isNewTab : false
+                Icon { name: "moon"; size: 16; color: Theme.subtext }
+                Text {
+                    Layout.fillWidth: true
+                    text: "Dark mode on this site"
+                    color: Theme.text
+                    font.pixelSize: Theme.px(13)
+                }
+                ToggleSwitch {
+                    checked: menu.tab ? menu.tab.darkMode : false
+                    onToggled: menu.browser.toggleSiteDark()
+                }
             }
-            ToggleSwitch {
-                checked: menu.tab ? menu.tab.darkMode : false
-                onToggled: menu.browser.toggleSiteDark()
-            }
+            Separator {}
+
+            MenuRow { Layout.fillWidth: true; icon: "history"; text: "History"; shortcut: "Ctrl+H"; onTriggered: menu.run(() => menu.browser.togglePanel("history")) }
+            MenuRow { Layout.fillWidth: true; icon: "bookmark"; text: "Bookmarks"; shortcut: "Ctrl+Shift+O"; onTriggered: menu.run(() => menu.browser.togglePanel("bookmarks")) }
+            MenuRow { Layout.fillWidth: true; icon: "glasses"; text: "Reading list"; onTriggered: menu.run(() => menu.browser.togglePanel("readinglist")) }
+            MenuRow { Layout.fillWidth: true; icon: "download"; text: "Downloads"; shortcut: "Ctrl+J"; onTriggered: menu.run(() => menu.browser.togglePanel("downloads")) }
+            Separator {}
+
+            MenuRow { Layout.fillWidth: true; icon: "book"; text: menu.tab && menu.tab.readerOpen ? "Close reader view" : "Reader view"; shortcut: "F9"; enabled: menu.tab && (menu.tab.readerable || menu.tab.readerOpen); onTriggered: menu.run(() => menu.browser.toggleReader()) }
+            MenuRow { Layout.fillWidth: true; icon: "search"; text: "Find on page"; shortcut: "Ctrl+F"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.openFind()) }
+            MenuRow { Layout.fillWidth: true; visible: menu.browser ? menu.browser.ordinary : false; icon: "apps"; text: "Site apps"; onTriggered: menu.run(() => menu.browser.togglePanel("siteapps")) }
+            MenuRow { Layout.fillWidth: true; icon: "camera"; text: "Take a screenshot"; shortcut: "Ctrl+Shift+S"; enabled: !!menu.tab; onTriggered: menu.run(() => menu.browser.takeScreenshot()) }
+            MenuRow { Layout.fillWidth: true; icon: "file"; text: "Print…"; shortcut: "Ctrl+P"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.printPage()) }
+            MenuRow { Layout.fillWidth: true; icon: "download"; text: "Save page as PDF"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.savePdf()) }
+            Separator {}
+
+            MenuRow { Layout.fillWidth: true; icon: "shield"; text: "Ad blocking"; onTriggered: menu.run(() => menu.browser.togglePanel("adblock")) }
+            MenuRow { Layout.fillWidth: true; icon: "puzzle"; text: "Extensions"; shortcut: "Ctrl+Shift+E"; onTriggered: menu.run(() => menu.browser.togglePanel("extensions")) }
+            MenuRow { Layout.fillWidth: true; visible: menu.browser ? !menu.browser.privateMode : false; icon: "external"; text: "Chrome Web Store"; onTriggered: menu.run(() => menu.browser.newTab(menu.browser.app.chromeWebStoreUrl)) }
+            MenuRow { Layout.fillWidth: true; icon: "sliders"; text: "Settings"; shortcut: "Ctrl+,"; onTriggered: menu.run(() => menu.browser.togglePanel("settings")) }
         }
-        Separator {}
-
-        MenuRow { Layout.fillWidth: true; icon: "history"; text: "History"; shortcut: "Ctrl+H"; onTriggered: menu.run(() => menu.browser.togglePanel("history")) }
-        MenuRow { Layout.fillWidth: true; icon: "bookmark"; text: "Bookmarks"; shortcut: "Ctrl+Shift+O"; onTriggered: menu.run(() => menu.browser.togglePanel("bookmarks")) }
-        MenuRow { Layout.fillWidth: true; icon: "glasses"; text: "Reading list"; onTriggered: menu.run(() => menu.browser.togglePanel("readinglist")) }
-        MenuRow { Layout.fillWidth: true; icon: "download"; text: "Downloads"; shortcut: "Ctrl+J"; onTriggered: menu.run(() => menu.browser.togglePanel("downloads")) }
-        Separator {}
-
-        MenuRow { Layout.fillWidth: true; icon: "book"; text: menu.tab && menu.tab.readerOpen ? "Close reader view" : "Reader view"; shortcut: "F9"; enabled: menu.tab && (menu.tab.readerable || menu.tab.readerOpen); onTriggered: menu.run(() => menu.browser.toggleReader()) }
-        MenuRow { Layout.fillWidth: true; icon: "search"; text: "Find on page"; shortcut: "Ctrl+F"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.openFind()) }
-        MenuRow { Layout.fillWidth: true; icon: "camera"; text: "Take a screenshot"; shortcut: "Ctrl+Shift+S"; enabled: !!menu.tab; onTriggered: menu.run(() => menu.browser.takeScreenshot()) }
-        MenuRow { Layout.fillWidth: true; icon: "file"; text: "Print…"; shortcut: "Ctrl+P"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.printPage()) }
-        MenuRow { Layout.fillWidth: true; icon: "download"; text: "Save page as PDF"; enabled: menu.tab && !menu.tab.isNewTab; onTriggered: menu.run(() => menu.browser.savePdf()) }
-        Separator {}
-
-        MenuRow { Layout.fillWidth: true; icon: "shield"; text: "Ad blocking"; onTriggered: menu.run(() => menu.browser.togglePanel("adblock")) }
-        MenuRow { Layout.fillWidth: true; icon: "puzzle"; text: "Extensions"; shortcut: "Ctrl+Shift+E"; onTriggered: menu.run(() => menu.browser.togglePanel("extensions")) }
-        MenuRow { Layout.fillWidth: true; visible: menu.browser ? !menu.browser.privateMode : false; icon: "external"; text: "Chrome Web Store"; onTriggered: menu.run(() => menu.browser.newTab(menu.browser.app.chromeWebStoreUrl)) }
-        MenuRow { Layout.fillWidth: true; icon: "sliders"; text: "Settings"; shortcut: "Ctrl+,"; onTriggered: menu.run(() => menu.browser.togglePanel("settings")) }
     }
 }

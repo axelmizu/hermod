@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.1.8',
+  version: '0.1.9',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -15,14 +15,15 @@ nss_dep = dependency('nss')
 
 app_id = 'org.valkyrieos.Browser'
 
-moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h'],
+moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h', 'src/profiles.h', 'src/siteapps.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
 executable('valkyrie-browser',
   'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
-  'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp', moc, resources,
+  'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
+  'src/siteapps.cpp', 'src/desktopapps.cpp', moc, resources,
   dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
@@ -100,7 +101,23 @@ passwords_test = executable('passwords-test', 'tests/passwords-test.cpp', 'src/p
   install: false)
 test('passwords', passwords_test)
 
-# Moving bookmarks and folders (qml/Store.qml), in a throwaway database.
+# Profiles: their list, names and folders, in a throwaway home.
+profiles_test = executable('profiles-test', 'tests/profiles-test.cpp', 'src/profiles.cpp', 'src/desktopapps.cpp',
+  qt6.compile_moc(headers: 'src/profiles.h', dependencies: dependency('qt6', modules: ['Core', 'Network'])),
+  dependencies: dependency('qt6', modules: ['Core', 'Network']),
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('profiles', profiles_test)
+
+# Site apps: their menu entries, and finding a page's name and icon.
+siteapps_test = executable('siteapps-test', 'tests/siteapps-test.cpp', 'src/siteapps.cpp', 'src/desktopapps.cpp',
+  qt6.compile_moc(headers: 'src/siteapps.h', dependencies: dependency('qt6', modules: ['Core', 'Gui', 'Network'])),
+  dependencies: dependency('qt6', modules: ['Core', 'Gui', 'Network']),
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('siteapps', siteapps_test)
+
+# Moving bookmarks and saving the session (qml/Store.qml), in a throwaway database.
 store_test = executable('store-test', 'tests/store-test.cpp',
   dependencies: dependency('qt6', modules: ['Core', 'Gui', 'Qml']),
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],

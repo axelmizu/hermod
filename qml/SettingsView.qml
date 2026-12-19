@@ -166,6 +166,11 @@ Flickable {
 
         Heading { text: "Tabs" }
         Toggle {
+            text: "Tabs down the side"
+            checked: Prefs.values.verticalTabs
+            onToggled: Prefs.values.verticalTabs = !Prefs.values.verticalTabs
+        }
+        Toggle {
             text: "Let tabs sleep"
             checked: Prefs.values.sleepTabs
             onToggled: Prefs.values.sleepTabs = !Prefs.values.sleepTabs

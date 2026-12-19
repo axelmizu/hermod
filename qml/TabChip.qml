@@ -16,12 +16,17 @@ Rectangle {
     onHoveringChanged: hoverChanged(hovering)
     signal activated()
     signal closeRequested()
-    // Dragged and let go dx, dy away from where it was (BrowserWindow.tabDropped).
+    // Dragged and let go dx, dy away from where it was (TabStrip.dropped).
     signal dropped(real dx, real dy)
     // Right-click, at x, y in the window.
     signal menuRequested(real x, real y)
     // A pinned tab shows only the site's icon.
     readonly property bool pinned: tab ? tab.pinned : false
+    // Down the sidebar (narrow: icons only), and its group's colour.
+    property bool vertical: false
+    property bool narrow: false
+    property color groupColor: "transparent"
+    readonly property bool iconOnly: vertical ? narrow : pinned
 
     // Where the drag is now; a chip pulled well out of the strip follows the
     // pointer down too, to show it will leave the window.
@@ -29,12 +34,11 @@ Rectangle {
     // Where the press was, in the window.
     property point pressedAt: Qt.point(0, 0)
     readonly property bool dragging: dragHandler.active
-    readonly property bool tearing: dragging && Math.abs(dragOffset.y) > 36
-    z: dragging ? 10 : 0
+    readonly property bool tearing: dragging && Math.abs(vertical ? dragOffset.x : dragOffset.y) > 36
     opacity: tearing ? 0.8 : 1
     transform: Translate {
-        x: chip.dragging ? chip.dragOffset.x : 0
-        y: chip.tearing ? chip.dragOffset.y : 0
+        x: chip.dragging && (!chip.vertical || chip.tearing) ? chip.dragOffset.x : 0
+        y: chip.dragging && (chip.vertical || chip.tearing) ? chip.dragOffset.y : 0
     }
 
     readonly property var view: tab ? tab.view : null
@@ -45,6 +49,17 @@ Rectangle {
     border.width: current ? 1 : 0
     border.color: Theme.alpha(Theme.border, 0.9)
     Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+    readonly property bool grouped: groupColor.a > 0
+    Rectangle {
+        visible: chip.grouped
+        x: chip.vertical ? 3 : 8
+        y: chip.vertical ? 5 : parent.height - 2
+        width: chip.vertical ? 3 : parent.width - 16
+        height: chip.vertical ? parent.height - 10 : 2
+        radius: 1
+        color: chip.groupColor
+    }
 
     MouseArea {
         id: area
@@ -96,10 +111,10 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: chip.pinned ? (chip.width - 16) / 2 : 10
+        anchors.leftMargin: chip.iconOnly ? (chip.width - 16) / 2 : chip.vertical && chip.grouped ? 16 : 10
         // A sleeping tab (Tab.rest) fades; it wakes when opened.
         opacity: chip.tab && chip.tab.asleep && !chip.current ? 0.55 : 1
-        anchors.rightMargin: chip.pinned ? 0 : 4
+        anchors.rightMargin: chip.iconOnly ? 0 : 4
         spacing: 7
 
         Item {
@@ -141,7 +156,7 @@ Rectangle {
 
         Text {
             Layout.fillWidth: true
-            visible: !chip.pinned
+            visible: !chip.iconOnly
             text: chip.tab ? chip.tab.title : ""
             elide: Text.ElideRight
             color: chip.current ? Theme.text : Theme.subtext
@@ -149,7 +164,7 @@ Rectangle {
         }
 
         IconButton {
-            visible: !chip.pinned && (chip.view ? (chip.view.recentlyAudible || chip.view.audioMuted) : false)
+            visible: !chip.iconOnly && (chip.view ? (chip.view.recentlyAudible || chip.view.audioMuted) : false)
             implicitWidth: 22
             implicitHeight: 22
             radius: 6
@@ -160,8 +175,15 @@ Rectangle {
             onClicked: chip.view.audioMuted = !chip.view.audioMuted
         }
 
+        Icon {
+            visible: chip.pinned && !chip.iconOnly
+            Layout.rightMargin: 6
+            name: "pin"
+            size: 12
+            color: Theme.subtext
+        }
         IconButton {
-            visible: !chip.pinned
+            visible: !chip.pinned && !chip.iconOnly
             implicitWidth: 22
             implicitHeight: 22
             radius: 6

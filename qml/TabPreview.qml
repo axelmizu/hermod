@@ -15,10 +15,12 @@ Rectangle {
     function showFor(t, chip) {
         if (!Prefs.values.tabPreviews || !t || !chip)
             return
-        const p = chip.mapToItem(parent, 0, chip.height)
-        x = Math.max(8, Math.min(p.x, parent.width - width - 8))
-        y = p.y + 6
+        // Beside a tab of the sidebar, under one of the title bar.
+        const side = browser.verticalTabs
+        const p = chip.mapToItem(parent, side ? chip.width : 0, side ? 0 : chip.height)
         tab = t
+        x = Math.max(8, Math.min(p.x + (side ? 12 : 0), parent.width - width - 8))
+        y = Math.max(8, Math.min(p.y + (side ? 0 : 6), parent.height - height - 8))
     }
 
     parent: browser ? browser.contentItem : null

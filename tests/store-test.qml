@@ -1,5 +1,6 @@
 // Moving bookmarks and folders (qml/Store.qml): beside another, into a
-// folder, and a bookmark dropped on another making a folder. Made-up pages.
+// folder, and a bookmark dropped on another making a folder; and saving the
+// open tabs with their groups. Made-up pages.
 import QtQuick
 import StoreUnderTest
 
@@ -75,6 +76,13 @@ QtObject {
         check(names(deeper) === "c b e f", "imported ones after the others, oldest first", names(deeper))
         check(Store.moveBeside(mark("f"), mark("c"), false) && names(deeper) === "f c b e", "one moved among the others", names(deeper))
         check(Store.moveBeside(mark("b"), mark("e"), true) && names(deeper) === "f c e b", "and the rest keep their order", names(deeper))
+
+        // The session: each window's tabs, with their groups.
+        const work = { id: 3, name: "Wo\"rk", color: "green", collapsed: true }
+        const tab = (name, group, pinned) => ({ url: "https://" + name + ".example/", title: name, pinned: !!pinned, active: name === "b", group: group })
+        const open = [[tab("p", null, true), tab("a", work), tab("b", work), tab("c", null)], [tab("d", null)]]
+        Store.saveSession(open)
+        check(JSON.stringify(Store.loadSession()) === JSON.stringify(open), "the session comes back with its groups", JSON.stringify(Store.loadSession()))
 
         finished = true
     }

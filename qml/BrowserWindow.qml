@@ -11,6 +11,10 @@ Window {
 
     required property var app
     property bool privateMode: false
+    // A site app's window: { id, name, url, icon }; one page, without tabs,
+    // address bar or session (Main.openSiteApp).
+    property var siteApp: null
+    readonly property bool ordinary: !privateMode && !siteApp
     // Given when the window is made: a private window keeps the session it
     // started in.
     required property var profile
@@ -25,6 +29,14 @@ Window {
     readonly property bool fullScreen: visibility === Window.FullScreen
     readonly property bool maximized: visibility === Window.Maximized
     readonly property bool showChrome: !fullScreen
+    readonly property bool showTabs: showChrome && !siteApp
+    readonly property bool verticalTabs: Prefs.values.verticalTabs && !siteApp
+    // The tabs, along the title bar or down the side (TabStrip, TabSidebar).
+    readonly property var tabStrip: (verticalTabs ? sideStrip.item : topStrip.item) || noStrip
+    QtObject {
+        id: noStrip
+        function reveal(t) {}
+    }
     readonly property int cornerRadius: (maximized || fullScreen) ? 0 : 12
     readonly property var view: currentTab ? currentTab.view : null
 
@@ -35,21 +47,34 @@ Window {
     visible: true
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
-    title: (currentTab ? currentTab.title + " — " : "") + (privateMode ? "Hermod (private)" : "Hermod")
+    readonly property var profileEntry: Profiles.current !== "" ? Profiles.list.find(p => p.current) || null : null
+    title: siteApp ? (currentTab && !currentTab.isNewTab ? currentTab.title : siteApp.name)
+           : (currentTab ? currentTab.title + " — " : "") + "Hermod"
+           + (profileEntry ? " (" + profileEntry.name + ")" : "") + (privateMode ? " (private)" : "")
 
     onActiveChanged: if (active) app.windowActivated(win)
     onClosing: app.windowClosing(win)
     // The open tabs are saved as they change (Main.saveSessionSoon).
-    onTabsChanged: if (!privateMode) app.saveSessionSoon()
-    onCurrentTabChanged: if (!privateMode) app.saveSessionSoon()
+    onTabsChanged: {
+        tidyGroups()
+        if (ordinary)
+            app.saveSessionSoon()
+    }
+    onCurrentTabChanged: if (ordinary) app.saveSessionSoon()
 
     // ---- tabs
 
     function newTab(url, background, afterCurrent, forRequest) {
+        // A site app has one page; others open in a normal window.
+        if (siteApp && tabs.length > 0)
+            return app.tabInBrowser(url || "", background, forRequest)
         const t = tabComponent.createObject(content, { browser: win, profile: win.profile, initialUrl: url || "" })
         const list = tabs.slice()
         // Never among the pinned tabs.
         const pos = Math.max(pinnedCount, afterCurrent && currentTab ? list.indexOf(currentTab) + 1 : list.length)
+        // A link's tab joins the group of the tab it's from.
+        if (afterCurrent && currentTab)
+            t.group = currentTab.group
         list.splice(pos, 0, t)
         tabs = list
         if (!background || !currentTab)
@@ -69,7 +94,9 @@ Window {
         if (t.asleep)
             t.view.lifecycleState = WebEngineView.LifecycleState.Active
         t.visible = true
-        tabStrip.positionViewAtIndex(tabs.indexOf(t), ListView.Contain)
+        if (isFolded(t))
+            changeGroup(t.group, { collapsed: false })
+        tabStrip.reveal(t)
         if (findBar.visible)
             findBar.close()
         if (keepFocus)
@@ -89,10 +116,16 @@ Window {
         list.splice(i, 1)
         tabs = list
         if (currentTab === t)
-            activate(list.length ? list[Math.min(i, list.length - 1)] : null)
+            activate(tabBeside(list, i))
         t.destroy()
         if (list.length === 0)
             win.close()
+    }
+    // The tab to open when the one that was at i is gone from list: the next
+    // or the nearest before it, not one folded away in its group if it can be.
+    function tabBeside(list, i) {
+        return list.slice(i).find(t => !isFolded(t)) || list.slice(0, i).reverse().find(t => !isFolded(t))
+            || list[Math.min(i, list.length - 1)] || null
     }
     // ---- pinned tabs: small, at the left, reopened at every start.
     readonly property int pinnedCount: tabs.filter(t => t.pinned).length
@@ -102,13 +135,13 @@ Window {
         const others = tabs.filter(x => x !== t)
         const pinned = others.filter(x => x.pinned)
         t.pinned = on
+        t.group = 0
         // Last of the pinned ones, or first of the others.
         const list = others.slice()
         list.splice(pinned.length, 0, t)
         tabs = list
-        tabStrip.positionViewAtIndex(tabs.indexOf(t), ListView.Contain)
-        if (Backend.debugConsole())
-            console.log("[tabs]", on ? "pinned" : "unpinned", t.url, "order:", tabs.map(x => (x.pinned ? "*" : "") + x.url).join(" | "))
+        tabStrip.reveal(t)
+        logTabs((on ? "pinned " : "unpinned ") + t.url)
     }
     function togglePin() {
         if (currentTab)
@@ -122,6 +155,14 @@ Window {
         if (t.view)
             items.push({ text: t.view.audioMuted ? "Turn the sound on" : "Mute tab", icon: t.view.audioMuted ? "speaker" : "mute",
                          action: () => { t.view.audioMuted = !t.view.audioMuted } })
+        if (!t.pinned) {
+            items.push({ text: "Add to a new group", icon: "group", action: () => win.editGroup(win.newGroup(t), x, y) })
+            for (const g of groups.filter(g => g.id !== t.group))
+                items.push({ text: "Add to " + (g.name !== "" ? "“" + g.name + "”" : "the " + (Theme.groupColorNames[g.color] || "unnamed") + " group"), icon: "group",
+                             action: () => win.addToGroup(t, g.id) })
+            if (t.group)
+                items.push({ text: "Take out of its group", icon: "ungroup", action: () => win.leaveGroup(t) })
+        }
         items.push({ text: "Move to a new window", icon: "window", enabled: tabs.length > 1, action: () => win.app.moveTabToNewWindow(t, win) })
         items.push({ separator: true })
         items.push({ text: "Close tab", icon: "close", action: () => win.closeTab(t) })
@@ -162,35 +203,186 @@ Window {
         onTriggered: if (tab && tab.view) tab.view.reload()
     }
 
-    // Moves t to position to in the tab strip (pinned tabs stay among the
-    // pinned ones, the others after them).
-    function moveTab(t, to) {
-        const from = tabs.indexOf(t)
-        to = t.pinned ? Math.max(0, Math.min(pinnedCount - 1, to))
-                      : Math.max(pinnedCount, Math.min(tabs.length - 1, to))
-        if (from < 0 || from === to)
+    // ---- tab groups: [{ id, name, color, collapsed }]. A group's tabs are
+    // beside each other (Tab.group is its id); folded away, only its name shows.
+    property var groups: []
+    property int nextGroupId: 1
+    // What the tab strip shows: { kind: "tab", tab, group } and, before the
+    // first tab of each group, { kind: "group", group }.
+    readonly property var stripItems: {
+        const out = []
+        let last = 0
+        for (const t of tabs) {
+            const g = t.group ? groups.find(x => x.id === t.group) || null : null
+            if (g && g.id !== last)
+                out.push({ kind: "group", group: g })
+            last = g ? g.id : 0
+            if (!g || !g.collapsed)
+                out.push({ kind: "tab", tab: t, group: g })
+        }
+        return out
+    }
+    readonly property var shownTabs: stripItems.filter(i => i.kind === "tab").map(i => i.tab)
+    function tabsIn(id) { return tabs.filter(t => t.group === id) }
+    function isFolded(t) { return t.group !== 0 && groups.some(g => g.id === t.group && g.collapsed) }
+    function changeGroup(id, change) {
+        groups = groups.map(g => g.id === id ? Object.assign({}, g, change) : g)
+        if (ordinary)
+            app.saveSessionSoon()
+    }
+    // Groups without tabs go.
+    function tidyGroups() {
+        if (groups.some(g => !tabs.some(t => t.group === g.id)))
+            groups = groups.filter(g => tabs.some(t => t.group === g.id))
+    }
+    function logTabs(what) {
+        if (!Backend.debugConsole())
             return
-        const list = tabs.slice()
-        list.splice(from, 1)
-        list.splice(to, 0, t)
+        console.log("[tabs]", what, "order:", tabs.map(t => (t.pinned ? "*" : "") + (t.group ? "{" + t.group + "}" : "") + t.url).join(" | "))
+    }
+    function addGroup(name, color, collapsed) {
+        const id = nextGroupId++
+        const free = Object.keys(Theme.groupColors).filter(c => !groups.some(g => g.color === c))
+        groups = groups.concat([{ id: id, name: name || "", color: color || free[0] || "blue", collapsed: !!collapsed }])
+        return id
+    }
+    // A new group of t alone, where t is (after its old group).
+    function newGroup(t) {
+        leaveGroup(t)
+        const id = addGroup("", "", false)
+        t.group = id
+        logTabs("new group")
+        return id
+    }
+    function addToGroup(t, id) {
+        if (t.pinned || t.group === id)
+            return
+        const list = tabs.filter(x => x !== t)
+        const mates = list.filter(x => x.group === id)
+        if (mates.length === 0)
+            return
+        list.splice(list.indexOf(mates[mates.length - 1]) + 1, 0, t)
+        t.group = id
         tabs = list
-        tabStrip.positionViewAtIndex(to, ListView.Contain)
-        if (Backend.debugConsole())
-            console.log("[tabs] order:", tabs.map(x => x.url).join(" | "))
+        tidyGroups()
+        if (t === currentTab && isFolded(t))
+            changeGroup(id, { collapsed: false })
+        logTabs("into a group")
+    }
+    function leaveGroup(t) {
+        const mates = t.group ? tabsIn(t.group).filter(x => x !== t) : []
+        if (mates.length > 0) {
+            const list = tabs.filter(x => x !== t)
+            list.splice(list.indexOf(mates[mates.length - 1]) + 1, 0, t)
+            t.group = 0
+            tabs = list
+        } else {
+            t.group = 0
+            tidyGroups()
+        }
+    }
+    // Folded with the open tab in it, the nearest tab outside opens (a new
+    // one if there is none).
+    function toggleGroup(id) {
+        const g = groups.find(x => x.id === id)
+        if (!g)
+            return
+        if (!g.collapsed && currentTab && currentTab.group === id) {
+            const mates = tabsIn(id)
+            const free = t => t && t.group !== id && !isFolded(t)
+            const after = tabs.slice(tabs.indexOf(mates[mates.length - 1]) + 1).find(free)
+            const before = tabs.slice(0, tabs.indexOf(mates[0])).reverse().find(free)
+            if (after || before)
+                activate(after || before)
+            else
+                newTab("")
+        }
+        changeGroup(id, { collapsed: !g.collapsed })
+    }
+    function ungroup(id) {
+        for (const t of tabsIn(id))
+            t.group = 0
+        tidyGroups()
+    }
+    function closeGroup(id) {
+        for (const t of tabsIn(id))
+            closeTab(t)
+    }
+    function newTabInGroup(id) { addToGroup(newTab(""), id) }
+    function moveGroupToNewWindow(id) {
+        win.app.moveTabsToNewWindow(tabsIn(id), win, groups.find(g => g.id === id))
+    }
+    function editGroup(id, x, y) { groupEditor.openFor(id, x, y) }
+    // A tab of a saved session, or one that came from another window, goes
+    // into its group; ids turns the group's id there into its id here.
+    function restoreGroup(t, group, ids) {
+        if (!ids[group.id])
+            ids[group.id] = addGroup(group.name, Theme.groupColors[group.color] ? group.color : "", false)
+        t.group = ids[group.id]
+    }
+
+    // Puts a strip item (a tab or a group) at place among the others of the
+    // strip; on a group's name (onto), into that group. A tab put between two
+    // tabs of a group joins it, and one past the last tab leaves its own.
+    function placeItem(item, place, onto, past) {
+        const moving = item.kind === "group" ? tabsIn(item.group.id) : [item.tab]
+        const others = stripItems.filter(i => i.kind === "group" ? item.kind !== "group" || i.group.id !== item.group.id
+                                                                 : moving.indexOf(i.tab) < 0)
+        place = Math.max(0, Math.min(others.length, place))
+        let group = 0
+        if (item.kind === "group") {
+            // Not among the pinned tabs, and not inside another group.
+            while (place < others.length && others[place].kind === "tab" && (others[place].tab.pinned || others[place].group))
+                place++
+            group = item.group.id
+        } else if (item.tab.pinned) {
+            place = Math.min(place, others.filter(o => o.kind === "tab" && o.tab.pinned).length)
+        } else {
+            place = Math.max(place, others.filter(o => o.kind === "tab" && o.tab.pinned).length)
+            if (onto) {
+                group = onto.id
+                place = others.findIndex(o => o.kind === "group" && o.group.id === onto.id) + 1
+            } else if (!past && place > 0) {
+                const previous = others[place - 1], next = others[place]
+                const before = previous.group && !previous.group.collapsed ? previous.group.id : 0
+                const after = next && next.kind === "tab" && next.group ? next.group.id : 0
+                if (before && (before === after || before === item.tab.group))
+                    group = before
+            }
+        }
+        const list = []
+        others.forEach((o, i) => {
+            if (i === place)
+                list.push(...moving)
+            if (o.kind === "tab")
+                list.push(o.tab)
+            else if (o.group.collapsed)
+                list.push(...tabsIn(o.group.id).filter(t => moving.indexOf(t) < 0))
+        })
+        if (place >= others.length)
+            list.push(...moving)
+        if (moving.every(t => t.group === group) && list.every((t, i) => t === tabs[i]))
+            return
+        for (const t of moving)
+            t.group = group
+        tabs = list
+        tidyGroups()
+        if (currentTab && isFolded(currentTab))
+            changeGroup(currentTab.group, { collapsed: false })
+        tabStrip.reveal(moving[0])
+        logTabs("moved")
     }
     function moveCurrentTab(step) {
-        if (currentTab)
-            moveTab(currentTab, tabs.indexOf(currentTab) + step)
+        const i = stripItems.findIndex(x => x.kind === "tab" && x.tab === currentTab)
+        if (i >= 0)
+            placeItem(stripItems[i], i + step, null, i + step > stripItems.length - 1)
     }
-    // A tab chip dragged dx, dy: well below or above the strip it leaves for
-    // a window of its own; along the strip it moves by whole tabs.
-    function tabDropped(t, dx, dy) {
-        if (Math.abs(dy) > 60) {
-            app.moveTabToNewWindow(t, win)
-            return
-        }
-        const step = (t.pinned ? tabStrip.pinnedWidth : tabStrip.tabWidth) + tabStrip.spacing
-        moveTab(t, tabs.indexOf(t) + Math.round(dx / step))
+    // Dragged out of the strip.
+    function itemTornOff(item) {
+        if (item.kind === "group")
+            moveGroupToNewWindow(item.group.id)
+        else
+            app.moveTabToNewWindow(item.tab, win)
     }
     // Takes t out of this window, without closing it (it is moving).
     function detachTab(t) {
@@ -203,8 +395,9 @@ Window {
         if (currentTab === t) {
             t.visible = false
             currentTab = null
-            activate(list[Math.min(i, list.length - 1)])
+            activate(tabBeside(list, i))
         }
+        t.group = 0
     }
     // Takes in a tab from another window.
     function adoptTab(t) {
@@ -222,15 +415,17 @@ Window {
         newTab(url)
     }
     function selectTab(i) {
-        if (i >= 0 && i < tabs.length)
-            activate(tabs[i])
+        if (i >= 0 && i < shownTabs.length)
+            activate(shownTabs[i])
     }
     function cycleTab(step) {
-        if (tabs.length > 1)
-            activate(tabs[(tabs.indexOf(currentTab) + step + tabs.length) % tabs.length])
+        const list = shownTabs
+        if (list.length > 1)
+            activate(list[(list.indexOf(currentTab) + step + list.length) % list.length])
     }
     function sessionTabs() {
-        return tabs.filter(t => !t.isNewTab).map(t => ({ url: t.url, title: t.title, pinned: t.pinned, active: t === currentTab }))
+        return tabs.filter(t => !t.isNewTab).map(t => ({ url: t.url, title: t.title, pinned: t.pinned, active: t === currentTab,
+                                                         group: groups.find(g => g.id === t.group) || null }))
     }
 
     // ---- navigation
@@ -241,7 +436,7 @@ Window {
             openUrl(url)
     }
     function openUrl(url) {
-        if (!currentTab)
+        if (!currentTab || siteApp)
             newTab(url)
         else {
             currentTab.view.url = url
@@ -256,8 +451,36 @@ Window {
             showNotice("Blocked a pop-up from " + Backend.host(fromTab.url))
             return
         }
+        const url = request.requestedUrl.toString()
+        // A site app's pop-ups (a login, a call) and its own pages are its windows.
+        if (siteApp && (request.destination === WebEngineNewWindowRequest.InNewDialog
+                        || request.destination === WebEngineNewWindowRequest.InNewTab && isOwnSite(url))) {
+            request.openIn(app.siteAppWindow(siteApp, "", true).view)
+            return
+        }
         const t = newTab("", request.destination === WebEngineNewWindowRequest.InNewBackgroundTab, true, true)
         request.openIn(t.view)
+    }
+    // Is that address on the site app's own site?
+    function isOwnSite(url) {
+        const host = Backend.host(url), own = Backend.host(siteApp.url)
+        const site = SiteData.siteOf(host)
+        return host === own || site !== "" && site === SiteData.siteOf(own)
+    }
+    function showSiteAppMenu(x, y) {
+        const t = currentTab
+        showMenu(x, y, [
+            { text: "Reload", icon: "reload", action: () => t.view.reload() },
+            { text: "Find on page", icon: "search", action: () => win.openFind() },
+            { text: "Print…", icon: "file", action: () => win.printPage() },
+            { text: t.darkMode ? "Stop dark mode on this site" : "Dark mode on this site", icon: "moon", action: () => win.toggleSiteDark() },
+            { separator: true },
+            { text: "Copy the address", icon: "copy", action: () => Backend.copyText(t.url, false) },
+            { text: "Open in a Hermod window", icon: "external", action: () => win.app.tabInBrowser(t.url, false, false) },
+            { text: "Downloads", icon: "download", action: () => win.togglePanel("downloads") },
+            { separator: true },
+            { text: "Site apps", icon: "apps", action: () => win.togglePanel("siteapps") }
+        ])
     }
 
     // The star or Ctrl+D: the page is bookmarked (on the bookmarks bar) and
@@ -365,7 +588,8 @@ Window {
     }
     function dropBookmarkOn(target, zone) {
         const dragged = draggedBookmark
-        console.log("[bookmarks] drop", JSON.stringify(dragged), zone, JSON.stringify(target))
+        if (Backend.debugConsole())
+            console.log("[bookmarks] drop", JSON.stringify(dragged), zone, JSON.stringify(target))
         if (!dragged || zone === "")
             return
         if (zone === "onto" && target.kind === "folder") {
@@ -386,7 +610,8 @@ Window {
     }
     function dropBookmarkInto(folder, name) {
         const dragged = draggedBookmark
-        console.log("[bookmarks] drop", JSON.stringify(dragged), "into", folder)
+        if (Backend.debugConsole())
+            console.log("[bookmarks] drop", JSON.stringify(dragged), "into", folder)
         if (dragged && canDropInto(folder) && Store.moveInto(dragged, folder) && name)
             showNotice("Moved to “" + name + "”", "", null, true)
     }
@@ -705,12 +930,13 @@ Window {
             anchors.margins: frame.border.width
             spacing: 0
 
-            // Title bar: Hermod's rune, the tabs, and the window buttons.
+            // Title bar: Hermod's rune, the tabs, and the window buttons. With
+            // the tabs down the side, the toolbar is the title bar too.
             Item {
                 id: header
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
-                visible: win.showChrome
+                visible: win.showTabs && !win.verticalTabs
 
                 DragHandler {
                     target: null
@@ -727,53 +953,18 @@ Window {
                     anchors.topMargin: 6
                     spacing: 6
 
-                    Text {
-                        text: "ᚼ"
-                        color: win.privateMode ? Theme.violet : Theme.accent
-                        font.pixelSize: 20
-                    }
-                    Rectangle {
-                        visible: win.privateMode
-                        implicitHeight: 22
-                        implicitWidth: privateLabel.implicitWidth + 16
-                        radius: 11
-                        color: Theme.alpha(Theme.violet, 0.22)
-                        Text {
-                            id: privateLabel
-                            anchors.centerIn: parent
-                            text: "Private"
-                            color: Theme.violet
-                            font.pixelSize: Theme.px(11)
-                            font.weight: Font.DemiBold
-                        }
-                    }
+                    WindowLabel { browser: win }
 
-                    ListView {
-                        id: tabStrip
-                        readonly property real pinnedWidth: 40
-                        readonly property int unpinnedCount: count - win.pinnedCount
-                        readonly property real tabWidth: Math.max(120, Math.min(232, (header.width - 300 - win.pinnedCount * (pinnedWidth + spacing))
-                                                                                    / Math.max(1, unpinnedCount) - spacing))
+                    Loader {
+                        id: topStrip
+                        active: !win.verticalTabs && !win.siteApp
+                        visible: active
                         Layout.fillHeight: true
                         Layout.leftMargin: 4
-                        Layout.preferredWidth: Math.min(win.pinnedCount * (pinnedWidth + spacing) + unpinnedCount * (tabWidth + spacing),
-                                                        header.width - 290)
-                        orientation: ListView.Horizontal
-                        spacing: 4
-                        clip: true
-                        interactive: contentWidth > width
-                        boundsBehavior: Flickable.StopAtBounds
-                        model: win.tabs
-                        delegate: TabChip {
-                            width: modelData.pinned ? tabStrip.pinnedWidth : tabStrip.tabWidth
-                            y: (tabStrip.height - height) / 2
-                            tab: modelData
-                            current: modelData === win.currentTab
-                            onActivated: win.activate(modelData)
-                            onCloseRequested: win.closeTab(modelData)
-                            onDropped: function (dx, dy) { win.tabDropped(modelData, dx, dy) }
-                            onMenuRequested: function (x, y) { win.showTabMenu(modelData, x, y) }
-                            onHoverChanged: function (on) { win.tabHover(modelData, this, on) }
+                        Layout.preferredWidth: item ? Math.min(item.contentWidth, header.width - 290) : 0
+                        sourceComponent: TabStrip {
+                            browser: win
+                            room: header.width - 300
                         }
                     }
                     IconButton {
@@ -791,26 +982,15 @@ Window {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                     }
-                    IconButton {
-                        icon: "minus"
-                        iconSize: 14
-                        tip: "Minimize"
-                        onClicked: win.showMinimized()
-                    }
-                    IconButton {
-                        icon: win.maximized ? "restore" : "maximize"
-                        iconSize: 13
-                        tip: win.maximized ? "Restore" : "Maximize"
-                        onClicked: win.toggleMaximized()
-                    }
-                    IconButton {
-                        icon: "close"
-                        iconSize: 14
-                        danger: true
-                        tip: "Close window"
-                        onClicked: win.close()
-                    }
+                    WindowButtons { browser: win }
                 }
+            }
+
+            Loader {
+                Layout.fillWidth: true
+                active: !!win.siteApp
+                visible: active && win.showChrome
+                sourceComponent: SiteAppBar { browser: win }
             }
 
             // Toolbar
@@ -818,14 +998,29 @@ Window {
                 id: toolbar
                 Layout.fillWidth: true
                 Layout.preferredHeight: 46
-                visible: win.showChrome
+                visible: win.showTabs
+
+                DragHandler {
+                    enabled: win.verticalTabs
+                    target: null
+                    onActiveChanged: if (active) win.startSystemMove()
+                }
+                TapHandler {
+                    enabled: win.verticalTabs
+                    onDoubleTapped: win.toggleMaximized()
+                }
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 8
+                    anchors.leftMargin: win.verticalTabs ? 14 : 8
                     anchors.rightMargin: 8
                     spacing: 2
 
+                    WindowLabel {
+                        visible: win.verticalTabs
+                        Layout.rightMargin: 8
+                        browser: win
+                    }
                     IconButton {
                         icon: "back"
                         enabled: win.view ? win.view.canGoBack : false
@@ -910,6 +1105,15 @@ Window {
                             y: menuButton.height + 6
                         }
                     }
+                    // Room to take hold of the window by, then its buttons.
+                    Item {
+                        visible: win.verticalTabs
+                        implicitWidth: 26
+                    }
+                    WindowButtons {
+                        visible: win.verticalTabs
+                        browser: win
+                    }
                 }
 
                 // Loading progress
@@ -934,7 +1138,7 @@ Window {
                 }
                 Layout.fillWidth: true
                 Layout.preferredHeight: 32
-                visible: win.showChrome && Prefs.values.bookmarksBar && items.length > 0
+                visible: win.showTabs && Prefs.values.bookmarksBar && items.length > 0
 
                 Flickable {
                     id: barFlick
@@ -1071,10 +1275,24 @@ Window {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
+                Loader {
+                    id: sideStrip
+                    active: win.verticalTabs
+                    visible: active && win.showChrome
+                    x: 6
+                    y: 2
+                    height: parent.height - 8
+                    sourceComponent: TabSidebar {
+                        browser: win
+                        height: sideStrip.height
+                    }
+                }
+
                 Rectangle {
                     id: contentCard
                     anchors.fill: parent
                     anchors.margins: win.showChrome ? 6 : 0
+                    anchors.leftMargin: !win.showChrome ? 0 : sideStrip.visible ? sideStrip.width + 12 : 6
                     anchors.topMargin: win.showChrome ? 2 : 0
                     radius: win.showChrome ? 8 : 0
                     color: Theme.surface
@@ -1191,6 +1409,11 @@ Window {
         id: pageMenu
     }
 
+    TabGroupEditor {
+        id: groupEditor
+        browser: win
+    }
+
     BookmarkEditor {
         id: bookmarkEditor
         browser: win
@@ -1267,7 +1490,7 @@ Window {
 
     Shortcut { sequence: "Ctrl+T"; onActivated: win.newTab("") }
     Shortcut { sequences: ["Ctrl+W", "Ctrl+F4"]; onActivated: if (win.currentTab) win.closeTab(win.currentTab) }
-    Shortcut { sequence: "Ctrl+Shift+T"; onActivated: win.reopenClosedTab() }
+    Shortcut { sequence: "Ctrl+Shift+T"; enabled: !win.siteApp; onActivated: win.reopenClosedTab() }
     Shortcut { sequence: "Ctrl+N"; onActivated: win.app.newWindow([], false) }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: win.app.newWindow([], true) }
     Shortcut { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; onActivated: win.cycleTab(1) }
@@ -1280,13 +1503,13 @@ Window {
     Shortcut { sequence: "Ctrl+6"; onActivated: win.selectTab(5) }
     Shortcut { sequence: "Ctrl+7"; onActivated: win.selectTab(6) }
     Shortcut { sequence: "Ctrl+8"; onActivated: win.selectTab(7) }
-    Shortcut { sequence: "Ctrl+9"; onActivated: win.selectTab(win.tabs.length - 1) }
-    Shortcut { sequences: ["Ctrl+L", "Alt+D", "F6"]; onActivated: addressBar.focusAndSelect() }
+    Shortcut { sequence: "Ctrl+9"; onActivated: win.selectTab(win.shownTabs.length - 1) }
+    Shortcut { sequences: ["Ctrl+L", "Alt+D", "F6"]; enabled: !win.siteApp; onActivated: addressBar.focusAndSelect() }
     Shortcut { sequences: ["Alt+Left", StandardKey.Back]; onActivated: if (win.view) win.view.goBack() }
     Shortcut { sequences: ["Alt+Right", StandardKey.Forward]; onActivated: if (win.view) win.view.goForward() }
     Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: if (win.view) win.view.reload() }
     Shortcut { sequences: ["Ctrl+Shift+R", "Shift+F5"]; onActivated: if (win.view) win.view.triggerWebAction(WebEngineView.ReloadAndBypassCache) }
-    Shortcut { sequence: "Ctrl+D"; onActivated: win.bookmarkPage() }
+    Shortcut { sequence: "Ctrl+D"; enabled: !win.siteApp; onActivated: win.bookmarkPage() }
     Shortcut { sequences: ["F9", "Ctrl+Alt+R"]; onActivated: win.toggleReader() }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.takeScreenshot() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
@@ -1294,7 +1517,7 @@ Window {
     Shortcut { sequence: "Ctrl+J"; onActivated: win.togglePanel("downloads") }
     Shortcut { sequence: "Ctrl+,"; onActivated: win.togglePanel("settings") }
     Shortcut { sequence: "Ctrl+Shift+E"; onActivated: win.togglePanel("extensions") }
-    Shortcut { sequence: "Ctrl+Shift+B"; onActivated: Prefs.values.bookmarksBar = !Prefs.values.bookmarksBar }
+    Shortcut { sequence: "Ctrl+Shift+B"; enabled: !win.siteApp; onActivated: Prefs.values.bookmarksBar = !Prefs.values.bookmarksBar }
     Shortcut { sequence: "Ctrl+F"; onActivated: win.openFind() }
     Shortcut { sequences: ["F3", "Ctrl+G"]; onActivated: findBar.visible ? findBar.search(false) : win.openFind() }
     Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; onActivated: if (findBar.visible) findBar.search(true) }
@@ -1305,7 +1528,7 @@ Window {
     Shortcut { sequence: "Ctrl+P"; onActivated: win.printPage() }
     Shortcut { sequence: "Ctrl+Shift+PgUp"; onActivated: win.moveCurrentTab(-1) }
     Shortcut { sequence: "Ctrl+Shift+PgDown"; onActivated: win.moveCurrentTab(1) }
-    Shortcut { sequence: "Ctrl+Shift+A"; onActivated: win.showTabSearch() }
+    Shortcut { sequence: "Ctrl+Shift+A"; enabled: !win.siteApp; onActivated: win.showTabSearch() }
     Shortcut { sequence: "Ctrl+U"; onActivated: if (win.currentTab && !win.currentTab.isNewTab) win.openInNewTab("view-source:" + win.currentTab.url, false) }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.app.quit() }
     Shortcut { sequences: ["F12", "Ctrl+Shift+I"]; onActivated: win.toggleDevTools() }
@@ -1361,6 +1584,25 @@ Window {
             const t = target.tabs[n]
             if (t)
                 target.showTabMenu(t, 200, 40)
+        } else if (action === "newGroup" || action === "toggleGroup" || action === "closeGroup" || action === "ungroup") {
+            // newGroup:<tab> (0 is the first), the others by the group's id.
+            target[action](action === "newGroup" ? target.tabs[n] : n)
+        } else if (action === "addToGroup") {
+            const p = step.argument.split(",").map(Number)   // tab, group
+            target.addToGroup(target.tabs[p[0]], p[1])
+        } else if (action === "nameGroup") {
+            const p = step.argument.split(",")
+            target.changeGroup(Number(p[0]), { name: p[1] })
+        } else if (action === "openSiteApp") {
+            app.openSiteApp(SiteApps.list[n] ? SiteApps.list[n].id : "")
+        } else if (action === "appMenu") {
+            target.showSiteAppMenu(target.width - 380, 44)
+        } else if (action === "resize") {
+            const p = step.argument.split(",").map(Number)
+            target.width = p[0]
+            target.height = p[1]
+        } else if (action === "menu") {
+            mainMenu.open()
         } else if (action === "closePrivate") {
             app.windows.filter(w => w.privateMode).forEach(w => w.close())
         } else if (action === "hover") {
