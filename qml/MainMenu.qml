@@ -109,6 +109,7 @@ Popup {
             MenuRow { Layout.fillWidth: true; icon: "history"; text: "History"; shortcut: "Ctrl+H"; onTriggered: menu.run(() => menu.browser.togglePanel("history")) }
             MenuRow { Layout.fillWidth: true; icon: "bookmark"; text: "Bookmarks"; shortcut: "Ctrl+Shift+O"; onTriggered: menu.run(() => menu.browser.togglePanel("bookmarks")) }
             MenuRow { Layout.fillWidth: true; icon: "glasses"; text: "Reading list"; onTriggered: menu.run(() => menu.browser.togglePanel("readinglist")) }
+            MenuRow { Layout.fillWidth: true; visible: menu.browser ? menu.browser.ordinary : false; icon: "phone"; text: Gna.title + ": your phone"; onTriggered: menu.run(() => menu.browser.togglePanel("gna")) }
             MenuRow { Layout.fillWidth: true; icon: "download"; text: "Downloads"; shortcut: "Ctrl+J"; onTriggered: menu.run(() => menu.browser.togglePanel("downloads")) }
             Separator {}
 

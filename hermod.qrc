@@ -51,6 +51,7 @@
         <file>qml/ProfilesView.qml</file>
         <file>qml/SiteAppBar.qml</file>
         <file>qml/SiteAppsView.qml</file>
+        <file>qml/GnaView.qml</file>
         <file>qml/PasswordsView.qml</file>
         <file>qml/ReadingListView.qml</file>
         <file>qml/ReaderView.qml</file>
@@ -60,6 +61,14 @@
         <file alias="readability/Readability.js">data/readability/Readability.js</file>
         <file alias="readability/Readability-readerable.js">data/readability/Readability-readerable.js</file>
         <file alias="passwords/passwords.js">data/passwords.js</file>
+        <file alias="gna/index.html">data/gna/index.html</file>
+        <file alias="gna/gna.js">data/gna/gna.js</file>
+        <file alias="gna/gna.css">data/gna/gna.css</file>
+        <file alias="gna/icon.svg">data/gna/icon.svg</file>
+        <file alias="gna/noble/chacha.js">data/gna/noble/chacha.js</file>
+        <file alias="gna/noble/_arx.js">data/gna/noble/_arx.js</file>
+        <file alias="gna/noble/_poly1305.js">data/gna/noble/_poly1305.js</file>
+        <file alias="gna/noble/utils.js">data/gna/noble/utils.js</file>
         <file alias="icons/org.valkyrieos.Browser.svg">data/org.valkyrieos.Browser.svg</file>
   </qresource>
 </RCC>

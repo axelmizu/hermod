@@ -25,6 +25,9 @@ keyring, fill them in when you pick one, and import them from other browsers.
 Tabs can be put in named, coloured groups, and listed down the side instead of
 along the top. Profiles keep separate sets of history, logins and settings, and
 any site can be installed as an app with its own window and menu entry.
+Gná sends links, notes and files between Hermod and your phone over your own
+network: the phone scans a code and opens a page, with nothing to install. You
+set it up at home first, and it stays closed on every other network.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -33,11 +36,13 @@ history and bookmarks.
 
 ## Build and install
 
-Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), libpsl, OpenSSL (libcrypto), NSS, meson and a C++17 compiler.
+Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), libpsl, OpenSSL (libcrypto), NSS, libqrencode, meson and a C++17 compiler.
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
 mode's rules, the paper choice for printing, the cookie site rules, reader
 view's page, the spelling dictionaries, moving bookmarks, saved passwords,
-profiles and site apps.
+profiles, site apps, and what phones may do and on which networks.
+Gná recognises your network best with NetworkManager. It needs the phone and
+the computer on the same network, and a firewall has to let TCP ports 47600 to 47699 in (ValkyrieOS has none by default).
 Saving passwords needs a keyring with the Secret Service (KWallet, GNOME
 Keyring, KeePassXC). Spell checking uses the Hunspell
 dictionaries installed (hunspell-en_us, hunspell-de, ...).
@@ -63,3 +68,6 @@ AdGuard's (GPL-3.0); Hermod downloads them at run time and doesn't ship them.
 Reader view uses Mozilla's [Readability](https://github.com/mozilla/readability)
 0.6.0, unchanged in `data/readability` (Apache License 2.0, Copyright (c) 2010
 Arc90 Inc; see [its license](data/readability/LICENSE.md)).
+The phone's page uses [noble-ciphers](https://github.com/paulmillr/noble-ciphers)
+2.5.0, four of its files unchanged in `data/gna/noble` (MIT License, Copyright
+(c) 2022 Paul Miller, (c) 2016 Thomas Pornin; see [its license](data/gna/noble/LICENSE)).

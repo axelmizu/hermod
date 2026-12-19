@@ -1,12 +1,12 @@
 #include "siteapps.h"
 
 #include "desktopapps.h"
+#include "pictures.h"
 
 #include <QBuffer>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
-#include <QImageReader>
 #include <QJsonDocument>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -124,32 +124,10 @@ QList<SiteApps::Candidate> SiteApps::candidates(const QJsonObject &manifest, con
 
 QImage SiteApps::decode(const QByteArray &data)
 {
-    // By what's in it, not by what it's said to be, and only the formats the
-    // web uses: Qt may have plugins for dozens of others.
-    const QByteArray format = data.startsWith("\x89PNG\r\n\x1a\n")                     ? "png"
-            : data.startsWith("\xff\xd8\xff")                                          ? "jpeg"
-            : data.startsWith("RIFF") && data.mid(8, 4) == "WEBP"                      ? "webp"
-            : data.startsWith(QByteArray("\0\0\1\0", 4))                               ? "ico"
-                                                                                       : "";
-    if (format.isEmpty())
-        return {};
-    QByteArray bytes = data;
-    QBuffer buffer(&bytes);
+    QBuffer buffer;
+    buffer.setData(data);
     buffer.open(QIODevice::ReadOnly);
-    QImageReader reader(&buffer, format);
-    reader.setAutoDetectImageFormat(false);
-    const auto sane = [](const QSize &size) { return size.isEmpty() || (size.width() <= 4096 && size.height() <= 4096); };
-    QImage best;
-    for (int i = 0, count = format == "ico" ? std::clamp(reader.imageCount(), 1, 32) : 1; i < count; ++i) {
-        if (i > 0 && !reader.jumpToImage(i))
-            break;
-        if (!sane(reader.size()))
-            continue;
-        const QImage image = reader.read();
-        if (!image.isNull() && sane(image.size()) && image.width() > best.width())
-            best = image;
-    }
-    return best;
+    return Pictures::format(data) == "gif" ? QImage() : Pictures::read(&buffer, 4096);
 }
 
 void SiteApps::fetch(Search *search, const QUrl &url, qint64 limit, const std::function<void(const QByteArray &)> &done)

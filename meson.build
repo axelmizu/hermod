@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.1.9',
+  version: '0.2.0',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -12,10 +12,13 @@ psl_dep = dependency('libpsl')
 crypto_dep = dependency('libcrypto')
 # Reading Firefox's saved passwords (src/firefoxlogins.cpp).
 nss_dep = dependency('nss')
+# QR codes (src/gna.cpp).
+qr_dep = dependency('libqrencode')
 
 app_id = 'org.valkyrieos.Browser'
 
-moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h', 'src/profiles.h', 'src/siteapps.h'],
+moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h', 'src/profiles.h', 'src/siteapps.h',
+                                'src/gna.h', 'src/gnawire.h', 'src/networks.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
@@ -23,8 +26,8 @@ executable('valkyrie-browser',
   'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
   'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
-  'src/siteapps.cpp', 'src/desktopapps.cpp', moc, resources,
-  dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep],
+  'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', moc, resources,
+  dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep, qr_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
   install: true)
@@ -110,12 +113,20 @@ profiles_test = executable('profiles-test', 'tests/profiles-test.cpp', 'src/prof
 test('profiles', profiles_test)
 
 # Site apps: their menu entries, and finding a page's name and icon.
-siteapps_test = executable('siteapps-test', 'tests/siteapps-test.cpp', 'src/siteapps.cpp', 'src/desktopapps.cpp',
+siteapps_test = executable('siteapps-test', 'tests/siteapps-test.cpp', 'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp',
   qt6.compile_moc(headers: 'src/siteapps.h', dependencies: dependency('qt6', modules: ['Core', 'Gui', 'Network'])),
   dependencies: dependency('qt6', modules: ['Core', 'Gui', 'Network']),
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('siteapps', siteapps_test)
+
+# Links, notes and files to and from a phone: sealing, pairing, what's refused.
+gna_test = executable('gna-test', 'tests/gna-test.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pictures.cpp', resources,
+  qt6.compile_moc(headers: ['src/gna.h', 'src/gnawire.h', 'src/networks.h'], dependencies: dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Sql', 'DBus'])),
+  dependencies: [dependency('qt6', modules: ['Core', 'Gui', 'Network', 'Sql', 'DBus']), crypto_dep, qr_dep],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('gna', gna_test)
 
 # Moving bookmarks and saving the session (qml/Store.qml), in a throwaway database.
 store_test = executable('store-test', 'tests/store-test.cpp',

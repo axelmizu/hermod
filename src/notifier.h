@@ -27,12 +27,15 @@ public:
     // opens the file, and it has a "Show in folder" button; clicking a
     // failed one shows Hermod's downloads.
     Q_INVOKABLE void downloadFinished(const QString &filePath, bool ok, const QString &reason);
+    // Something the phone sent (Gna); clicking it shows it.
+    Q_INVOKABLE void fromPhone(const QString &title, const QString &text);
 
 signals:
     // The user clicked the notification of a page from origin.
     void clicked(const QString &origin);
     // On a download's notification: "open", "folder" or "downloads".
     void downloadAction(const QString &filePath, const QString &action);
+    void phoneClicked();
 
 private slots:
     void actionInvoked(uint id, const QString &action);
@@ -52,6 +55,8 @@ private:
     QHash<uint, Shown> m_shown;
     QHash<uint, std::pair<QString, bool>> m_downloads; // notification id -> file, finished
     QHash<QString, uint> m_byKey;
+    void showFromPhone(const QString &title, const QString &body);
+    uint m_phone = 0; // the one from the phone: the next replaces it
     QString m_iconDir;
     quint64 m_iconCount = 0;
 };

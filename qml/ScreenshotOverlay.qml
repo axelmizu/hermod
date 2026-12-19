@@ -45,7 +45,11 @@ Item {
             const path = Backend.saveScreenshot(result.image, Qt.rect(part.x * dpr, part.y * dpr, part.width * dpr, part.height * dpr),
                                                 t.isNewTab ? "" : Backend.host(t.url))
             if (path !== "")
-                browser.showNotice("Screenshot saved in Downloads and copied", "Show in folder", () => Backend.showInFolder(path), true)
+                browser.showNotice("Screenshot saved in Downloads and copied", "Show in folder", () => Backend.showInFolder(path), true,
+                                   !browser.hasPhone ? null : { text: "Send to phone", action: () => {
+                                       const problem = Gna.sendFile(path)
+                                       browser.showNotice(problem || "Sent to your phone", "", null, true)
+                                   } })
             else
                 browser.showNotice("The screenshot could not be saved")
         }, Qt.size(Math.round(t.width * dpr), Math.round(t.height * dpr)))
