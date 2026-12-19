@@ -22,6 +22,9 @@ and the desktop's media controls work on the tab playing sound. Bookmarks can
 be dragged to reorder them, into folders, or onto each other to make a
 folder. Hermod can save passwords, encrypted with a key in the desktop's
 keyring, fill them in when you pick one, and import them from other browsers.
+Tabs can be put in named, coloured groups, and listed down the side instead of
+along the top. Profiles keep separate sets of history, logins and settings, and
+any site can be installed as an app with its own window and menu entry.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -33,7 +36,8 @@ history and bookmarks.
 Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), libpsl, OpenSSL (libcrypto), NSS, meson and a C++17 compiler.
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
 mode's rules, the paper choice for printing, the cookie site rules, reader
-view's page, the spelling dictionaries, moving bookmarks and saved passwords.
+view's page, the spelling dictionaries, moving bookmarks, saved passwords,
+profiles and site apps.
 Saving passwords needs a keyring with the Secret Service (KWallet, GNOME
 Keyring, KeePassXC). Spell checking uses the Hunspell
 dictionaries installed (hunspell-en_us, hunspell-de, ...).
