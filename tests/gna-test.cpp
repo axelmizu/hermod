@@ -13,6 +13,9 @@
 #include <QTemporaryDir>
 #include <QTextStream>
 
+#include <netinet/in.h>
+#include <sys/socket.h>
+
 static int failures = 0;
 static QString s(const char *text) { return QString::fromUtf8(text); }
 static void check(bool ok, const char *what, const QString &got = QString())
@@ -99,7 +102,9 @@ static int parsed(const QByteArray &request, GnaServer::Request *out = nullptr)
     const auto p = GnaServer::parse(request, out ? out : &r, &status);
     return p == GnaServer::Complete ? 200 : p == GnaServer::Incomplete ? 0 : status;
 }
-static QByteArray fetch(quint16 port, const QByteArray &request, const char *from = "127.0.0.1")
+// ttl: as if it had been passed on by 64 - ttl computers. farthest: take only
+// answers that could have been passed on by so many.
+static QByteArray fetch(quint16 port, const QByteArray &request, const char *from = "127.0.0.1", int ttl = 64, int farthest = 0)
 {
     QTcpSocket socket;
     QByteArray got;
@@ -108,8 +113,11 @@ static QByteArray fetch(quint16 port, const QByteArray &request, const char *fro
     QObject::connect(&socket, &QTcpSocket::readyRead, &socket, [&] { got += socket.readAll(); });
     QObject::connect(&socket, &QTcpSocket::disconnected, &loop, &QEventLoop::quit);
     QObject::connect(&socket, &QTcpSocket::errorOccurred, &loop, &QEventLoop::quit);
-    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    QTimer::singleShot(1500, &loop, &QEventLoop::quit);
     socket.bind(QHostAddress(s(from)));
+    const int least = farthest + 1;
+    ::setsockopt(int(socket.socketDescriptor()), IPPROTO_IP, IP_TTL, &ttl, sizeof ttl);
+    ::setsockopt(int(socket.socketDescriptor()), IPPROTO_IP, IP_MINTTL, &least, sizeof least);
     socket.connectToHost(QHostAddress::LocalHost, port);
     loop.exec();
     return got;
@@ -337,6 +345,9 @@ int main(int argc, char **argv)
     check(fetch(port, "GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n").startsWith("HTTP/1.1 403"), "nor by name");
     check(fetch(port, "GET / HTTP/1.1\r\n" + me + "\r\n", "127.0.0.2").startsWith("HTTP/1.1 200") && fetch(port, "GET / HTTP/1.1\r\n" + me + "\r\n", "127.0.0.9").isEmpty(),
           "only for addresses of the same network");
+    const QByteArray front = "GET / HTTP/1.1\r\n" + me + "\r\n";
+    check(fetch(port, front, "127.0.0.1", 128).startsWith("HTTP/1.1 200") && fetch(port, front, "127.0.0.1", 63).isEmpty(), "not for what another computer passed on");
+    check(fetch(port, front, "127.0.0.1", 64, 1).isEmpty(), "and its answers can't be passed on either");
 
     // ---- somewhere else
     const auto closed = [&] { return gna->port() == 0 && !gna->isWorking() && fetch(port, "GET / HTTP/1.1\r\n" + me + "\r\n").isEmpty(); };

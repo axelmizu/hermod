@@ -27,7 +27,8 @@ along the top. Profiles keep separate sets of history, logins and settings, and
 any site can be installed as an app with its own window and menu entry.
 Gná sends links, notes and files between Hermod and your phone over your own
 network: the phone scans a code and opens a page, with nothing to install. You
-set it up at home first, and it stays closed on every other network.
+set it up at home first, and it stays closed on every other network, and to
+phones that come in from elsewhere through a VPN.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS

@@ -765,8 +765,15 @@ tunnels are never considered.
 **The network** (GnaServer in src/gnawire.cpp): a small HTTP server for this
 one use. It listens only while there's a connected phone or a code on show,
 only at this computer's address on a chosen network, on a port from 47600 to
-47699 that it keeps. It answers only addresses of that same network, and only
-requests that name this computer by its number (against DNS
+47699 that it keeps. It answers only addresses of that same network. That
+alone isn't enough (0.2.0): a computer at home that passes traffic on, such as
+a VPN server, puts its own home address on it, and then a phone far away seems
+to be at home. Every computer that passes a packet on lowers its time to live,
+so since 0.2.1 packets that arrive with less than 64 are dropped by the
+kernel, and answers leave with 1, which gets no further than the network
+itself. What this can't tell apart is a program on a computer at home that
+takes the connection itself and makes one of its own (a web proxy). It
+answers only requests that name this computer by its number (against DNS
 rebinding) and come from its own page (Origin). One request per connection,
 with limits on their number, size and time. The files it serves are a fixed
 list in the program.
@@ -829,4 +836,6 @@ two browsers in an isolated network, with Hermod itself and with Firefox as
 the phone, at a phone's size, and the code was read back from a picture of the
 window. There the computer was also taken to other networks and back: other
 addresses, the same addresses with another router, the same router with another
-saved connection (with a stand-in for NetworkManager), and none.
+saved connection (with a stand-in for NetworkManager), and none. In another, a
+far phone came in through a relay with address translation: 0.2.0 answers it,
+0.2.1 doesn't, and a phone at home is answered by both.
