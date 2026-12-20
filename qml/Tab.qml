@@ -30,8 +30,24 @@ Item {
                                   : isNewTab ? (isPrivate ? "Private tab" : "New tab")
                                   : (web.title !== "" ? web.title : Backend.displayUrl(url))
 
-    anchors.fill: parent
+    // ---- split view (BrowserWindow.pair): the tab shown beside this one,
+    // which side this one is on, and the left side's share of the width (the
+    // same in both). A page in full screen has all of the window.
+    property var partner: null
+    property bool onRight: false
+    property real share: 0.5
+    readonly property var splitView: partner && browser ? browser.splitView : null
+    readonly property bool halved: !!splitView && !(browser.pageFullScreen && browser.currentTab === tab)
+    readonly property real leftWidth: halved ? splitView.leftWidth(share) : 0
+    readonly property real inset: halved ? splitView.frame : 0
+    x: halved && onRight ? leftWidth + splitView.gap + inset : inset
+    y: inset
+    width: !parent ? 0 : !halved ? parent.width : (onRight ? parent.width - leftWidth - splitView.gap : leftWidth) - 2 * inset
+    height: !parent ? 0 : parent.height - 2 * inset
+    z: browser && browser.currentTab === tab ? 1 : 0
     visible: false
+    onPartnerChanged: sessionChanged()
+    onShareChanged: sessionChanged()
 
     // The open tabs are saved as they change (Main.saveSessionSoon).
     function sessionChanged() {
@@ -141,6 +157,15 @@ Item {
     readonly property alias translation: translatePage
     TranslatePage {
         id: translatePage
+        tab: tab
+    }
+
+    // ---- sound: muted by the user, or quiet because the page hasn't been
+    // pressed yet (AutoplayGuard, which also keeps videos from starting).
+    property bool muted: false
+    readonly property alias autoplay: autoplayGuard
+    AutoplayGuard {
+        id: autoplayGuard
         tab: tab
     }
 
@@ -599,12 +624,16 @@ Item {
         settings.scrollAnimatorEnabled: true
         settings.screenCaptureEnabled: true
         settings.forceDarkMode: tab.darkMode
+        audioMuted: tab.muted || autoplayGuard.hushed
 
         onLoadingChanged: function (info) {
+            if (info.status !== WebEngineView.LoadStartedStatus)
+                autoplayGuard.ended()
             if (info.status === WebEngineView.LoadStartedStatus) {
                 if (Backend.host(info.url.toString()) !== tab.upgradingHost)
                     tab.upgradingHost = ""
                 AdBlock.resetCount(info.url.toString())
+                autoplayGuard.started(info.url.toString())
                 tab.browser.app.pipTabGone(tab)
                 translatePage.reset()
                 securityKey.cancel()
@@ -646,6 +675,7 @@ Item {
         // The zoom follows the site once the new page takes over (not when it
         // starts loading, which would redraw the old page first).
         onUrlChanged: {
+            autoplayGuard.addressChanged()
             if (!loading) {
                 tab.record()
                 tab.settleLogin()
@@ -698,6 +728,8 @@ Item {
                 return
             }
             request.accept()
+            if (request.toggleOn)
+                tab.browser.useSide(tab)
             tab.browser.setPageFullScreen(request.toggleOn)
         }
         onWebAuthUxRequested: function (request) { securityKey.open(request) }
@@ -766,6 +798,7 @@ Item {
             tab.applyGpc()
             tab.applyMediaScript()
             tab.applyPasswordScript()
+            autoplayGuard.begin()
             if (tab.initialUrl !== "") {
                 tab.applyCosmetics(tab.initialUrl)
                 tab.applyStoreScript(tab.initialUrl)
@@ -788,10 +821,13 @@ Item {
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = true }
         ColumnLayout {
             anchors.centerIn: parent
+            width: Math.min(460, parent.width - 24)
             spacing: 12
             Icon { Layout.alignment: Qt.AlignHCenter; name: "pip"; size: 40; color: Theme.accent }
             Text {
-                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
                 text: "This page's video is in picture-in-picture"
                 color: Theme.text
                 font.pixelSize: Theme.px(18)
@@ -812,7 +848,7 @@ Item {
     PasswordBar {
         id: passwordBar
         browser: tab.browser
-        anchors.topMargin: permissionBar.visible ? 72 : 10
+        anchors.topMargin: permissionBar.visible ? permissionBar.height + 18 : 10
     }
 
     Loader {
@@ -873,10 +909,13 @@ Item {
         MouseArea { anchors.fill: parent }
         ColumnLayout {
             anchors.centerIn: parent
+            width: Math.min(460, parent.width - 24)
             spacing: 12
             Icon { Layout.alignment: Qt.AlignHCenter; name: "warning"; size: 40; color: Theme.warning }
             Text {
-                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
                 text: "This page stopped working"
                 color: Theme.text
                 font.pixelSize: Theme.px(18)
@@ -887,6 +926,18 @@ Item {
                 primary: true
                 onClicked: { tab.crashed = false; web.reload() }
             }
+        }
+    }
+
+    // Pressed anywhere, its side is the one in use. Only looks on: the press
+    // goes to the page as always.
+    Item {
+        anchors.fill: parent
+        z: 100
+        PointHandler {
+            enabled: tab.partner !== null
+            acceptedButtons: Qt.AllButtons
+            onActiveChanged: if (active) tab.browser.useSide(tab)
         }
     }
 

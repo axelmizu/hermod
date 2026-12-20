@@ -77,12 +77,13 @@ QtObject {
         check(Store.moveBeside(mark("f"), mark("c"), false) && names(deeper) === "f c b e", "one moved among the others", names(deeper))
         check(Store.moveBeside(mark("b"), mark("e"), true) && names(deeper) === "f c e b", "and the rest keep their order", names(deeper))
 
-        // The session: each window's tabs, with their groups.
+        // The session: each window's tabs, with their groups and split views.
         const work = { id: 3, name: "Wo\"rk", color: "green", collapsed: true }
-        const tab = (name, group, pinned) => ({ url: "https://" + name + ".example/", title: name, pinned: !!pinned, active: name === "b", group: group })
-        const open = [[tab("p", null, true), tab("a", work), tab("b", work), tab("c", null)], [tab("d", null)]]
+        const tab = (name, group, pinned, split) => ({ url: "https://" + name + ".example/", title: name, pinned: !!pinned, active: name === "b", group: group, split: split || null })
+        const open = [[tab("p", null, true), tab("a", work, false, { id: 1, right: false, share: 0.375 }),
+                       tab("b", work, false, { id: 1, right: true, share: 0.375 }), tab("c", null)], [tab("d", null)]]
         Store.saveSession(open)
-        check(JSON.stringify(Store.loadSession()) === JSON.stringify(open), "the session comes back with its groups", JSON.stringify(Store.loadSession()))
+        check(JSON.stringify(Store.loadSession()) === JSON.stringify(open), "the session comes back with its groups and split views", JSON.stringify(Store.loadSession()))
 
         // History of the last hour, and all of it.
         const hour = 3600 * 1000

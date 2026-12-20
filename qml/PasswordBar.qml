@@ -32,19 +32,24 @@ Rectangle {
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.top: parent.top
     anchors.topMargin: 10
-    width: Math.min(parent.width - 24, row.implicitWidth + 32)
-    height: 54
+    // One side of a split view may be narrow: the buttons go under the
+    // question, which must always be there to read.
+    readonly property bool narrow: parent.width < 620
+    width: narrow ? parent.width - 24 : Math.min(parent.width - 24, row.implicitWidth + 32)
+    height: Math.max(54, row.implicitHeight + 22)
     radius: 12
     color: Theme.surface
     border.color: Theme.border
 
     MouseArea { anchors.fill: parent }
 
-    RowLayout {
+    GridLayout {
         id: row
         anchors.centerIn: parent
-        width: Math.min(implicitWidth, bar.width - 32)
-        spacing: 12
+        width: bar.width - 32
+        columns: bar.narrow ? 2 : 3
+        columnSpacing: 12
+        rowSpacing: 10
 
         Icon { name: "key"; size: 18; color: Theme.accent }
         Text {
@@ -54,19 +59,26 @@ Rectangle {
             text: !bar.login ? ""
                   : (bar.action === "update" ? "Update the saved password" : "Save the password")
                     + (bar.login.username !== "" ? " of " + bar.login.username : "") + " for " + Backend.host(bar.login.url) + "?"
-            elide: Text.ElideRight
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             color: Theme.text
             font.pixelSize: Theme.px(13)
         }
-        Btn {
-            visible: bar.action === "save"
-            text: "Never here"
-            onClicked: {
-                Passwords.neverFor(bar.login.url)
-                bar.dismiss()
+        Flow {
+            Layout.columnSpan: bar.narrow ? 2 : 1
+            Layout.fillWidth: bar.narrow
+            Layout.alignment: Qt.AlignRight
+            layoutDirection: Qt.RightToLeft
+            spacing: 10
+            Btn { text: bar.action === "update" ? "Update" : "Save"; primary: true; onClicked: bar.save() }
+            Btn { text: "Not now"; onClicked: bar.dismiss() }
+            Btn {
+                visible: bar.action === "save"
+                text: "Never here"
+                onClicked: {
+                    Passwords.neverFor(bar.login.url)
+                    bar.dismiss()
+                }
             }
         }
-        Btn { text: "Not now"; onClicked: bar.dismiss() }
-        Btn { text: bar.action === "update" ? "Update" : "Save"; primary: true; onClicked: bar.save() }
     }
 }

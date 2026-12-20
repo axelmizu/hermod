@@ -57,6 +57,8 @@ ReaderView 1.0 ReaderView.qml
 ScreenshotOverlay 1.0 ScreenshotOverlay.qml
 TabPreview 1.0 TabPreview.qml
 PipPage 1.0 PipPage.qml
+AutoplayGuard 1.0 AutoplayGuard.qml
+SplitFrame 1.0 SplitFrame.qml
 PipWindow 1.0 PipWindow.qml
 TranslateEngine 1.0 TranslateEngine.qml
 TranslatePage 1.0 TranslatePage.qml

@@ -34,7 +34,9 @@ others while you do something else. Pages and selected text can be translated
 between 58 languages on your own computer: the text is never sent anywhere.
 Hermod warns you before known scam and malware sites, with lists it checks on
 your computer, and signs in with security keys. You choose what browsing data
-to clear and how far back, and typing `w bridges` searches Wikipedia.
+to clear and how far back, and typing `w bridges` searches Wikipedia. Two tabs
+can be shown side by side (Ctrl+Alt+S, or drag a tab to the side of a page),
+and videos with sound don't start by themselves, except on sites you allow.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS

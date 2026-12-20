@@ -9,6 +9,8 @@ Rectangle {
 
     property var tab
     property bool current: false
+    // Shown as well, on the other side of a split view.
+    property bool beside: false
     // The pointer rests on it (not since a click): the window shows its card.
     property bool pressedSinceEnter: false
     readonly property bool hovering: area.containsMouse && !pressedSinceEnter && !dragging
@@ -18,6 +20,8 @@ Rectangle {
     signal closeRequested()
     // Dragged and let go dx, dy away from where it was (TabStrip.dropped).
     signal dropped(real dx, real dy)
+    // On its way, with the pointer at x, y in the window.
+    signal draggedTo(real x, real y)
     // Right-click, at x, y in the window.
     signal menuRequested(real x, real y)
     // A pinned tab shows only the site's icon.
@@ -45,8 +49,8 @@ Rectangle {
 
     height: 32
     radius: 9
-    color: current ? Theme.raised : area.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
-    border.width: current ? 1 : 0
+    color: current ? Theme.raised : beside ? Theme.alpha(Theme.raised, 0.6) : area.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
+    border.width: current || beside ? 1 : 0
     border.color: Theme.alpha(Theme.border, 0.9)
     Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
@@ -86,9 +90,11 @@ Rectangle {
             target: null
             acceptedButtons: Qt.LeftButton
             onCentroidChanged: {
-                if (active)
+                if (active) {
                     chip.dragOffset = Qt.point(centroid.scenePosition.x - chip.pressedAt.x,
                                                centroid.scenePosition.y - chip.pressedAt.y)
+                    chip.draggedTo(centroid.scenePosition.x, centroid.scenePosition.y)
+                }
             }
             onActiveChanged: {
                 if (active)
@@ -164,17 +170,23 @@ Rectangle {
         }
 
         IconButton {
-            visible: !chip.iconOnly && (chip.view ? (chip.view.recentlyAudible || chip.view.audioMuted) : false)
+            visible: !chip.iconOnly && (chip.tab ? chip.tab.muted || (chip.view.recentlyAudible && !chip.view.audioMuted) : false)
             implicitWidth: 22
             implicitHeight: 22
             radius: 6
-            icon: chip.view && chip.view.audioMuted ? "mute" : "speaker"
+            icon: chip.tab && chip.tab.muted ? "mute" : "speaker"
             iconSize: 13
             iconColor: Theme.subtext
-            tip: chip.view && chip.view.audioMuted ? "Turn the sound on" : "Mute this tab"
-            onClicked: chip.view.audioMuted = !chip.view.audioMuted
+            tip: chip.tab && chip.tab.muted ? "Turn the sound on" : "Mute this tab"
+            onClicked: chip.tab.muted = !chip.tab.muted
         }
 
+        Icon {
+            visible: !chip.iconOnly && chip.tab ? chip.tab.partner !== null : false
+            name: "split"
+            size: 13
+            color: chip.current || chip.beside ? Theme.accent : Theme.subtext
+        }
         Icon {
             visible: chip.pinned && !chip.iconOnly
             Layout.rightMargin: 6

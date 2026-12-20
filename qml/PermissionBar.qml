@@ -43,28 +43,38 @@ Rectangle {
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.top: parent.top
     anchors.topMargin: 10
-    width: Math.min(parent.width - 24, row.implicitWidth + 32)
-    height: 54
+    // One side of a split view may be narrow: the buttons go under the
+    // question, which must always be there to read.
+    readonly property bool narrow: parent.width < 620
+    width: narrow ? parent.width - 24 : Math.min(parent.width - 24, row.implicitWidth + 32)
+    height: Math.max(54, row.implicitHeight + 22)
     radius: 12
     color: Theme.surface
     border.color: Theme.border
 
-    RowLayout {
+    GridLayout {
         id: row
         anchors.centerIn: parent
-        width: Math.min(implicitWidth, bar.width - 32)
-        spacing: 12
+        width: bar.width - 32
+        columns: bar.narrow ? 2 : 3
+        columnSpacing: 12
+        rowSpacing: 10
 
         Icon { name: "shield"; size: 18; color: Theme.accent }
         Text {
             Layout.fillWidth: true
             text: bar.active ? "<b>" + Backend.host(bar.queue[0].origin.toString()) + "</b> wants to " + bar.what(bar.queue[0]) : ""
             textFormat: Text.StyledText
-            elide: Text.ElideRight
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             color: Theme.text
             font.pixelSize: Theme.px(13)
         }
-        Btn { text: "Block"; onClicked: bar.answer(false) }
-        Btn { text: "Allow"; primary: true; onClicked: bar.answer(true) }
+        RowLayout {
+            Layout.columnSpan: bar.narrow ? 2 : 1
+            Layout.alignment: Qt.AlignRight
+            spacing: 12
+            Btn { text: "Block"; onClicked: bar.answer(false) }
+            Btn { text: "Allow"; primary: true; onClicked: bar.answer(true) }
+        }
     }
 }

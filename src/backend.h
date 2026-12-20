@@ -58,12 +58,15 @@ public:
     // A press in picture-in-picture's window, passed on to the page as a key
     // no page uses: only then may it play sound.
     Q_INVOKABLE void pressForPage(QObject *view) const;
+    bool eventFilter(QObject *object, QEvent *event) override;
     Q_INVOKABLE void hoverForTest(QObject *window, qreal x, qreal y) const;
     // One step of a drag ("down", "move" or "up" with the left button), to
     // look at the window in the middle of it; or "wheel" one notch down.
     Q_INVOKABLE void mouseForTest(QObject *window, const QString &kind, qreal x, qreal y) const;
     // Types text into window's focused item ("\n" is Return).
     Q_INVOKABLE void typeForTest(QObject *window, const QString &text) const;
+    // Presses a shortcut like "Ctrl+Alt+S" in window, as the desktop would.
+    Q_INVOKABLE void keyForTest(QObject *window, const QString &keys) const;
 
     // Address bar text to a URL: a web address, a local path, or a search
     // with searchTemplate (%s is replaced by the text).
@@ -125,6 +128,9 @@ public:
     static QString argumentToUrl(const QString &arg);
 
 signals:
+    // A mouse button or key goes to a page, or a finger has left it: view is
+    // its WebEngineView, which gets it right after this.
+    void pagePressed(QObject *view);
     void osSettingsChanged();
     void wallpaperChanged();
     void storeDownloadFinished(const QString &storeId, const QString &path, const QString &error);
