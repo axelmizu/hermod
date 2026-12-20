@@ -26,17 +26,20 @@ QByteArray hashOf(const QJsonObject &o)
 
 } // namespace
 
-SyncWorker::SyncWorker(const QString &databaseFile, const QString &backups, SecretSource secret, double pace)
-    : m_databaseFile(databaseFile), m_backups(backups), m_secret(std::move(secret)), m_pace(pace)
+SyncWorker::SyncWorker(const QString &databaseFile, const QString &passwords, const QString &backups, SecretSource secret, double pace)
+    : m_databaseFile(databaseFile), m_passwordsFile(passwords), m_backups(backups), m_secret(std::move(secret)), m_pace(pace)
 {
 }
 
 SyncWorker::~SyncWorker()
 {
     m_data.reset();
-    if (!m_connection.isEmpty()) {
-        QSqlDatabase::database(m_connection, false).close();
-        QSqlDatabase::removeDatabase(m_connection);
+    m_logins.reset();
+    for (const QString &connection : { m_connection, m_loginsConnection }) {
+        if (connection.isEmpty())
+            continue;
+        QSqlDatabase::database(connection, false).close();
+        QSqlDatabase::removeDatabase(connection);
     }
 }
 
@@ -83,6 +86,7 @@ bool SyncWorker::openKeys(bool create, QString *problem)
                 *problem = str("The keyring didn't give Hermod's key.");
             return false;
         }
+        m_hermodSecret = secret;
         m_settingsKey = QMessageAuthenticationCode::hash("hermod sync: settings", secret, QCryptographicHash::Sha256);
     }
     if (!m_keys.isValid() && !create) {
@@ -96,6 +100,45 @@ bool SyncWorker::openKeys(bool create, QString *problem)
     if (m_data)
         m_data->setKeys(m_keys);
     return true;
+}
+
+// The saved passwords have a database of their own.
+bool SyncWorker::openLoginsFile()
+{
+    if (m_loginsConnection.isEmpty()) {
+        m_loginsConnection = str("hermod-sync-logins-%1").arg(quintptr(this), 0, 16);
+        QSqlDatabase db = QSqlDatabase::addDatabase(str("QSQLITE"), m_loginsConnection);
+        db.setDatabaseName(m_passwordsFile);
+        db.setConnectOptions(str("QSQLITE_BUSY_TIMEOUT=10000"));
+    }
+    QSqlDatabase db = QSqlDatabase::database(m_loginsConnection, false);
+    return !m_passwordsFile.isEmpty() && (db.isOpen() || db.open()) && db.tables().contains(str("logins"));
+}
+
+bool SyncWorker::openLogins(QString *problem)
+{
+    if (!m_data->wantsPasswords()) {
+        m_logins.reset();
+        return true;
+    }
+    if (!openLoginsFile()) {
+        *problem = str("The saved passwords can't be opened.");
+        return false;
+    }
+    if (!m_logins)
+        m_logins = std::make_unique<SyncLogins>(m_loginsConnection, m_hermodSecret, m_keys.names);
+    if (!m_logins->isReady()) {
+        *problem = m_logins->begin();
+        m_data->readAgain();
+    }
+    return problem->isEmpty();
+}
+
+void SyncWorker::endLogins()
+{
+    m_logins.reset();
+    if (openLoginsFile())
+        SyncLogins::end(m_loginsConnection);
 }
 
 QByteArray SyncWorker::sealSecret(const QString &text) const
@@ -265,6 +308,8 @@ void SyncWorker::stop(bool everywhere)
 
 void SyncWorker::leave(const QString &why)
 {
+    if (m_data->wantsPasswords())
+        endLogins();
     m_data->end();
     m_code.clear();
     m_keys = {};
@@ -404,6 +449,8 @@ QString SyncWorker::syncOnce(qint64 now)
     }
     // Also while offline: so that it's known when something changed.
     problem = m_data->absorb(now);
+    if (problem.isEmpty() && openLogins(&problem) && m_logins)
+        problem = m_logins->absorb(now, m_data->me());
     if (!problem.isEmpty())
         return problem;
     const auto there = place(&problem);
@@ -447,6 +494,16 @@ QString SyncWorker::syncOnce(qint64 now)
     }
     if (quitting())
         return {};
+    // Passwords first: merge then notes the files as read.
+    bool removedMe = false;
+    const QList<QJsonObject> logins = m_data->loginsIn(theirs, now, &removedMe);
+    if (m_logins && !removedMe) {
+        const SyncLogins::Outcome stored = m_logins->merge(logins, now, me);
+        if (!stored.error.isEmpty())
+            return stored.error;
+        if (stored.taken > 0)
+            emit storedPasswords(stored.replaced);
+    }
     const SyncData::Outcome outcome = m_data->merge(theirs, now);
     if (outcome.removedMe) {
         for (const SyncPlace::File &f : std::as_const(files))
@@ -462,10 +519,16 @@ QString SyncWorker::syncOnce(qint64 now)
     m_data->keepOnly(names);
 
     // This computer's files that changed.
-    const QMap<QString, QJsonObject> mine = m_data->files(now);
+    QMap<QString, QJsonObject> mine = m_data->files(now);
+    if (m_logins)
+        mine[me + str("-state")].insert(str("logins"), m_logins->content());
     for (auto it = mine.begin(); it != mine.end(); ++it) {
-        const QByteArray hash = hashOf(it.value());
         const bool state = it.key().endsWith(QLatin1String("-state"));
+        // The hash stays here unencrypted. With a key, it's no help in
+        // guessing a password.
+        QByteArray hash = hashOf(it.value());
+        if (state && m_logins)
+            hash = QMessageAuthenticationCode::hash(hash, m_settingsKey, QCryptographicHash::Sha256);
         // Once a day in any case, so that the others know it's still around.
         const bool due = state && now - m_data->setting(str("written")).toLongLong() > SyncData::day;
         if (m_data->written(it.key()) == hash && !due)
@@ -503,8 +566,12 @@ QString SyncWorker::syncOnce(qint64 now)
 void SyncWorker::want(const QString &what, bool yes)
 {
     run([this, what, yes] {
-        if (!on() || (what != QLatin1String("bookmarks") && what != QLatin1String("history") && what != QLatin1String("tabs")))
+        if (!on() || (what != QLatin1String("bookmarks") && what != QLatin1String("history") && what != QLatin1String("tabs")
+                      && what != QLatin1String("passwords")))
             return;
+        // Without what was known of the sync it starts over, as if joining.
+        if (what == QLatin1String("passwords"))
+            endLogins();
         m_data->want(what, yes);
         report();
         wake(second);
@@ -558,6 +625,7 @@ void SyncWorker::report()
         out.insert(str("bookmarks"), m_data->wantsBookmarks());
         out.insert(str("history"), m_data->wantsHistory());
         out.insert(str("tabs"), m_data->wantsTabs());
+        out.insert(str("passwords"), m_data->wantsPasswords());
         out.insert(str("newer"), m_data->setting(str("newer")) == QLatin1String("1"));
         out.insert(str("computers"), m_data->computers());
     }
@@ -590,7 +658,7 @@ void Sync::open()
     if (m_worker)
         return;
     const double pace = qEnvironmentVariable("HERMOD_SYNC_PACE", str("1")).toDouble();
-    m_worker = new SyncWorker(m_databaseFile, m_backups, m_secret, pace >= 1 ? pace : 1);
+    m_worker = new SyncWorker(m_databaseFile, m_passwordsFile, m_backups, m_secret, pace >= 1 ? pace : 1);
     m_worker->moveToThread(&m_thread);
     connect(&m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
     connect(m_worker, &SyncWorker::info, this, [this](const QVariantMap &info) {
@@ -602,6 +670,7 @@ void Sync::open()
     connect(m_worker, &SyncWorker::looked, this, &Sync::looked);
     connect(m_worker, &SyncWorker::begun, this, &Sync::begun);
     connect(m_worker, &SyncWorker::stored, this, &Sync::stored);
+    connect(m_worker, &SyncWorker::storedPasswords, this, &Sync::storedPasswords);
     connect(m_worker, &SyncWorker::restored, this, &Sync::restored);
     m_thread.start(QThread::LowPriority);
     ask([w = m_worker] { w->open(); });

@@ -11,6 +11,27 @@ ColumnLayout {
     property var browser
     readonly property var app: browser ? browser.app : null
     property string confirmRemove: ""
+    readonly property bool fromStore: Prefs.values.storeExtensions !== ""
+    property real clock: Date.now()
+
+    function checkedText() {
+        const problem = app ? app.extensionUpdateProblem || ExtensionUpdates.problem : ""
+        if (ExtensionUpdates.busy)
+            return "Asking the store…"
+        if (problem !== "")
+            return problem
+        const at = Prefs.values.extensionsChecked
+        if (at === 0)
+            return "Not checked yet."
+        const hours = Math.floor(Math.max(0, clock - at) / 3600000)
+        return "Checked " + (hours < 1 ? "a moment ago" : hours === 1 ? "an hour ago" : hours < 48 ? hours + " hours ago" : "on " + new Date(at).toLocaleDateString(Qt.locale(), Locale.ShortFormat))
+               + (ExtensionUpdates.ready.length === 0 ? ". All of them are up to date." : ".")
+    }
+
+    Connections {
+        target: ExtensionUpdates
+        function onChanged() { view.clock = Date.now() }
+    }
 
     spacing: 10
 
@@ -52,6 +73,54 @@ ColumnLayout {
         }
     }
 
+    // Only those from the store can be kept up to date.
+    ColumnLayout {
+        visible: view.fromStore && view.app && view.app.extensionManager !== null
+        Layout.fillWidth: true
+        Layout.topMargin: 4
+        spacing: 4
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "Keep them up to date"
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+                font.weight: Font.DemiBold
+            }
+            ToggleSwitch {
+                checked: Prefs.values.updateExtensions
+                onToggled: Prefs.values.updateExtensions = !Prefs.values.updateExtensions
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: "Once a day Hermod asks Google's store whether there are new versions of the extensions that came from it. Google sees which ones you have."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(11)
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: view.checkedText()
+                color: !ExtensionUpdates.busy && view.app && (view.app.extensionUpdateProblem || ExtensionUpdates.problem) ? Theme.warning : Theme.subtext
+                font.pixelSize: Theme.px(12)
+            }
+            Btn {
+                text: "Check now"
+                enabled: !ExtensionUpdates.busy
+                onClicked: view.app.checkExtensions()
+            }
+        }
+    }
+
     ListView {
         id: list
         Layout.fillWidth: true
@@ -61,6 +130,12 @@ ColumnLayout {
         model: view.app ? view.app.extensions : []
 
         delegate: Rectangle {
+            id: one
+            // A new version that's waiting for this one, or null.
+            readonly property var update: ExtensionUpdates.ready.find(u => {
+                const ext = view.app.storeExtension(u.storeId)
+                return ext !== null && ext.id === modelData.id
+            }) || null
             width: list.width
             height: column.implicitHeight + 24
             radius: 10
@@ -127,6 +202,62 @@ ColumnLayout {
                     elide: Text.ElideRight
                     color: Theme.subtext
                     font.pixelSize: Theme.px(12)
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: one.update !== null
+                    implicitHeight: updateColumn.implicitHeight + 20
+                    radius: 8
+                    color: Theme.alpha(Theme.accent, 0.12)
+                    border.color: Theme.alpha(Theme.accent, 0.5)
+                    ColumnLayout {
+                        id: updateColumn
+                        readonly property var rights: one.update ? one.update.rights : []
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 10
+                        spacing: 6
+                        Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            textFormat: Text.PlainText
+                            text: !one.update ? ""
+                                : updateColumn.rights.length > 0 ? "Version " + one.update.version + " wants to do more than the one you have:"
+                                : Prefs.values.updateExtensions ? "Version " + one.update.version + " is ready. It goes in once no page of this extension is open."
+                                                                : "Version " + one.update.version + " is ready."
+                            color: Theme.text
+                            font.pixelSize: Theme.px(12)
+                        }
+                        Repeater {
+                            model: updateColumn.rights
+                            delegate: Text {
+                                required property string modelData
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 8
+                                wrapMode: Text.WordWrap
+                                textFormat: Text.PlainText
+                                text: "• " + modelData
+                                color: Theme.text
+                                font.pixelSize: Theme.px(12)
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Btn {
+                                text: updateColumn.rights.length > 0 ? "Allow and update" : "Update now"
+                                primary: true
+                                enabled: view.app && view.app.extensionUpdating === null
+                                onClicked: view.app.updateExtension(one.update.storeId)
+                            }
+                            Btn {
+                                text: "Keep version " + modelData.version
+                                onClicked: view.app.keepExtensionVersion(one.update.storeId, one.update.version)
+                            }
+                        }
+                    }
                 }
                 Rectangle {
                     Layout.fillWidth: true

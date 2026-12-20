@@ -1,5 +1,6 @@
 // Saved passwords (Passwords, in C++): look one up, copy, change or delete
-// it; bring them over from another browser or a file; save them to a file.
+// it; bring them over from another browser or a file; save them to a file;
+// find the ones that should be changed (PasswordCheck).
 import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Layouts
@@ -9,7 +10,10 @@ ColumnLayout {
     id: view
 
     property var browser
-    property string page: "list"       // "list", "import" or "export"
+    property string page: "list"       // "list", "import", "export" or "check"
+    readonly property var findings: PasswordCheck.findings
+    property bool leaks: true          // the check looks for leaked ones too
+    property bool replacedShown: false
     property int openId: 0             // the row that's open
     readonly property var rows: {
         Passwords.version
@@ -105,13 +109,15 @@ ColumnLayout {
         Layout.fillWidth: true
         placeholder: "Search passwords"
     }
+    Note {
+        visible: view.page === "list"
+        text: view.plural(Passwords.count, "password", "passwords") + ", kept encrypted on this computer"
+    }
     RowLayout {
         visible: view.page === "list"
         Layout.fillWidth: true
         spacing: 8
-        Note {
-            text: view.plural(Passwords.count, "password", "passwords") + ", kept encrypted on this computer"
-        }
+        Btn { text: "Check"; enabled: Passwords.count > 0; onClicked: view.openPage("check") }
         Btn { text: "Import"; onClicked: view.openPage("import") }
         Btn { text: "Export"; enabled: Passwords.count > 0; onClicked: view.openPage("export") }
     }
@@ -396,17 +402,75 @@ ColumnLayout {
             }
         }
 
-        // Sites whose passwords are never saved.
+        // What another computer replaced or deleted, and sites whose
+        // passwords are never saved.
         footer: ColumnLayout {
             readonly property var sites: {
                 Passwords.version
                 return Passwords.neverSites()
             }
+            readonly property var replaced: {
+                Passwords.version
+                return Passwords.replaced()
+            }
             width: list.width
-            visible: sites.length > 0
+            visible: sites.length > 0 || replaced.length > 0
             height: visible ? implicitHeight : 0
             spacing: 4
+            RowLayout {
+                visible: parent.replaced.length > 0
+                Layout.fillWidth: true
+                Layout.topMargin: 14
+                Note { text: "Replaced or deleted by your other computers in the last 30 days" }
+                Btn { text: view.replacedShown ? "Hide" : "Show"; onClicked: view.replacedShown = !view.replacedShown }
+            }
+            Repeater {
+                model: view.replacedShown ? parent.replaced : []
+                delegate: RowLayout {
+                    id: aside
+                    required property var modelData
+                    property bool removing: false
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    spacing: 6
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: aside.modelData.site
+                            elide: Text.ElideRight
+                            color: Theme.text
+                            font.pixelSize: Theme.px(13)
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: (aside.modelData.username || "No username") + " · " + (aside.modelData.gone ? "deleted " : "replaced ")
+                                  + new Date(aside.modelData.time).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+                            elide: Text.ElideRight
+                            color: Theme.subtext
+                            font.pixelSize: Theme.px(11)
+                        }
+                    }
+                    Btn {
+                        text: "Bring back"
+                        onClicked: view.browser.showNotice(Passwords.bringBack(aside.modelData.id) ? "The password is back, on your other computers too" : "It couldn't be brought back. " + Passwords.problem, "", null, true)
+                    }
+                    IconButton {
+                        implicitWidth: 26
+                        implicitHeight: 26
+                        icon: "close"
+                        iconSize: 11
+                        danger: aside.removing
+                        tip: aside.removing ? "Click again to delete it for good" : "Delete it for good"
+                        onClicked: aside.removing ? Passwords.dropReplaced(aside.modelData.id) : aside.removing = true
+                    }
+                }
+            }
             Note {
+                visible: parent.sites.length > 0
                 Layout.topMargin: 14
                 text: "Never saved for:"
             }
@@ -464,7 +528,7 @@ ColumnLayout {
             onClicked: view.openPage("list")
         }
         Text {
-            text: view.page === "import" ? "Import passwords" : "Export passwords"
+            text: view.page === "import" ? "Import passwords" : view.page === "check" ? "Check passwords" : "Export passwords"
             color: Theme.text
             font.pixelSize: Theme.px(14)
             font.weight: Font.DemiBold
@@ -559,7 +623,7 @@ ColumnLayout {
         }
     }
     RowLayout {
-        visible: view.page !== "list" && (Passwords.busy || view.result !== "")
+        visible: (view.page === "import" || view.page === "export") && (Passwords.busy || view.result !== "")
         Layout.fillWidth: true
         spacing: 8
         Icon {
@@ -587,8 +651,134 @@ ColumnLayout {
         }
     }
     Item {
-        visible: view.page !== "list"
+        visible: view.page === "import" || view.page === "export"
         Layout.fillHeight: true
+    }
+
+    // ---- which ones should be changed
+
+    ColumnLayout {
+        visible: view.page === "check"
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        spacing: 8
+        Note { text: "Finds passwords that have leaked, that you use on more than one site, or that are easy to guess." }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                text: "Look for leaked ones"
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            ToggleSwitch {
+                checked: view.leaks
+                onToggled: view.leaks = !view.leaks
+            }
+        }
+        Note {
+            visible: view.leaks
+            font.pixelSize: Theme.px(11)
+            text: "Asks Have I Been Pwned, a free public service. It gets the first 5 characters of each password's fingerprint: never the password, your username or the site."
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Btn {
+                primary: !PasswordCheck.busy
+                text: PasswordCheck.busy ? "Stop" : PasswordCheck.time > 0 ? "Check again" : "Check now"
+                onClicked: PasswordCheck.busy ? PasswordCheck.stop() : PasswordCheck.start(view.leaks)
+            }
+            Note {
+                text: PasswordCheck.busy ? "Looked up " + PasswordCheck.done + " of " + PasswordCheck.total + "…"
+                    : PasswordCheck.time === 0 ? ""
+                    : view.findings.length > 0 ? view.plural(view.findings.length, "password", "passwords") + " should be changed. Hermod suggests a strong one when you do."
+                    : PasswordCheck.problem !== "" ? "Nothing found so far." : "All of them look good."
+                color: PasswordCheck.busy || PasswordCheck.time === 0 ? Theme.subtext : Theme.text
+            }
+        }
+        Note {
+            visible: text !== ""
+            textFormat: Text.PlainText
+            text: PasswordCheck.problem === "" ? "" : PasswordCheck.problem + (PasswordCheck.time > 0 ? " Only " + PasswordCheck.done + " of " + PasswordCheck.total + " were looked up for leaks." : "")
+            color: Theme.warning
+        }
+        ListView {
+            id: findingList
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            spacing: 6
+            boundsBehavior: Flickable.StopAtBounds
+            model: view.findings
+            delegate: Rectangle {
+                id: finding
+                required property var modelData
+                width: findingList.width
+                height: findingRow.implicitHeight + 16
+                radius: 8
+                color: Theme.alpha(Theme.text, 0.05)
+                RowLayout {
+                    id: findingRow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 8
+                    spacing: 10
+                    Icon {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 2
+                        name: "warning"
+                        size: 15
+                        color: finding.modelData.leaked > 0 ? Theme.danger : Theme.warning
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: finding.modelData.site
+                            elide: Text.ElideRight
+                            color: Theme.text
+                            font.pixelSize: Theme.px(13)
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: finding.modelData.username || "No username"
+                            elide: Text.ElideRight
+                            color: Theme.subtext
+                            font.pixelSize: Theme.px(11)
+                        }
+                        Note {
+                            visible: finding.modelData.leaked > 0
+                            Layout.topMargin: 3
+                            color: Theme.danger
+                            text: "Leaked: found " + view.plural(finding.modelData.leaked, "time", "times") + " in stolen data"
+                        }
+                        Note {
+                            readonly property var others: finding.modelData.shared
+                            visible: others.length > 0
+                            textFormat: Text.PlainText
+                            color: Theme.warning
+                            text: others.length === 0 ? "" : "Also used on " + (others.length > 3 ? others.slice(0, 2).join(", ") + " and " + (others.length - 2) + " more sites"
+                                                             : others.length > 1 ? others.slice(0, -1).join(", ") + " and " + others[others.length - 1] : others[0])
+                        }
+                        Note {
+                            visible: finding.modelData.weak !== ""
+                            color: Theme.warning
+                            text: "Easy to guess: " + finding.modelData.weak.charAt(0).toLowerCase() + finding.modelData.weak.slice(1)
+                        }
+                    }
+                    Btn {
+                        text: "Open site"
+                        onClicked: view.browser.openInNewTab(finding.modelData.origin, false)
+                    }
+                }
+            }
+        }
     }
 
     FileDialog {

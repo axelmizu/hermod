@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "extensionpackage.h"
 #include "https.h"
 #include "reader.h"
 
@@ -617,6 +618,12 @@ void Backend::downloadStoreExtension(const QString &storeId)
         if (status != 200 || !body.startsWith("Cr24")) {
             emit storeDownloadFinished(storeId, QString(),
                                        QStringLiteral("Google didn't offer this extension for download. It may have been taken off the store, or be available only in some countries."));
+            return;
+        }
+        qint64 zipStart = 0;
+        const QString wrong = ExtensionPackage::verify(body, storeId, &zipStart);
+        if (!wrong.isEmpty()) {
+            emit storeDownloadFinished(storeId, QString(), wrong);
             return;
         }
         const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);

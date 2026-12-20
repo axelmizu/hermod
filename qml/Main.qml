@@ -214,6 +214,8 @@ QtObject {
         Prefs.values.enabledExtensions = ids.filter((x, i) => x !== "" && ids.indexOf(x) === i).join(",")
     }
     function refreshExtensions() {
+        if (extensionUpdating)
+            return      // out for a moment; it's done when it's back
         if (!extensionManager) {
             extensions = []
             return
@@ -237,6 +239,7 @@ QtObject {
         }
         out.sort((a, b) => a.name.localeCompare(b.name))
         extensions = out
+        tellExtensionUpdates()
     }
     function setUpExtensions() {
         const manager = persistentProfile.extensionManager
@@ -249,7 +252,12 @@ QtObject {
             setEnabledExtensionIds(enabledExtensionIds.filter(x => x !== info.id))
             refreshExtensions()
         })
-        manager.unloadFinished.connect(refreshExtensions)
+        manager.unloadFinished.connect(function (info) {
+            if (extensionUpdating && extensionUpdating.step === "unload" && info.path === extensionUpdating.path)
+                putExtensionUpdate()
+            else
+                refreshExtensions()
+        })
         for (const info of manager.extensions)
             extensionLoaded(info)
         const startupInstall = Backend.installAtStartup()
@@ -261,7 +269,10 @@ QtObject {
     function extensionLoaded(info) {
         if (info.isLoaded && !info.isEnabled && enabledExtensionIds.indexOf(info.id) >= 0)
             extensionManager.setExtensionEnabled(info, true)
-        refreshExtensions()
+        if (extensionUpdating && info.path === extensionUpdating.path)
+            extensionUpdateLoaded(info)
+        else
+            refreshExtensions()
     }
     function installExtension(fileOrUrl, storeId) {
         const r = Backend.prepareExtension(fileOrUrl)
@@ -311,12 +322,165 @@ QtObject {
         extensionManager.uninstallExtension(ext.info)
     }
 
+    // ---- new versions of the extensions from the Chrome Web Store
+    // (ExtensionUpdates fetches them). One goes in while Hermod runs: the web
+    // engine lets go of the old version, the folders change places, and it
+    // loads the new one, which keeps the id and so the extension's settings.
+    // (Changed between two starts, the old background script would run on.)
+
+    // The one being put in place: { storeId, id, path, name, version, step, tabs }.
+    // step: "unload", "load", or "back" if the old one has to come back.
+    property var extensionUpdating: null
+    property string extensionUpdateProblem: ""
+    property int extensionPopups: 0         // open ones (ExtensionPopup)
+    property bool extensionsSettled: false  // all that are installed are known
+    // Updates that want more rights wait for the user.
+    readonly property var extensionQuestions: ExtensionUpdates.ready.filter(u => u.rights.length > 0)
+
+    function storeItems() {
+        return Prefs.values.storeExtensions.split(",").filter(x => x !== "").map(x => x.split(":"))
+    }
+    function tellExtensionUpdates() {
+        if (!extensionsSettled || extensionUpdating)
+            return
+        const kept = {}
+        for (const one of Prefs.values.extensionVersionsKept.split(","))
+            kept[one.split(":")[0]] = one.split(":")[1] || ""
+        const list = []
+        for (const [storeId, id] of storeItems()) {
+            const ext = extensions.find(x => x.id === id)
+            if (ext)
+                list.push({ storeId: storeId, name: ext.name, version: ext.version, path: ext.info.path, skip: kept[storeId] || "" })
+        }
+        ExtensionUpdates.setInstalled(list)
+    }
+    function checkExtensions() {
+        extensionsSettled = true
+        extensionUpdateProblem = ""
+        tellExtensionUpdates()
+        ExtensionUpdates.check()
+    }
+    // The version that's waiting isn't wanted; the next one is offered again.
+    function keepExtensionVersion(storeId, version) {
+        Prefs.values.extensionVersionsKept = Prefs.values.extensionVersionsKept.split(",")
+                .filter(x => x !== "" && x.split(":")[0] !== storeId).concat([storeId + ":" + version]).join(",")
+        tellExtensionUpdates()
+    }
+    function extensionTabs(id) {
+        const start = "chrome-extension://" + id + "/"
+        return [].concat(...windows.map(w => w.tabs.filter(t => t.url.toString().startsWith(start))))
+    }
+    // The ones that want nothing new go in by themselves, one after the
+    // other, but not while somebody's looking at them.
+    function updateExtensions() {
+        if (extensionUpdating || !Prefs.values.updateExtensions)
+            return
+        for (const u of ExtensionUpdates.ready) {
+            const ext = storeExtension(u.storeId)
+            if (u.rights.length === 0 && ext && extensionPopups === 0 && !extensionInstalling && extensionTabs(ext.id).length === 0)
+                return updateExtension(u.storeId)
+        }
+    }
+    function updateExtension(storeId) {
+        const u = ExtensionUpdates.ready.find(x => x.storeId === storeId)
+        const ext = storeExtension(storeId)
+        if (!u || !ext || extensionUpdating || extensionInstalling)
+            return
+        extensionUpdateProblem = ""
+        extensionUpdating = { storeId: storeId, id: ext.id, path: ext.info.path, name: ext.name, version: u.version, step: "unload", tabs: extensionTabs(ext.id) }
+        if (Backend.debugConsole())
+            console.log("[extensions] updating", ext.name, u.from, "to", u.version)
+        extensionUpdateTimer.restart()
+        if (ext.loaded)
+            extensionManager.unloadExtension(ext.info)
+        else
+            putExtensionUpdate()
+    }
+    function putExtensionUpdate() {
+        const u = extensionUpdating
+        u.step = ExtensionUpdates.swap(u.storeId) ? "load" : "back"
+        if (u.step === "back")
+            extensionUpdateProblem = u.name + " couldn't be updated: its files can't be replaced."
+        extensionUpdateTimer.restart()
+        extensionManager.loadExtension(u.path)
+    }
+    function extensionUpdateLoaded(info) {
+        const u = extensionUpdating
+        // With another id its settings would be gone.
+        if (u.step === "load" && (!info.isLoaded || info.id !== u.id))
+            return extensionUpdateFailed(info)
+        extensionUpdateTimer.stop()
+        if (Backend.debugConsole())
+            console.log("[extensions]", u.name, u.step === "load" ? "is now " + u.version : "is back to the version before", info.error || "")
+        extensionUpdating = null
+        ExtensionUpdates.drop(u.storeId)
+        refreshExtensions()
+        u.tabs.forEach(t => { if (t && t.view) t.view.reload() })
+        Qt.callLater(updateExtensions)
+    }
+    function extensionUpdateFailed(info) {
+        const u = extensionUpdating
+        if (Backend.debugConsole())
+            console.log("[extensions]", u.name, u.version, "didn't load:", info ? info.error : "no answer", "at", u.step)
+        extensionUpdateProblem = "Version " + u.version + " of " + u.name + " doesn't work here, so Hermod went back to the one before."
+        keepExtensionVersion(u.storeId, u.version)
+        if (info && info.isLoaded)
+            extensionManager.unloadExtension(info)
+        ExtensionUpdates.swap(u.storeId)
+        u.step = "back"
+        extensionUpdateTimer.restart()
+        extensionManager.loadExtension(u.path)
+    }
+    // Nothing came back from the web engine.
+    property Timer extensionUpdateTimer: Timer {
+        interval: 20000
+        onTriggered: {
+            if (app.extensionUpdating && app.extensionUpdating.step === "load")
+                return app.extensionUpdateFailed(null)
+            app.extensionUpdating = null
+            app.refreshExtensions()
+        }
+    }
+    // Once a day. Soon after the start those that wait from the last time go in.
+    property Timer extensionCheckTimer: Timer {
+        interval: 20000
+        repeat: true
+        running: app.extensionManager !== null && Prefs.values.updateExtensions
+        onTriggered: {
+            interval = 60000
+            app.extensionsSettled = true
+            app.tellExtensionUpdates()
+            const since = Date.now() - Prefs.values.extensionsChecked
+            if (app.storeItems().length > 0 && !ExtensionUpdates.busy && (since > 24 * 3600 * 1000 || since < 0))
+                app.checkExtensions()
+            else
+                app.updateExtensions()
+        }
+    }
+    property Connections extensionUpdatesDone: Connections {
+        target: ExtensionUpdates
+        function onChecked(worked) {
+            // After a failure it's tried again in an hour.
+            const now = Date.now()
+            Prefs.values.extensionsChecked = worked ? now : now - 23 * 3600 * 1000
+            if (Backend.debugConsole())
+                console.log("[extensions] checked:", ExtensionUpdates.problem || "fine", JSON.stringify(ExtensionUpdates.ready))
+            const asks = app.extensionQuestions.find(u => !app.askedExtensions[u.storeId + u.version])
+            if (asks && app.lastNormalWindow) {
+                app.askedExtensions[asks.storeId + asks.version] = true
+                app.lastNormalWindow.showNotice("The new version of " + asks.name + " wants to do more", "Look",
+                                                () => app.lastNormalWindow.panelPage = "extensions")
+            }
+            app.updateExtensions()
+        }
+    }
+    property var askedExtensions: ({})
+
     // ---- Chrome Web Store
 
     // The installed extension that came from this store item, or null.
     function storeExtension(storeId) {
-        for (const pair of Prefs.values.storeExtensions.split(",")) {
-            const [sid, eid] = pair.split(":")
+        for (const [sid, eid] of storeItems()) {
             if (sid === storeId)
                 return extensions.find(x => x.id === eid) || null
         }
@@ -989,6 +1153,13 @@ QtObject {
         function onReadingVersionChanged() { app.syncChanged("items") }
         function onHistoryVersionChanged() { app.syncChanged("pages") }
     }
+    property Connections syncPasswords: Connections {
+        target: Passwords
+        function onEdited() {
+            if (Sync.info.passwords)
+                Sync.changed("items")
+        }
+    }
     property Connections syncDone: Connections {
         target: Sync
         function onStored(bookmarks, reading, history) {
@@ -1001,6 +1172,7 @@ QtObject {
                 Store.historyVersion++
             app.syncStoring = false
         }
+        function onStoredPasswords(replaced) { Passwords.refresh() }
         function onBegun(problem) {
             if (problem === "")
                 app.saveSessionSoon()

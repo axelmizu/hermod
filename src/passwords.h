@@ -9,6 +9,7 @@
 #include <functional>
 
 #include <QByteArray>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -17,6 +18,7 @@
 #include <QVariantMap>
 
 #include "importer.h"
+#include "loginseal.h"
 
 class QThread;
 
@@ -39,9 +41,6 @@ struct Found
     QString note;      // some of it couldn't
     bool needsPassword = false; // Firefox's Primary Password
 };
-
-// "https://example.com:8443" from an address; "" if it isn't a web page's.
-QString originOf(const QString &url);
 
 // Comma-separated values (RFC 4180): quoted fields, with "" for a quote.
 QList<QStringList> parseCsv(const QString &text);
@@ -73,11 +72,6 @@ public:
     using SecretSource = std::function<QByteArray(bool create, QString *error)>;
     Passwords(const QString &databaseFile, SecretSource secret, QObject *parent = nullptr);
     ~Passwords() override;
-
-    // AES-256-GCM: "h1", a random 12-byte nonce, the text, a 16-byte tag. site
-    // is bound to it: the text can't be read under another site's name.
-    static QByteArray seal(const QByteArray &plain, const QByteArray &key, const QString &site);
-    static QByteArray unseal(const QByteArray &sealed, const QByteArray &key, const QString &site, bool *ok);
 
     int version() const { return m_version; }
     int count() const;
@@ -129,6 +123,22 @@ public:
     // As a login, with the name it was kept with; its id, or 0 (problem).
     Q_INVOKABLE int saveSuggestion(int id);
 
+    // What another computer's change took the place of, or deleted, in the
+    // last 30 days: [{ id, origin, site, username, time, gone }].
+    Q_INVOKABLE QVariantList replaced() const;
+    Q_INVOKABLE QString replacedPassword(int id);
+    // Saves it again, everywhere; what's there now goes on this list instead.
+    Q_INVOKABLE bool bringBack(int id);
+    Q_INVOKABLE void dropReplaced(int id);
+    // The sync changed the database.
+    Q_INVOKABLE void refresh();
+
+    // For PasswordCheck: every login that can be read, and (sealedNow) how
+    // each is saved now, which differs once its password is changed.
+    struct Readable { int id; QString origin, username, password; QByteArray sealed; };
+    QList<Readable> readAll();
+    QHash<int, QByteArray> sealedNow() const;
+
     // Browsers here with saved passwords: [{ id, browser, profile }].
     Q_INVOKABLE QVariantList importSources();
     // In the background; ends with importFinished. A login already saved for
@@ -142,6 +152,8 @@ public:
 
 signals:
     void changed();
+    // A login was added, changed or deleted here.
+    void edited();
     void problemChanged();
     void busyChanged();
     // { name, added, same, kept, never, error, note, needsPassword, source }

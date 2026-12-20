@@ -23,7 +23,8 @@ be dragged to reorder them, into folders, or onto each other to make a
 folder. Hermod can save passwords, encrypted with a key in the desktop's
 keyring, fill them in when you pick one, and import them from other browsers.
 When you sign up somewhere it can make up a strong one that follows the site's
-rules, and keeps it for you.
+rules, and keeps it for you. A check shows which of your saved passwords have
+leaked, are used on more than one site or are easy to guess.
 Tabs can be put in named, coloured groups, and listed down the side instead of
 along the top. Profiles keep separate sets of history, logins and settings, and
 any site can be installed as an app with its own window and menu entry.
@@ -46,7 +47,9 @@ voices that run on your own computer: switch it on in Settings and pick a voice.
 Bookmarks, the reading list, history and open tabs can be the same on all your
 computers. Hermod has no server for that: you choose a folder that something
 like Syncthing or Nextcloud keeps the same, or a WebDAV server, and Hermod
-encrypts everything before it goes there. It's off until you set it up.
+encrypts everything before it goes there. It's off until you set it up, and
+saved passwords have a switch of their own. Extensions from the Chrome Web Store
+are kept up to date, and one that wants to do more than before asks you first.
 When a page wants to see your screen, you choose between a window and the whole
 screen. While it's shared every Hermod window says so, with a button to stop.
 
@@ -57,12 +60,12 @@ history and bookmarks.
 
 ## Build and install
 
-Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), GLib (gio-unix), libpsl, OpenSSL (libcrypto), NSS, libqrencode, zstd, meson and a C++17 compiler.
+Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), GLib (gio-unix), libpsl, OpenSSL (libcrypto), NSS, libqrencode, zstd, libarchive, meson and a C++17 compiler.
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
 mode's rules, the paper choice for printing, the cookie site rules, reader
 view's page, the spelling dictionaries, moving bookmarks, saved passwords,
-making up strong ones,
-profiles, site apps, what phones may do and on which networks, what
+making up strong ones and finding the ones to change, extensions' signatures
+and new versions, profiles, site apps, what phones may do and on which networks, what
 picture-in-picture asks of the window manager, telling languages apart and
 fetching them for translation (from a made-up store), and the addresses and
 answers of encrypted DNS, cutting text for the voices and fetching them, and

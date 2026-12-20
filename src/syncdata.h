@@ -111,6 +111,8 @@ public:
     bool wantsBookmarks() const { return setting(QStringLiteral("bookmarks"), QStringLiteral("1")) == QLatin1String("1"); }
     bool wantsHistory() const { return setting(QStringLiteral("history"), QStringLiteral("1")) == QLatin1String("1"); }
     bool wantsTabs() const { return setting(QStringLiteral("tabs"), QStringLiteral("1")) == QLatin1String("1"); }
+    // Passwords are SyncLogins' part, and off until they're switched on.
+    bool wantsPasswords() const { return setting(QStringLiteral("passwords"), QStringLiteral("0")) == QLatin1String("1"); }
     // Switching one off forgets what was known, and on starts it as if this
     // computer had just joined: nothing is deleted by it.
     void want(const QString &what, bool yes);
@@ -132,6 +134,11 @@ public:
 
     // The tag another computer's file had when it was read ("" if never).
     QString knownTag(const QString &name) const;
+    // Every file of the others is read again the next time.
+    void readAgain();
+    // Of files just read: the "logins" of computers that are listened to.
+    // *removedMe: one of them took this computer out.
+    QList<QJsonObject> loginsIn(const QList<File> &files, qint64 now, bool *removedMe) const;
     // The others' files there were; what's gone is forgotten.
     void keepOnly(const QStringList &names);
     // What was last written to a file of this computer (a hash), and noting it.
