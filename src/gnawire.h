@@ -30,9 +30,10 @@ struct Packet
 
 QByteArray randomBytes(int count);
 QByteArray seal(const QByteArray &key, const Packet &packet, const QByteArray &about);
-bool open(const QByteArray &key, const QByteArray &sealed, const QByteArray &about, Packet *packet);
+// most: what's larger isn't even tried.
+bool open(const QByteArray &key, const QByteArray &sealed, const QByteArray &about, Packet *packet, qsizetype most = 1024 * 1024 + 4096);
 // Only the decryption; for checking it against the standard's example.
-bool decrypt(const QByteArray &key, const QByteArray &sealed, const QByteArray &about, QByteArray *plain);
+bool decrypt(const QByteArray &key, const QByteArray &sealed, const QByteArray &about, QByteArray *plain, qsizetype most = 1024 * 1024 + 4096);
 
 } // namespace GnaWire
 

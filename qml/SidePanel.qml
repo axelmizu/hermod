@@ -19,6 +19,7 @@ Rectangle {
         "passwords": "Passwords",
         "profiles": "Profiles",
         "siteapps": "Site apps",
+        "sync": "Sync",
         "gna": Gna.title
     })
 
@@ -81,6 +82,7 @@ Rectangle {
                            : panel.shownPage === "passwords" ? passwordsView
                            : panel.shownPage === "profiles" ? profilesView
                            : panel.shownPage === "siteapps" ? siteAppsView
+                           : panel.shownPage === "sync" ? syncView
                            : panel.shownPage === "gna" ? gnaView : null
         }
     }
@@ -99,5 +101,6 @@ Rectangle {
     Component { id: passwordsView; PasswordsView { browser: panel.browser } }
     Component { id: profilesView; ProfilesView { browser: panel.browser } }
     Component { id: siteAppsView; SiteAppsView { browser: panel.browser } }
+    Component { id: syncView; SyncView { browser: panel.browser } }
     Component { id: gnaView; GnaView { browser: panel.browser } }
 }

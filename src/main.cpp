@@ -23,6 +23,7 @@
 #include "scamcheck.h"
 #include "securedns.h"
 #include "speech.h"
+#include "sync.h"
 #include "translator.h"
 
 #include <QCommandLineParser>
@@ -318,6 +319,9 @@ int main(int argc, char *argv[])
     Passwords passwords(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/passwords.sqlite"),
                         SafeStorage::hermodSecret);
 
+    Sync sync(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/bookmark-copies"),
+              SafeStorage::hermodSecret);
+
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Backend", &backend);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Pip", &pip);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Profiles", &profiles);
@@ -335,12 +339,14 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Speech", &speech);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "ScamCheck", &scamCheck);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SecureDns", &secureDns);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Sync", &sync);
 
     QQmlApplicationEngine engine;
     // Store.qml's database (QtQuick.LocalStorage names its file after the
     // MD5 of the database name).
-    importer.setDatabaseFile(engine.offlineStorageDatabaseFilePath(QStringLiteral("heimdall"))
-                             + QStringLiteral(".sqlite"));
+    const QString database = engine.offlineStorageDatabaseFilePath(QStringLiteral("heimdall")) + QStringLiteral(".sqlite");
+    importer.setDatabaseFile(database);
+    sync.setDatabaseFile(database);
     engine.setInitialProperties({ { QStringLiteral("startupUrls"), urls },
                                   { QStringLiteral("startupMode"), mode } });
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));

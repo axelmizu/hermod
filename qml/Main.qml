@@ -865,6 +865,7 @@ QtObject {
         } else if (lastNormal) {
             sessionTimer.stop()
             Store.saveSession([w.sessionTabs()])
+            Sync.setTabs(w.sessionTabs())
         } else if (w.ordinary) {
             saveSessionNow()
         }
@@ -897,8 +898,11 @@ QtObject {
     function saveSessionNow() {
         sessionTimer.stop()
         const normal = windows.filter(w => w.ordinary)
-        if (sessionReady && normal.length > 0)
-            Store.saveSession(normal.map(w => w.sessionTabs()))
+        if (sessionReady && normal.length > 0) {
+            const saved = normal.map(w => w.sessionTabs())
+            Store.saveSession(saved)
+            Sync.setTabs([].concat(...saved))
+        }
     }
     property Timer sessionTimer: Timer {
         interval: 1500
@@ -970,6 +974,44 @@ QtObject {
     property Connections signalConnections: Connections {
         target: Backend
         function onQuitRequested() { app.quit() }
+    }
+
+    // ---- sync (Sync, in C++): it's told when something changed here, and
+    // tells when something came from another computer.
+    property bool syncStoring: false
+    function syncChanged(what) {
+        if (!syncStoring)
+            Sync.changed(what)
+    }
+    property Connections syncStore: Connections {
+        target: Store
+        function onBookmarksVersionChanged() { app.syncChanged("items") }
+        function onReadingVersionChanged() { app.syncChanged("items") }
+        function onHistoryVersionChanged() { app.syncChanged("pages") }
+    }
+    property Connections syncDone: Connections {
+        target: Sync
+        function onStored(bookmarks, reading, history) {
+            app.syncStoring = true
+            if (bookmarks)
+                Store.bookmarksVersion++
+            if (reading)
+                Store.readingVersion++
+            if (history)
+                Store.historyVersion++
+            app.syncStoring = false
+        }
+        function onBegun(problem) {
+            if (problem === "")
+                app.saveSessionSoon()
+        }
+    }
+    property Connections syncBack: Connections {
+        target: Qt.application
+        function onStateChanged() {
+            if (Qt.application.state === Qt.ApplicationActive)
+                Sync.changed("back")
+        }
     }
 
     // ---- downloads (saved to ~/Downloads)
@@ -1226,6 +1268,8 @@ QtObject {
     }
 
     Component.onCompleted: {
+        Store.db()      // makes the database, if there's none yet
+        Sync.open()
         SpellCheck.refresh()
         applySecureDns()
         if (dnsHeld)

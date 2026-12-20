@@ -110,6 +110,7 @@ Popup {
             MenuRow { Layout.fillWidth: true; icon: "bookmark"; text: "Bookmarks"; shortcut: "Ctrl+Shift+O"; onTriggered: menu.run(() => menu.browser.togglePanel("bookmarks")) }
             MenuRow { Layout.fillWidth: true; icon: "glasses"; text: "Reading list"; onTriggered: menu.run(() => menu.browser.togglePanel("readinglist")) }
             MenuRow { Layout.fillWidth: true; visible: menu.browser ? menu.browser.ordinary : false; icon: "phone"; text: Gna.title + ": your phone"; onTriggered: menu.run(() => menu.browser.togglePanel("gna")) }
+            MenuRow { Layout.fillWidth: true; visible: Sync.on; icon: "computer"; text: "Your other computers"; onTriggered: menu.run(() => menu.browser.togglePanel("sync")) }
             MenuRow { Layout.fillWidth: true; icon: "download"; text: "Downloads"; shortcut: "Ctrl+J"; onTriggered: menu.run(() => menu.browser.togglePanel("downloads")) }
             Separator {}
 

@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.2.6',
+  version: '0.3.0',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -20,7 +20,7 @@ zstd_dep = dependency('libzstd')
 app_id = 'org.valkyrieos.Browser'
 
 moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h', 'src/profiles.h', 'src/siteapps.h',
-                                'src/gna.h', 'src/gnawire.h', 'src/networks.h', 'src/pip.h', 'src/translator.h', 'src/scamcheck.h', 'src/securedns.h', 'src/speech.h'],
+                                'src/gna.h', 'src/gnawire.h', 'src/networks.h', 'src/pip.h', 'src/translator.h', 'src/scamcheck.h', 'src/securedns.h', 'src/speech.h', 'src/sync.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
@@ -29,7 +29,8 @@ executable('valkyrie-browser',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
   'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
   'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp',
-  'src/translator.cpp', 'src/langguess.cpp', 'src/scamlist.cpp', 'src/scamcheck.cpp', 'src/securedns.cpp', 'src/speech.cpp', moc, resources,
+  'src/translator.cpp', 'src/langguess.cpp', 'src/scamlist.cpp', 'src/scamcheck.cpp', 'src/securedns.cpp', 'src/speech.cpp',
+  'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', moc, resources,
   dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep, qr_dep, zstd_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
@@ -176,6 +177,15 @@ securedns_test = executable('securedns-test', 'tests/securedns-test.cpp', 'src/s
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('securedns', securedns_test)
+
+# Sync: several made-up computers, changes at the same time, the files, and
+# a folder and a WebDAV server to keep them in.
+sync_test = executable('sync-test', 'tests/sync-test.cpp', 'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', 'src/gnawire.cpp',
+  qt6.compile_moc(headers: ['src/sync.h', 'src/gnawire.h'], dependencies: dependency('qt6', modules: ['Core', 'Network', 'Sql'])),
+  dependencies: [dependency('qt6', modules: ['Core', 'Network', 'Sql', 'Test']), crypto_dep],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('sync', sync_test, timeout: 90)
 
 # Moving bookmarks and saving the session (qml/Store.qml), in a throwaway database.
 store_test = executable('store-test', 'tests/store-test.cpp',
