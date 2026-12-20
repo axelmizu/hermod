@@ -215,15 +215,15 @@ Rectangle {
             onClicked: bar.browser.togglePip()
         }
 
-        // A page with a login form Hermod has logins for.
+        // A page with a login form Hermod has logins for, or a field for a new password.
         IconButton {
             id: keyButton
-            visible: bar.tab ? bar.tab.logins.length > 0 : false
+            visible: bar.tab ? bar.tab.hasPasswords && (bar.width > 240 || bar.tab.logins.length > 0) : false
             implicitWidth: 28
             implicitHeight: 28
             icon: "key"
             iconColor: Theme.accent
-            tip: "Fill in a saved password"
+            tip: bar.tab && (bar.tab.logins.length > 0 || bar.tab.suggestions.length > 0) ? "Fill in a saved password" : "Passwords for this page"
             onClicked: {
                 const p = mapToItem(null, 0, height + 6)
                 bar.tab.showLogins(p.x - 200, p.y)

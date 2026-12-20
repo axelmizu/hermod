@@ -40,6 +40,7 @@ PermissionsView 1.0 PermissionsView.qml
 TabSearch 1.0 TabSearch.qml
 BookmarkEditor 1.0 BookmarkEditor.qml
 BookmarkDragArea 1.0 BookmarkDragArea.qml
+NewPasswordCard 1.0 NewPasswordCard.qml
 PasswordBar 1.0 PasswordBar.qml
 TabStrip 1.0 TabStrip.qml
 TabGroupChip 1.0 TabGroupChip.qml

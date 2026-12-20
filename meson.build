@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.3.1',
+  version: '0.3.2',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -29,7 +29,7 @@ resources = qt6.compile_resources(sources: 'hermod.qrc')
 executable('valkyrie-browser',
   'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
-  'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
+  'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/newpassword.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
   'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp',
   'src/translator.cpp', 'src/langguess.cpp', 'src/scamlist.cpp', 'src/scamcheck.cpp', 'src/securedns.cpp', 'src/speech.cpp',
   'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', 'src/screenshare.cpp', moc, resources,
@@ -106,13 +106,20 @@ spellcheck_test = executable('spellcheck-test', 'tests/spellcheck-test.cpp', 'sr
 test('spellcheck', spellcheck_test)
 
 # Saved passwords, with made-up logins, profiles and keyring key.
-passwords_test = executable('passwords-test', 'tests/passwords-test.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp',
+passwords_test = executable('passwords-test', 'tests/passwords-test.cpp', 'src/passwords.cpp', 'src/newpassword.cpp', 'src/firefoxlogins.cpp',
   'src/safestorage.cpp', 'src/importer.cpp', 'src/sitedata.cpp',
   qt6.compile_moc(headers: ['src/passwords.h', 'src/safestorage.h', 'src/importer.h', 'src/sitedata.h'], dependencies: qt_dep),
   dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep],
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('passwords', passwords_test)
+
+# Making up strong passwords that follow a page's rules.
+newpassword_test = executable('newpassword-test', 'tests/newpassword-test.cpp', 'src/newpassword.cpp',
+  dependencies: [qt_dep],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('newpassword', newpassword_test)
 
 # Profiles: their list, names and folders, in a throwaway home.
 profiles_test = executable('profiles-test', 'tests/profiles-test.cpp', 'src/profiles.cpp', 'src/desktopapps.cpp',

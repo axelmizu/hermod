@@ -97,7 +97,8 @@ public:
     Q_INVOKABLE QString password(int id);
     // What to ask after a login was sent: { action: "save", "update" (with
     // id and username, which may be found for a login sent without one) or
-    // "" (nothing to ask: saved already, or never for this site) }.
+    // "" (nothing to ask: saved already, or never for this site), suggested:
+    // whether Hermod made this password up for this site }.
     Q_INVOKABLE QVariantMap offer(const QString &url, const QString &username, const QString &password);
     // A new login, or the new password of one saved; its id, or 0 (problem).
     Q_INVOKABLE int save(const QString &url, const QString &username, const QString &password);
@@ -110,6 +111,23 @@ public:
     Q_INVOKABLE bool isNever(const QString &url) const;
     Q_INVOKABLE QStringList neverSites() const;
     Q_INVOKABLE void allowAgain(const QString &origin);
+
+    // Made-up passwords for a page with these rules: { min, max, rules }, from
+    // its fields (NewPassword). The best first; none if there's no strong one.
+    Q_INVOKABLE QStringList makeUp(const QVariantMap &rules) const;
+    // One the user took is kept here before it's filled in, so that it can't
+    // be lost if Hermod doesn't notice the form being sent. Its id, or 0
+    // (problem). Without a username it's for the only login saved there, if
+    // there's one. Saving a login with it (save) takes it off this list.
+    Q_INVOKABLE int keepSuggestion(const QString &url, const QString &username, const QString &password);
+    // [{ id, origin, site, username, created, replaces }], the newest first:
+    // all, or those for a page's site. replaces: a login saved for that site
+    // and name has another password.
+    Q_INVOKABLE QVariantList suggestions(const QString &url = QString()) const;
+    Q_INVOKABLE QString suggestion(int id);
+    Q_INVOKABLE void dropSuggestion(int id);
+    // As a login, with the name it was kept with; its id, or 0 (problem).
+    Q_INVOKABLE int saveSuggestion(int id);
 
     // Browsers here with saved passwords: [{ id, browser, profile }].
     Q_INVOKABLE QVariantList importSources();
@@ -131,6 +149,9 @@ signals:
 
 private:
     bool openKey(bool create);
+    // The id of a suggestion for url's site with this password, or 0.
+    int findSuggestion(const QString &url, const QString &password);
+    QString unlocked(const char *table, int id);
     void setProblem(const QString &problem);
     void run(const QString &name, const QString &source, std::function<Logins::Found()> read);
 

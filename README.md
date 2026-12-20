@@ -22,6 +22,8 @@ and the desktop's media controls work on the tab playing sound. Bookmarks can
 be dragged to reorder them, into folders, or onto each other to make a
 folder. Hermod can save passwords, encrypted with a key in the desktop's
 keyring, fill them in when you pick one, and import them from other browsers.
+When you sign up somewhere it can make up a strong one that follows the site's
+rules, and keeps it for you.
 Tabs can be put in named, coloured groups, and listed down the side instead of
 along the top. Profiles keep separate sets of history, logins and settings, and
 any site can be installed as an app with its own window and menu entry.
@@ -59,6 +61,7 @@ Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), GLib (gi
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
 mode's rules, the paper choice for printing, the cookie site rules, reader
 view's page, the spelling dictionaries, moving bookmarks, saved passwords,
+making up strong ones,
 profiles, site apps, what phones may do and on which networks, what
 picture-in-picture asks of the window manager, telling languages apart and
 fetching them for translation (from a made-up store), and the addresses and

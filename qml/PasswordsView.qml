@@ -16,6 +16,12 @@ ColumnLayout {
         const words = search.text.toLowerCase().split(/\s+/).filter(w => w !== "")
         return Passwords.all().filter(l => words.every(w => (l.site + " " + l.username).toLowerCase().indexOf(w) >= 0))
     }
+    // Made up by Hermod and filled in, but never seen being sent.
+    readonly property var suggested: {
+        Passwords.version
+        const words = search.text.toLowerCase().split(/\s+/).filter(w => w !== "")
+        return Passwords.suggestions().filter(l => words.every(w => (l.site + " " + l.username).toLowerCase().indexOf(w) >= 0))
+    }
 
     // Import
     property var sources: []
@@ -280,6 +286,116 @@ ColumnLayout {
             }
         }
 
+        header: ColumnLayout {
+            width: list.width
+            visible: view.suggested.length > 0
+            height: visible ? implicitHeight + 14 : 0
+            spacing: 8
+            Note {
+                text: "Suggested by Hermod and filled in, but it didn't see them being sent. Save the ones you use."
+            }
+            Repeater {
+                model: view.suggested
+                delegate: Rectangle {
+                    id: made
+                    required property var modelData
+                    property string shown: ""
+                    property bool removing: false
+                    Layout.fillWidth: true
+                    implicitHeight: madeColumn.implicitHeight + 16
+                    radius: 8
+                    color: Theme.alpha(Theme.text, 0.05)
+                    ColumnLayout {
+                        id: madeColumn
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 8
+                        spacing: 6
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Text {
+                                    Layout.fillWidth: true
+                                    textFormat: Text.PlainText
+                                    text: made.modelData.site + (made.modelData.origin.startsWith("http:") ? " (not secure)" : "")
+                                    elide: Text.ElideRight
+                                    color: Theme.text
+                                    font.pixelSize: Theme.px(13)
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    textFormat: Text.PlainText
+                                    text: (made.modelData.username || "No username") + " · " + new Date(made.modelData.created).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+                                    elide: Text.ElideRight
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.px(11)
+                                }
+                            }
+                            IconButton {
+                                implicitWidth: 30
+                                implicitHeight: 30
+                                icon: made.shown !== "" ? "eye-off" : "eye"
+                                iconSize: 15
+                                tip: made.shown !== "" ? "Hide the password" : "Show the password"
+                                onClicked: made.shown = made.shown !== "" ? "" : Passwords.suggestion(made.modelData.id)
+                            }
+                            IconButton {
+                                implicitWidth: 30
+                                implicitHeight: 30
+                                icon: "copy"
+                                iconSize: 14
+                                tip: "Copy the password"
+                                onClicked: {
+                                    const password = Passwords.suggestion(made.modelData.id)
+                                    if (password === "")
+                                        return
+                                    Backend.copyText(password, true)
+                                    view.browser.showNotice("Password copied. It leaves the clipboard in a minute.", "", null, true)
+                                }
+                            }
+                        }
+                        Text {
+                            visible: made.shown !== ""
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: made.shown
+                            wrapMode: Text.WrapAnywhere
+                            color: Theme.text
+                            font.family: "monospace"
+                            font.pixelSize: Theme.px(13)
+                        }
+                        Note {
+                            visible: made.modelData.replaces
+                            text: "Another password is saved for this name. Saving this one replaces it."
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Btn {
+                                text: made.modelData.replaces ? "Replace" : "Save"
+                                primary: true
+                                onClicked: view.browser.showNotice(Passwords.saveSuggestion(made.modelData.id) > 0 ? "Password saved" : "The password wasn't saved. " + Passwords.problem, "", null, true)
+                            }
+                            Btn {
+                                text: made.removing ? "Really remove?" : "Remove"
+                                danger: made.removing
+                                onClicked: {
+                                    if (made.removing)
+                                        Passwords.dropSuggestion(made.modelData.id)
+                                    else
+                                        made.removing = true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Sites whose passwords are never saved.
         footer: ColumnLayout {
             readonly property var sites: {
@@ -325,7 +441,7 @@ ColumnLayout {
             width: list.width - 40
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            visible: list.count === 0
+            visible: list.count === 0 && view.suggested.length === 0
             text: search.text.trim() !== "" ? "Nothing found."
                   : "When you log in somewhere, Hermod offers to save the password. You can also import them from another browser."
             color: Theme.subtext

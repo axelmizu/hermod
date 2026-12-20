@@ -671,8 +671,8 @@ Chromium also uses inside Hermod, so a helper process reads them
 its input, never its arguments). Export writes Chrome's CSV format, readable
 only by the user, after a warning.
 
-Not done: logins inside frames, HTTP authentication, making up passwords,
-passkeys.
+Not done: logins inside frames, HTTP authentication. Strong passwords came in
+0.3.2, passkeys in 0.2.4.
 
 Testing: tests/store-test moves bookmarks in a throwaway database;
 tests/passwords-test covers encryption, what's offered, matching, CSV, export
@@ -1298,3 +1298,50 @@ awake. In other windows a private window's page goes without its name. Sound isn
 shared (the engine has none to offer on Linux), so the question doesn't mention it.
 
 **Tests**: tests/screenshare-test.cpp has a made-up portal on a bus of its own.
+
+## Strong passwords (0.3.2)
+
+An empty field for a new password offers one when it's clicked
+(NewPasswordCard). It's never filled in without "Use it". Any password field
+can have one from its right-click menu, and from the key in the address bar.
+
+**Which fields** (data/passwords.js, newFields). `autocomplete="new-password"`
+says it. Without that: two password fields are the new one and the same again,
+unless the first is called old or current, or only the second is called new;
+with three the first is the old one. A single one is a new one if it's called
+that, or its form's button, the form or the page's address speak of signing up,
+in that order, and none before it of logging in. In doubt nothing is offered:
+people mostly log in.
+
+**Making it up** (src/newpassword.cpp, from the system's random source). The
+usual one is three groups of six letters and digits with lines between them
+(about 104 bits), without the characters that are easily mixed up. Followed are
+minlength, maxlength and the `passwordrules` attribute. For a `pattern`, several
+kinds are made up and the first that fits is taken; the page's own process does
+the matching, so a pattern that takes forever can't hold up Hermod. If there's
+no room for 45 bits (a PIN), none is offered.
+
+**Not losing it.** Nobody has seen or noted this password, so a form Hermod
+doesn't notice being sent would lock people out. So it's kept before it's filled
+in, encrypted like the others, in its own table (`suggested`). If that fails (no
+keyring, or it stays locked), it isn't filled in.
+
+- Seen being sent with a new login, it's saved without another question, and
+  leaves the table. Sent again with another username (the first was taken), that
+  login gets the new name.
+- For a login that's already saved, Hermod asks "Update?" as always: the page may
+  have refused it, and then the old one is still right.
+- Not seen being sent, it stays in the table. Saved passwords lists it on top,
+  with Save and Remove, and the menu of the site's login fields has it too.
+  Nothing removes it by itself. Export leaves these out.
+- If the page changes what's filled in (cuts it, say), the fields are emptied
+  again and the user is told.
+
+Private windows save nothing, so the card says that there and has a Copy button.
+Where saving is off, or the site is one for "Never here", a click offers nothing;
+asked for from the menu, the card comes with the same warning.
+
+Not done: fields in frames, and pages that only write down their rules as text.
+
+**Tests**: tests/newpassword-test.cpp has the rules, tests/passwords-test.cpp the
+table.

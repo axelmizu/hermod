@@ -1,5 +1,6 @@
 #include "passwords.h"
 #include "firefoxlogins.h"
+#include "newpassword.h"
 #include "safestorage.h"
 #include "sitedata.h"
 
@@ -354,6 +355,8 @@ Passwords::Passwords(const QString &databaseFile, SecretSource secret, QObject *
                "password BLOB NOT NULL, created INTEGER, changed INTEGER, used INTEGER DEFAULT 0, uses INTEGER DEFAULT 0, "
                "UNIQUE (origin, username))"));
     q.exec(str("CREATE TABLE IF NOT EXISTS never (origin TEXT PRIMARY KEY, added INTEGER)"));
+    q.exec(str("CREATE TABLE IF NOT EXISTS suggested (id INTEGER PRIMARY KEY, origin TEXT NOT NULL, username TEXT NOT NULL, "
+               "password BLOB NOT NULL, created INTEGER)"));
     // Only the user reads it: the sites and usernames in it aren't encrypted.
     QFile::setPermissions(databaseFile, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 }
@@ -399,14 +402,27 @@ int Passwords::count() const
     return q.exec(str("SELECT COUNT(*) FROM logins")) && q.next() ? q.value(0).toInt() : 0;
 }
 
+// Whether a page may have what's saved for another part of its site
+// (login.example.com on example.com): over https only if it is itself.
+static bool sameSite(const QString &page, const QString &other)
+{
+    const QUrl a(page), b(other);
+    const QString site = SiteData::siteOf(a.host());
+    return !site.isEmpty() && SiteData::siteOf(b.host()) == site && (b.scheme() == a.scheme() || a.scheme() == str("https"));
+}
+
+static QString shownSite(const QString &origin)
+{
+    const QString host = QUrl(origin).host();
+    return host.startsWith(str("www.")) ? host.mid(4) : host;
+}
+
 QVariantList Passwords::loginsFor(const QString &url) const
 {
     QVariantList out, rest;
     const QString origin = Logins::originOf(url);
     if (origin.isEmpty())
         return out;
-    const QString host = QUrl(origin).host();
-    const QString site = SiteData::siteOf(host);
     QSqlQuery q(QSqlDatabase::database(m_connection));
     q.exec(str("SELECT id, origin, username FROM logins ORDER BY used DESC, uses DESC, username"));
     while (q.next()) {
@@ -417,9 +433,7 @@ QVariantList Passwords::loginsFor(const QString &url) const
                                   { str("exact"), other == origin } };
         if (other == origin)
             out.append(login);
-        // Another part of the same site, over https only if this page is.
-        else if (!site.isEmpty() && SiteData::siteOf(QUrl(other).host()) == site
-                 && (QUrl(other).scheme() == QUrl(origin).scheme() || QUrl(origin).scheme() == str("https")))
+        else if (sameSite(origin, other))
             rest.append(login);
     }
     return out + rest;
@@ -431,10 +445,9 @@ QVariantList Passwords::all() const
     QSqlQuery q(QSqlDatabase::database(m_connection));
     q.exec(str("SELECT id, origin, username, created, used FROM logins"));
     while (q.next()) {
-        const QString host = QUrl(q.value(1).toString()).host();
         out.append(QVariantMap { { str("id"), q.value(0).toInt() },
                                  { str("origin"), q.value(1).toString() },
-                                 { str("site"), host.startsWith(str("www.")) ? host.mid(4) : host },
+                                 { str("site"), shownSite(q.value(1).toString()) },
                                  { str("username"), q.value(2).toString() },
                                  { str("created"), q.value(3).toLongLong() },
                                  { str("used"), q.value(4).toLongLong() } });
@@ -448,10 +461,12 @@ QVariantList Passwords::all() const
     return out;
 }
 
-QString Passwords::password(int id)
+QString Passwords::password(int id) { return unlocked("logins", id); }
+
+QString Passwords::unlocked(const char *table, int id)
 {
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(str("SELECT origin, password FROM logins WHERE id = ?"));
+    q.prepare(str("SELECT origin, password FROM %1 WHERE id = ?").arg(str(table)));
     q.addBindValue(id);
     if (!q.exec() || !q.next() || !openKey(false))
         return QString();
@@ -470,13 +485,15 @@ QVariantMap Passwords::offer(const QString &url, const QString &username, const 
     const QVariantMap nothing { { str("action"), QString() } };
     if (origin.isEmpty() || password.isEmpty() || isNever(url))
         return nothing;
+    const bool suggested = findSuggestion(url, password) > 0;
+    const QVariantMap save { { str("action"), str("save") }, { str("suggested"), suggested } };
     QSqlQuery q(QSqlDatabase::database(m_connection));
     q.prepare(str("SELECT id FROM logins WHERE origin = ? AND username = ?"));
     q.addBindValue(origin);
     q.addBindValue(username);
     if (!q.exec() || !q.next()) {
         if (!username.isEmpty())
-            return { { str("action"), str("save") } };
+            return save;
         // Pages to change a password don't say whose it is. With one login
         // saved for the site it's that one; with more there's no telling.
         q.prepare(str("SELECT id, username FROM logins WHERE origin = ?"));
@@ -489,8 +506,9 @@ QVariantMap Passwords::offer(const QString &url, const QString &username, const 
                 return nothing;
         }
         if (there.size() != 1)
-            return { { str("action"), str("save") } };
-        return { { str("action"), str("update") }, { str("id"), there.first().first }, { str("username"), there.first().second } };
+            return save;
+        return { { str("action"), str("update") }, { str("id"), there.first().first }, { str("username"), there.first().second },
+                 { str("suggested"), suggested } };
     }
     const int id = q.value(0).toInt();
     if (this->password(id) == password) {
@@ -498,7 +516,7 @@ QVariantMap Passwords::offer(const QString &url, const QString &username, const 
         return nothing;
     }
     // A password that can't be read any more can be saved again.
-    return { { str("action"), str("update") }, { str("id"), id }, { str("username"), username } };
+    return { { str("action"), str("update") }, { str("id"), id }, { str("username"), username }, { str("suggested"), suggested } };
 }
 
 int Passwords::save(const QString &url, const QString &username, const QString &password)
@@ -523,6 +541,8 @@ int Passwords::save(const QString &url, const QString &username, const QString &
     id.addBindValue(origin);
     id.addBindValue(username);
     const int saved = id.exec() && id.next() ? id.value(0).toInt() : 0;
+    if (const int suggested = findSuggestion(url, password))
+        dropSuggestion(suggested);
     ++m_version;
     emit changed();
     return saved;
@@ -628,6 +648,108 @@ void Passwords::allowAgain(const QString &origin)
     q.exec();
     ++m_version;
     emit changed();
+}
+
+// ---- made-up passwords
+
+QStringList Passwords::makeUp(const QVariantMap &rules) const
+{
+    NewPassword::Rules r = NewPassword::parse(rules.value(str("rules")).toString());
+    // The stricter of what the fields and the rules say.
+    r.min = qMax(r.min, rules.value(str("min")).toInt());
+    const int max = rules.value(str("max")).toInt();
+    if (max > 0)
+        r.max = r.max > 0 ? qMin(r.max, max) : max;
+    return NewPassword::make(r);
+}
+
+int Passwords::keepSuggestion(const QString &url, const QString &username, const QString &password)
+{
+    const QString origin = Logins::originOf(url);
+    if (origin.isEmpty() || password.isEmpty() || !openKey(true))
+        return 0;
+    const QByteArray sealed = seal(password.toUtf8(), m_key, origin);
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    // Pages to change a password don't say whose it is: as in offer, it's
+    // the only login there.
+    QString name = username;
+    if (name.isEmpty()) {
+        q.prepare(str("SELECT username FROM logins WHERE origin = ?"));
+        q.addBindValue(origin);
+        QStringList there;
+        for (bool ok = q.exec(); ok && q.next();)
+            there.append(q.value(0).toString());
+        name = there.size() == 1 ? there.first() : str("");
+    }
+    q.prepare(str("INSERT INTO suggested (origin, username, password, created) VALUES (?, ?, ?, ?)"));
+    for (const QVariant &v : { QVariant(origin), QVariant(name), QVariant(sealed),
+                               QVariant(QDateTime::currentMSecsSinceEpoch()) })
+        q.addBindValue(v);
+    if (sealed.isEmpty() || !q.exec()) {
+        setProblem(str("The password couldn't be saved: %1").arg(sealed.isEmpty() ? str("encryption failed") : q.lastError().text()));
+        return 0;
+    }
+    const int id = q.lastInsertId().toInt();
+    ++m_version;
+    emit changed();
+    return id;
+}
+
+QVariantList Passwords::suggestions(const QString &url) const
+{
+    QVariantList out;
+    const QString origin = Logins::originOf(url);
+    if (origin.isEmpty() && !url.isEmpty())
+        return out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.exec(str("SELECT s.id, s.origin, s.username, s.created, l.id IS NOT NULL FROM suggested s "
+               "LEFT JOIN logins l ON l.origin = s.origin AND l.username = s.username ORDER BY s.created DESC, s.id DESC"));
+    while (q.next()) {
+        const QString other = q.value(1).toString();
+        if (!url.isEmpty() && other != origin && !sameSite(origin, other))
+            continue;
+        out.append(QVariantMap { { str("id"), q.value(0).toInt() },
+                                 { str("origin"), other },
+                                 { str("site"), shownSite(other) },
+                                 { str("username"), q.value(2).toString() },
+                                 { str("created"), q.value(3).toLongLong() },
+                                 { str("replaces"), q.value(4).toBool() } });
+    }
+    return out;
+}
+
+QString Passwords::suggestion(int id) { return unlocked("suggested", id); }
+
+int Passwords::findSuggestion(const QString &url, const QString &password)
+{
+    // Without any there, the keyring isn't touched.
+    for (const QVariant &one : suggestions(url)) {
+        const int id = one.toMap().value(str("id")).toInt();
+        if (suggestion(id) == password)
+            return id;
+    }
+    return 0;
+}
+
+void Passwords::dropSuggestion(int id)
+{
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(str("DELETE FROM suggested WHERE id = ?"));
+    q.addBindValue(id);
+    q.exec();
+    ++m_version;
+    emit changed();
+}
+
+int Passwords::saveSuggestion(int id)
+{
+    for (const QVariant &one : suggestions()) {
+        const QVariantMap s = one.toMap();
+        const QString password = s.value(str("id")).toInt() == id ? suggestion(id) : QString();
+        if (!password.isEmpty())
+            return save(s.value(str("origin")).toString(), s.value(str("username")).toString(), password);
+    }
+    return 0;
 }
 
 // ---- import and export
