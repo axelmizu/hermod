@@ -987,6 +987,15 @@ Window {
             app.openPip(t, src || "")
     }
 
+    // ---- reading aloud (ReadAloud), if it's switched on
+    function readAloud() {
+        const r = app.reader
+        if (r.active && r.tab && r.tab.browser === win && !r.needsVoice)
+            r.toggle()
+        else
+            r.start(currentTab, "screen")
+    }
+
     // ---- translation (TranslatePage)
     function translatePage() { addressBar.translateButton.openPopup() }
 
@@ -1074,6 +1083,8 @@ Window {
                              const at = v.mapToItem(win.contentItem, request.position.x, request.position.y)
                              translateCard.show(selection, tab.translation.language, at.x, at.y + 8)
                          } })
+            if (Prefs.values.readAloud)
+                items.push({ text: "Read “" + shown + "” aloud", icon: "speaker", action: () => app.reader.start(tab, "selection", 0, 0, selection) })
             if (hasPhone)
                 items.push({ text: "Send “" + shown + "” to phone", icon: "phone", action: () => sendToPhone(selection) })
         }
@@ -1086,7 +1097,11 @@ Window {
                          action: () => addToReadingList(tab.url, tab.title) },
                        { text: "Send page to phone", icon: "phone", enabled: hasPhone && /^https?:/i.test(tab.url), action: () => sendToPhone(tab.url) },
                        { text: tab.translation.active ? "Show original" : "Translate page…", icon: "translate", enabled: tab.translation.active || tab.translation.possible && !siteApp,
-                         action: () => tab.translation.active ? tab.translation.showOriginal() : translatePage() },
+                         action: () => tab.translation.active ? tab.translation.showOriginal() : translatePage() })
+            if (Prefs.values.readAloud && !tab.isNewTab)
+                items.push({ text: "Read aloud from here", icon: "speaker",
+                             action: () => app.reader.start(tab, "point", request.position.x / v.zoomFactor, request.position.y / v.zoomFactor) })
+            items.push(
                        { text: "Take a screenshot", icon: "camera", action: () => takeScreenshot() },
                        { text: "Print…", icon: "file", action: () => printPage(tab) },
                        { text: "Save page as PDF", icon: "file", action: () => savePdf() },
@@ -1577,6 +1592,15 @@ Window {
         }
     }
 
+    ReadAloudBar {
+        id: readBar
+        browser: win
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 20
+        z: 19
+    }
+
     // Short messages at the bottom ("Bookmarked", downloads, …)
     Rectangle {
         id: notice
@@ -1587,7 +1611,7 @@ Window {
         property bool brief: false
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 26
+        anchors.bottomMargin: readBar.visible ? readBar.height + 30 : 26
         z: 20
         width: noticeRow.implicitWidth + (notice.action ? 16 : 32)
         height: notice.action ? 46 : 38
@@ -1769,6 +1793,7 @@ Window {
     Shortcut { sequence: "Ctrl+D"; enabled: !win.siteApp; onActivated: win.bookmarkPage() }
     Shortcut { sequences: ["F9", "Ctrl+Alt+R"]; onActivated: win.toggleReader() }
     Shortcut { sequence: "Ctrl+Alt+P"; onActivated: win.togglePip() }
+    Shortcut { sequence: "Ctrl+Alt+A"; enabled: Prefs.values.readAloud; onActivated: win.readAloud() }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.takeScreenshot() }
     Shortcut { sequence: "Ctrl+Alt+S"; enabled: !win.siteApp; onActivated: win.toggleSplit() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
@@ -1891,6 +1916,28 @@ Window {
             target.currentTab.translation.start(p[0], p[1])
         } else if (action === "showOriginal") {
             target.currentTab.translation.showOriginal()
+        } else if (action === "read") {
+            // read:screen, read:point,<x>,<y>, read:selection,<text> or a control: read:next
+            const p = step.argument.split(","), r = app.reader
+            if (p[0] === "screen" || p[0] === "point" || p[0] === "selection")
+                r.start(target.currentTab, p[0], Number(p[1]), Number(p[2]), p.slice(1).join(","))
+            else if (p[0] === "voices")
+                readBar.choosing = !readBar.choosing
+            else if (p[0] === "speed")
+                r.setSpeed(Number(p[1]))
+            else if (p[0] === "language")
+                r.setLanguage(p[1])
+            else if (p[0] === "listen")
+                r.listen(p[1])
+            else if (p[0] === "get")
+                Speech.fetch(p[1])
+            else if (p[0] === "choose")
+                r.choose(p[1])
+            else if (p[0] === "state")
+                console.log("[test] reading:", JSON.stringify({ active: r.active, paused: r.paused, speaking: r.speaking, index: r.index, count: r.count, language: r.language,
+                                                                voice: r.voice, problem: r.problem, needsVoice: r.needsVoice, listening: r.listening, engine: r.engine.loaded, bar: readBar.visible }))
+            else
+                r[p[0]]()
         } else if (action === "translateText") {
             translateCard.show(step.argument, "", 300, 300)
         } else if (action === "scrollPanel") {
@@ -1966,14 +2013,14 @@ Window {
         } else if (action === "hover") {
             const p = step.argument.split(",").map(Number)
             Backend.hoverForTest(target, p[0], p[1])
-        } else if (action === "mousedown" || action === "mousemove" || action === "mouseup" || action === "mousewheel") {
+        } else if (action === "mousedown" || action === "mousemove" || action === "mouseup" || action === "mousewheel" || action === "mouseright") {
             const p = step.argument.split(",").map(Number)
             Backend.mouseForTest(target, action.substring(5), p[0], p[1])
         } else if (action === "click" || action === "drag") {
             const p = step.argument.split(",").map(Number)
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
         } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate", "togglePin", "showTabSearch",
-                    "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader", "takeScreenshot", "togglePip", "translatePage",
+                    "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader", "takeScreenshot", "togglePip", "translatePage", "readAloud",
                     "openInNewTab", "toggleSplit", "swapSides", "openBeside", "reopenClosedTab", "cycleTab", "toggleFullScreen", "openFind", "moveGroupToNewWindow"].indexOf(action) >= 0) {
             target[action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
         } else {

@@ -75,6 +75,11 @@ Rectangle {
                            { text: "Save image", icon: "download", action: () => web.triggerWebAction(WebEngineView.DownloadImageToDisk) })
             if (request.selectedText !== "")
                 items.push({ text: "Copy", icon: "copy", action: () => web.triggerWebAction(WebEngineView.Copy) })
+            if (Prefs.values.readAloud) {
+                const read = reader.owner.browser.app.reader, text = request.selectedText, x = request.position.x / web.zoomFactor, y = request.position.y / web.zoomFactor
+                items.push(text !== "" ? { text: "Read the selected text aloud", icon: "speaker", action: () => read.start(reader.owner, "selection", 0, 0, text) }
+                                       : { text: "Read aloud from here", icon: "speaker", action: () => read.start(reader.owner, "point", x, y) })
+            }
             if (items.length > 0)
                 items.push({ separator: true })
             items.push({ text: "Close reader view", icon: "close", action: () => reader.owner.closeReader() })
@@ -142,6 +147,7 @@ Rectangle {
                 tip: on ? "Plain font" : "Serif font"
                 onClicked: reader.setFont(on ? "sans" : "serif")
             }
+            ToolButton { visible: Prefs.values.readAloud; icon: "speaker"; tip: "Read aloud (Ctrl+Alt+A)"; onClicked: reader.owner.browser.readAloud() }
             Rectangle { width: 1; height: 20; color: Theme.border; anchors.verticalCenter: parent.verticalCenter }
             ToolButton { icon: "close"; tip: "Close reader view (F9)"; onClicked: reader.owner.closeReader() }
         }

@@ -75,6 +75,21 @@ Item {
     // Readability thinks the page has one (the address bar shows a button).
     property bool readerable: false
     property bool readerOpen: false
+    property var readerItem: null
+    readonly property var readerView: readerItem ? readerItem.view : null
+    // Made and destroyed by hand: a Loader takes a view's context away before
+    // the view, and an answer its page gives in between (runJavaScript)
+    // crashes the engine.
+    onReaderOpenChanged: {
+        // What's read aloud is covered now, or gone.
+        browser.app.reader.left(tab, !readerOpen)
+        const old = readerItem
+        readerItem = readerOpen ? readerComponent.createObject(readerPlace, { owner: tab, html: readerHtml, baseUrl: readerBase }) : null
+        if (old) {
+            old.visible = false
+            old.destroy()
+        }
+    }
     property bool readerWanted: false   // open it once the page has loaded
     property string readerHtml: ""
     property string readerBase: ""
@@ -450,6 +465,8 @@ Item {
     function staysAwake() {
         if (!profile || isNewTab)
             return false
+        if (browser.app.reader.tab === tab)
+            return true
         const origin = Backend.origin(url)
         return wakefulPermissions.some(type => profile.queryPermission(origin, type).state === WebEnginePermission.State.Granted)
     }
@@ -535,6 +552,8 @@ Item {
             devTools.close()
         if (browser && browser.app)
             browser.app.mediaGone(tab)
+        if (browser && browser.app)
+            browser.app.reader.left(tab, true)
     }
 
     // Ad blocking: the style sheet that hides ad boxes, given to the next
@@ -637,6 +656,7 @@ Item {
                 AdBlock.resetCount(info.url.toString())
                 autoplayGuard.started(info.url.toString())
                 tab.browser.app.pipTabGone(tab)
+                tab.browser.app.reader.left(tab, true)
                 translatePage.reset()
                 securityKey.cancel()
                 tab.hasVideo = false
@@ -787,6 +807,7 @@ Item {
         onLinkHovered: function (hovered) { tab.hoveredLink = hovered.toString() }
         onRenderProcessTerminated: function (status, code) {
             tab.browser.app.pipTabGone(tab)
+            tab.browser.app.reader.left(tab, true)
             translatePage.reset()
             if (status !== WebEngineView.NormalTerminationStatus)
                 tab.crashed = true
@@ -861,14 +882,14 @@ Item {
         anchors.topMargin: permissionBar.visible ? permissionBar.height + 18 : 10
     }
 
-    Loader {
+    Item {
+        id: readerPlace
         anchors.fill: parent
-        active: tab.readerOpen
-        sourceComponent: ReaderView {
-            owner: tab
-            html: tab.readerHtml
-            baseUrl: tab.readerBase
-        }
+        visible: tab.readerOpen
+    }
+    Component {
+        id: readerComponent
+        ReaderView { anchors.fill: parent }
     }
 
 

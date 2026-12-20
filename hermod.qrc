@@ -70,6 +70,10 @@
         <file>qml/TranslateButton.qml</file>
         <file>qml/TranslateNeeds.qml</file>
         <file>qml/TranslateSelection.qml</file>
+        <file>qml/SpeechEngine.qml</file>
+        <file>qml/ReadAloud.qml</file>
+        <file>qml/ReadAloudBar.qml</file>
+        <file>qml/VoiceList.qml</file>
         <file>qml/LanguagePicker.qml</file>
         <file alias="store-shim.js">data/store-shim.js</file>
         <file alias="readability/Readability.js">data/readability/Readability.js</file>
@@ -83,6 +87,13 @@
         <file alias="translate/engine.js">data/translate/engine.js</file>
         <file alias="translate/worker.js">data/translate/worker.js</file>
         <file alias="translate/bergamot.js">data/translate/bergamot.js</file>
+        <file alias="speech/voices.txt">data/speech/voices.txt</file>
+        <file alias="speech/page.js">data/speech/page.js</file>
+        <file alias="speech/engine.html">data/speech/engine.html</file>
+        <file alias="speech/engine.js">data/speech/engine.js</file>
+        <file alias="speech/worker.js">data/speech/worker.js</file>
+        <file alias="speech/ort.wasm.min.mjs">data/speech/ort.wasm.min.mjs</file>
+        <file alias="speech/ort-wasm-simd-threaded.mjs">data/speech/ort-wasm-simd-threaded.mjs</file>
         <file alias="gna/index.html">data/gna/index.html</file>
         <file alias="gna/gna.js">data/gna/gna.js</file>
         <file alias="gna/gna.css">data/gna/gna.css</file>

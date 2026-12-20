@@ -11,6 +11,7 @@ Rectangle {
     property string code
     property string placeholder: "Choose a language"
     property string automatic: ""   // what "" stands for, if it may be chosen
+    property var languages: Translator.languages   // { code, name, installed }
     signal picked(string code)
 
     implicitHeight: 34
@@ -28,7 +29,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             elide: Text.ElideRight
-            text: picker.code !== "" ? Translator.name(picker.code) : picker.automatic || picker.placeholder
+            text: picker.code !== "" ? (picker.languages.find(l => l.code === picker.code) || { name: Translator.name(picker.code) }).name : picker.automatic || picker.placeholder
             color: picker.code !== "" || picker.automatic !== "" ? Theme.text : Theme.subtext
             font.pixelSize: Theme.px(13)
         }
@@ -45,7 +46,7 @@ Rectangle {
         id: list
         readonly property var shown: {
             const wanted = search.text.trim().toLowerCase()
-            const all = Translator.languages.filter(l => wanted === "" || l.name.toLowerCase().indexOf(wanted) >= 0)
+            const all = picker.languages.filter(l => wanted === "" || l.name.toLowerCase().indexOf(wanted) >= 0)
             return picker.automatic !== "" && wanted === "" ? [{ code: "", name: picker.automatic, installed: 0 }].concat(all) : all
         }
         function choose(code) {

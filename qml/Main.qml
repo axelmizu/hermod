@@ -106,6 +106,8 @@ QtObject {
 
     // Translates for every tab, on this computer.
     readonly property TranslateEngine translator: TranslateEngine {}
+    // Reads a page aloud, one at a time.
+    readonly property ReadAloud reader: ReadAloud {}
 
     // ---- cookies of other sites inside a page (Prefs.blockThirdPartyCookies),
     // refused by SiteData except on the sites listed; and Global Privacy
@@ -465,7 +467,20 @@ QtObject {
         if (!tab || mediaTab !== tab)
             return
         mediaTab = null
-        Mpris.update({ active: false })
+        if (!readingShown)
+            Mpris.update({ active: false })
+    }
+    // A page read aloud has them while that lasts.
+    readonly property bool readingShown: Prefs.values.mediaControls && reader.active && !reader.needsVoice && !!reader.tab && !reader.tab.isPrivate
+    readonly property string readingState: readingShown ? (reader.paused ? "paused " : "playing ") + reader.tab.title : ""
+    onReadingStateChanged: {
+        if (readingShown)
+            Mpris.update({ active: true, playing: !reader.paused, title: reader.tab.title, artist: "Read aloud", album: "", art: "",
+                           url: reader.tab.url, position: 0, duration: 0, canNext: true, canPrevious: true })
+        else if (mediaTab)
+            pollMedia()
+        else
+            Mpris.update({ active: false })
     }
     // Asks the tab's hermod-media script (Tab.qml) what plays.
     function pollMedia() {
@@ -473,7 +488,7 @@ QtObject {
         if (!t)
             return
         t.view.runJavaScript("window.__hermodMedia ? window.__hermodMedia.state() : null", function (json) {
-            if (t !== app.mediaTab)
+            if (t !== app.mediaTab || app.readingShown)
                 return
             let s = null
             try {
@@ -510,7 +525,19 @@ QtObject {
     property Connections mprisConnections: Connections {
         target: Mpris
         function onAction(name, argument) {
-            const t = app.mediaTab
+            const r = app.reader
+            if (app.readingShown && name !== "raise") {
+                if (name === "next")
+                    r.next()
+                else if (name === "previous")
+                    r.previous()
+                else if (name === "stop")
+                    r.stop()
+                else if (name === "playpause" || name === "play" && r.paused || name === "pause" && !r.paused)
+                    r.toggle()
+                return
+            }
+            const t = app.readingShown ? r.tab : app.mediaTab
             if (!t)
                 return
             if (Backend.debugConsole())

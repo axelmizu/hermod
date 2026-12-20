@@ -142,6 +142,7 @@ Flickable {
     // Dictionaries installed since Hermod started are found when Settings opens.
     Component.onCompleted: {
         SpellCheck.refresh()
+        Speech.refresh()
         if (Prefs.values.secureDns !== "")
             browser.app.checkSecureDns()
     }
@@ -407,6 +408,51 @@ Flickable {
             text: "Pages are translated on this computer with Firefox's translator, and never sent anywhere. A language is fetched from Mozilla the first time you use it, and shared by your profiles."
             color: Theme.subtext
             font.pixelSize: Theme.px(12)
+        }
+
+        Heading { text: "Reading aloud" }
+        Toggle {
+            text: "Read pages aloud"
+            checked: Prefs.values.readAloud
+            onToggled: Prefs.values.readAloud = !Prefs.values.readAloud
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: !Prefs.values.readAloud ? "Adds “Read aloud” to the menu and to the right-click menu of a page. Nothing is ever read by itself."
+                : !Speech.possible() ? "Reading aloud needs the program espeak-ng, which isn't installed."
+                : "“Read aloud” is in the menu (Ctrl+Alt+A), and in the right-click menu of a page or selected text. The voices are from the Piper project: each is fetched once, and speaks on this computer, so the text isn't sent anywhere."
+            color: Prefs.values.readAloud && !Speech.possible() ? Theme.danger : Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        RowLayout {
+            visible: Prefs.values.readAloud
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                text: "Voices for"
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            LanguagePicker {
+                id: voiceLanguage
+                implicitWidth: 190
+                languages: Speech.languages
+                code: Speech.speaks(Translator.systemLanguage()) ? Translator.systemLanguage() : "en"
+                onPicked: lang => code = lang
+            }
+        }
+        VoiceList {
+            visible: Prefs.values.readAloud
+            Layout.fillWidth: true
+            Layout.leftMargin: 4
+            Layout.rightMargin: 8
+            reader: browser.app.reader
+            language: voiceLanguage.code
         }
 
         Heading { text: "Media keys" }

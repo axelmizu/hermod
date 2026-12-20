@@ -20,7 +20,7 @@ zstd_dep = dependency('libzstd')
 app_id = 'org.valkyrieos.Browser'
 
 moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h', 'src/profiles.h', 'src/siteapps.h',
-                                'src/gna.h', 'src/gnawire.h', 'src/networks.h', 'src/pip.h', 'src/translator.h', 'src/scamcheck.h', 'src/securedns.h'],
+                                'src/gna.h', 'src/gnawire.h', 'src/networks.h', 'src/pip.h', 'src/translator.h', 'src/scamcheck.h', 'src/securedns.h', 'src/speech.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
@@ -29,7 +29,7 @@ executable('valkyrie-browser',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
   'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
   'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp',
-  'src/translator.cpp', 'src/langguess.cpp', 'src/scamlist.cpp', 'src/scamcheck.cpp', 'src/securedns.cpp', moc, resources,
+  'src/translator.cpp', 'src/langguess.cpp', 'src/scamlist.cpp', 'src/scamcheck.cpp', 'src/securedns.cpp', 'src/speech.cpp', moc, resources,
   dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep, qr_dep, zstd_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
@@ -151,6 +151,15 @@ translate_test = executable('translate-test', 'tests/translate-test.cpp', 'src/t
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('translate', translate_test)
+
+# Reading aloud: cutting text, espeak-ng's answers, and checked downloads
+# from a made-up store.
+speech_test = executable('speech-test', 'tests/speech-test.cpp', 'src/speech.cpp', resources,
+  qt6.compile_moc(headers: 'src/speech.h', dependencies: qt_dep),
+  dependencies: [qt_dep, dependency('qt6', modules: ['Test'])],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('speech', speech_test)
 
 # The lists of scam and malware sites: which hosts they cover.
 scamlist_test = executable('scamlist-test', 'tests/scamlist-test.cpp', 'src/scamlist.cpp', 'src/sitedata.cpp', resources,

@@ -60,6 +60,11 @@ QtObject {
         // languages; the language to translate into (empty: the system's);
         // languages always translated, and never offered (comma-separated).
         property bool translateOffer: true
+        // Reading pages aloud (ReadAloud): off until it's wanted; the voice
+        // chosen for each language (ids, comma-separated), and how fast.
+        property bool readAloud: false
+        property string readVoices: ""
+        property real readSpeed: 1
         property string translateTarget: ""
         property string translateAlways: ""
         property string translateNever: ""

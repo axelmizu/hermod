@@ -66,3 +66,7 @@ TranslateButton 1.0 TranslateButton.qml
 TranslateNeeds 1.0 TranslateNeeds.qml
 TranslateSelection 1.0 TranslateSelection.qml
 LanguagePicker 1.0 LanguagePicker.qml
+SpeechEngine 1.0 SpeechEngine.qml
+ReadAloud 1.0 ReadAloud.qml
+ReadAloudBar 1.0 ReadAloudBar.qml
+VoiceList 1.0 VoiceList.qml
