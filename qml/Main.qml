@@ -1014,6 +1014,54 @@ QtObject {
         }
     }
 
+    // ---- pages that see the screen (ShareStrip shows them in every window).
+    // followed: ScreenShare tells when it ends. Without a portal (X11) nobody
+    // does: then it's taken to last until the page is left.
+    property var shares: []          // { id, tab, site, kind, hidden, followed }
+    property var allowedShares: ({}) // allowed, and the desktop is still asking which
+    function shareAllowed(tab, site, kind) {
+        const share = { id: ScreenShare.expect(), tab: tab, site: site, kind: kind, hidden: tab.isPrivate, followed: ScreenShare.desktopAsks }
+        if (share.followed)
+            allowedShares[share.id] = share
+        else
+            shares = shares.filter(s => s.tab !== tab).concat([share])
+    }
+    function stopShare(share) {
+        if (share.followed) {
+            ScreenShare.stop(share.id)
+        } else {
+            shares = shares.filter(s => s !== share)
+            share.tab.view.reload()
+        }
+    }
+    // Another page in tab, or (closed) the tab goes.
+    function shareLeft(tab, closed) {
+        if (!shares.some(s => s.tab === tab))
+            return
+        shares = shares.filter(s => s.tab !== tab || s.followed).map(s => closed && s.tab === tab ? Object.assign({}, s, { tab: null }) : s)
+    }
+    function showTab(tab) {
+        tab.browser.activate(tab)
+        if (tab.browser.visibility === Window.Minimized)
+            tab.browser.showNormal()
+        tab.browser.raise()
+        tab.browser.requestActivate()
+    }
+    property Connections shareConnections: Connections {
+        target: ScreenShare
+        function onStarted(id) {
+            const share = app.allowedShares[id] || { id: id, tab: null, site: "", kind: "screen", hidden: false, followed: true }
+            delete app.allowedShares[id]
+            app.shares = app.shares.concat([share])
+        }
+        function onEnded(id) { app.shares = app.shares.filter(s => s.id !== id) }
+        function onStuck(id) {
+            const share = app.shares.find(s => s.id === id)
+            if (share && share.tab)
+                share.tab.view.reload()
+        }
+    }
+
     // ---- downloads (saved to ~/Downloads)
 
     function downloadIndex(id) {

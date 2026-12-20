@@ -51,6 +51,8 @@ ProfilesView 1.0 ProfilesView.qml
 SiteAppBar 1.0 SiteAppBar.qml
 SiteAppsView 1.0 SiteAppsView.qml
 SyncView 1.0 SyncView.qml
+ShareBar 1.0 ShareBar.qml
+ShareStrip 1.0 ShareStrip.qml
 GnaView 1.0 GnaView.qml
 PasswordsView 1.0 PasswordsView.qml
 ReadingListView 1.0 ReadingListView.qml

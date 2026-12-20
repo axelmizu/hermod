@@ -255,6 +255,8 @@ Window {
         if (!t.isNewTab && !privateMode)
             closedTabs = closedTabs.concat([t.url]).slice(-25)
         app.pipTabGone(t)
+        app.shareLeft(t, true)
+        t.refuseShare()
         const list = tabs.slice()
         list.splice(i, 1)
         tabs = list
@@ -1513,6 +1515,8 @@ Window {
                 }
             }
 
+            ShareStrip { Layout.fillWidth: true; browser: win }
+
             // Pages
             Item {
                 id: contentArea
@@ -1956,6 +1960,8 @@ Window {
                 find(sidePanel).folder = p[1]
             } else
                 Sync[p[0]](...p.slice(1).map(yes))
+        } else if (action === "shares") {
+            console.log("[test] shares:", JSON.stringify(app.shares.map(s => ({ id: s.id, tab: !!s.tab, site: s.site, kind: s.kind, hidden: s.hidden, followed: s.followed }))))
         } else if (action === "store") {
             // store:removeBookmark,<address> and Store's other functions
             const p = step.argument.split(",")

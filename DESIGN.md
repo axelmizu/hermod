@@ -1094,6 +1094,14 @@ Chromium's own answer. Pages allowed by the user (Prefs.autoplaySites, or
 Main.privateAutoplay for private windows) have `false` from the start. The
 desktop's play key counts as a press. Silent videos always start.
 
+Since 0.3.1: a player made while the setting is `true` keeps its lock for good,
+also when it gets its picture or sound only later, and with `false` even silent
+ones then don't start. In a call, that was one's own camera or the others'
+voices. So `false` is set as soon as a press is on its way, and unlockScript
+frees the page's empty players during the press. Players that have something to
+play already still wait. Not covered: one that isn't in the document, made
+before the first press.
+
 **Quitting** (main.cpp, endPages): a page that ends answers what it was last
 asked with runJavaScript. When that came after the QML engine had begun to go,
 Hermod crashed (Qt doesn't check): 4 of 24 quits of 0.2.4 with a private window
@@ -1242,3 +1250,51 @@ and 1.1 MB in the place (`sync-test speed`).
 **Tests**: tests/sync-test.cpp has up to four made-up computers, also with random
 changes in random order (`sync-test N FROM` for more of them), and a small WebDAV
 server. `HERMOD_SYNC_PACE=10` makes Hermod ten times as quick to sync.
+
+## Sharing the screen (0.3.1)
+
+Until 0.3.0 the permission bar asked, and the engine then always took "a screen":
+the desktop's own list never offered windows, nothing showed that sharing was
+on, and only the page could stop it.
+
+**Asking** (ShareBar.qml, `desktopMediaRequested`). On Wayland programs can't see
+which windows there are. Hermod asks "a window" or "the whole screen" (the engine
+can't ask the desktop for both at once), and the desktop's portal then lists
+them; in ValkyrieOS that's valkyrie-screencast-picker. What the portal can do is
+asked first (AvailableSourceTypes), so there's no button that can't work. On X11
+the engine has the lists, and they're in the bar.
+
+The engine then also asks for the permission. It's given without another question
+if it's for the page that was named. A page inside that page is asked about in
+the permission bar, by its own name.
+
+A request must be answered before its page goes (ShareBar.refuse): the engine
+answers one that's deleted, and crashes if the page was deleted first. That
+includes quitting.
+
+**Knowing that it's on, and ending it** (src/screenshare.cpp). The engine offers
+neither. But it speaks to the portal over GLib's shared connection to the session
+bus, and that is one per process, so Hermod sees the same messages:
+
+- It begins with the answer to `OpenPipeWireRemote`, which has the socket the
+  picture comes from. Which tab it's for is known from the order: the next
+  `CreateSession` after a tab was allowed is that tab's.
+- It has ended when that socket isn't open in this process any more (looked at
+  twice a second, only while sharing). That covers the page stopping it, leaving
+  the page, closing the tab and the desktop ending it.
+- The engine never closes the portal's session, so the desktop may go on showing
+  that the screen is shared. Hermod closes it.
+- "Stop sharing" closes the session, so the desktop gives no more pictures. The
+  desktop doesn't announce that to the one who asked for it, so the engine gets
+  the desktop's `Closed` message from Hermod: the page is told, as if the desktop
+  had ended it. If it's still on after 3 seconds, the page is reloaded.
+- Something that begins without having been asked for is shown all the same.
+
+On X11 there's no portal, and nobody to tell when it ends. There the strip says
+"until you leave it", and stopping reloads the page.
+
+**Showing it**: ShareStrip in every window, a mark on the tab, and the tab stays
+awake. In other windows a private window's page goes without its name. Sound isn't
+shared (the engine has none to offer on Linux), so the question doesn't mention it.
+
+**Tests**: tests/screenshare-test.cpp has a made-up portal on a bus of its own.

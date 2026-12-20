@@ -60,6 +60,8 @@
         <file>qml/SiteAppBar.qml</file>
         <file>qml/SiteAppsView.qml</file>
         <file>qml/SyncView.qml</file>
+        <file>qml/ShareBar.qml</file>
+        <file>qml/ShareStrip.qml</file>
         <file>qml/GnaView.qml</file>
         <file>qml/PasswordsView.qml</file>
         <file>qml/ReadingListView.qml</file>
