@@ -49,6 +49,7 @@
         <file>qml/TabSearch.qml</file>
         <file>qml/BookmarkEditor.qml</file>
         <file>qml/BookmarkDragArea.qml</file>
+        <file>qml/NewPasswordCard.qml</file>
         <file>qml/PasswordBar.qml</file>
         <file>qml/TabStrip.qml</file>
         <file>qml/TabGroupChip.qml</file>

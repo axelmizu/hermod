@@ -263,12 +263,25 @@ Item {
     // in a world of its own the page can't reach; it talks over Qt
     // WebChannel. Private windows fill in saved logins but never save any.
     property bool loginForm: false      // the page has one
+    property bool newPassword: false    // it has a field for a new one
+    property bool inPassword: false     // the keyboard is in a password field
+    property bool ownPassword: false    // "Choose my own": not offered again on this page
+    property var pageSuggestions: []    // the ids of those taken on this page
+    property var keptLogin: null        // saved with a suggestion: { id, origin, password, at }
     property var userStep: null         // a name sent by itself: { origin, username, at }
     property var unsureLogin: null      // sent by a button: asked about if the page goes on
     readonly property var logins: {
         Passwords.version
         return loginForm ? Passwords.loginsFor(url) : []
     }
+    // Made up for this site and never seen being sent.
+    readonly property var suggestions: {
+        Passwords.version
+        return loginForm ? Passwords.suggestions(url) : []
+    }
+    readonly property bool suggests: Prefs.values.savePasswords && Prefs.values.suggestPasswords
+    // What the key in the address bar is there for.
+    readonly property bool hasPasswords: logins.length > 0 || suggestions.length > 0 || (newPassword && suggests)
     function applyPasswordScript() {
         const source = Backend.passwordScript()
         if (source === "")
@@ -291,7 +304,7 @@ Item {
             return
         const origin = Passwords.originOf(url)
         const step = userStep && userStep.origin === origin && Date.now() - userStep.at < 600000 ? userStep.username : ""
-        const login = { url: url, username: d.username || step, password: d.password, at: Date.now() }
+        const login = { url: url, username: d.username || step, password: d.password, at: Date.now(), others: pageSuggestions }
         passwordLog("login sent, " + (d.sure ? "by a form" : "by a button") + (login.username === "" ? ", no name" : ""))
         unsureLogin = d.sure ? null : login
         if (d.sure)
@@ -308,39 +321,152 @@ Item {
         // Later: comparing with the saved one may wait for the keyring.
         Qt.callLater(() => {
             const o = Passwords.offer(login.url, login.username, login.password)
-            passwordLog("offer: " + (o.action || "nothing"))
+            passwordLog("offer: " + (o.action || "nothing") + (o.suggested ? ", suggested" : ""))
+            if (o.action === "save" && (o.suggested || sameSignUp(login))) {
+                keepLogin(login, o.suggested)
+                return
+            }
             if (o.action === "update")
                 login.username = o.username
             if (o.action !== "")
                 passwordBar.ask(login, o.action)
         })
     }
+    // ---- made-up passwords (NewPasswordCard)
+
+    // One the user took was sent with a new login: they've said yes already.
+    function keepLogin(login, suggested) {
+        if (suggested) {
+            const id = Passwords.save(login.url, login.username, login.password)
+            if (id > 0) {
+                keptLogin = { id: id, origin: Passwords.originOf(login.url), password: login.password, at: Date.now() }
+                // Others tried in the same form before it.
+                login.others.forEach(other => Passwords.dropSuggestion(other))
+                pageSuggestions = pageSuggestions.filter(other => !login.others.includes(other))
+                browser.showNotice("Password saved", "", null, true)
+            } else
+                browser.showNotice("The password wasn't saved. " + Passwords.problem)
+        } else if (Passwords.edit(keptLogin.id, login.username, ""))
+            browser.showNotice("Password saved", "", null, true)
+    }
+    // Sent again with another name, because the first was taken: one login.
+    function sameSignUp(login) {
+        return keptLogin !== null && keptLogin.password === login.password && keptLogin.origin === Passwords.originOf(login.url)
+            && Date.now() - keptLogin.at < 600000
+    }
+    // field: what the page says about it (data/passwords.js); asked: the
+    // user asked for one, so there's an answer either way.
+    function offerPassword(field, asked) {
+        if (!asked && (!suggests || ownPassword || (!isPrivate && Passwords.isNever(url))))
+            return
+        const none = () => {
+            passwordLog("no password fits")
+            if (asked)
+                browser.showNotice("This page's rules leave no room for a strong password")
+        }
+        const made = Passwords.makeUp({ min: field.min, max: field.max, rules: field.rules })
+        if (made.length === 0) {
+            none()
+            return
+        }
+        const why = isPrivate ? "A private window saves nothing."
+                  : !Prefs.values.savePasswords ? "Saving passwords is turned off."
+                  : Passwords.isNever(url) ? "Passwords are never saved for this site." : ""
+        const z = web.zoomFactor, p = web.mapToItem(tab, field.x * z, field.y * z)
+        const place = { x: p.x, y: p.y, width: field.width * z, height: field.height * z, page: field }
+        const show = password => {
+            passwordLog("offered a new one" + (why ? ", not kept" : ""))
+            newPasswordCard.show(password, place, why)
+        }
+        if (!field.pattern) {
+            show(made[0])
+            return
+        }
+        const at = url
+        web.runJavaScript("window.__hermodPasswords.fitting(" + JSON.stringify(made) + ")", WebEngineScript.ApplicationWorld, n => {
+            if (tab.url !== at)
+                return
+            if (n >= 0)
+                show(made[n])
+            else
+                none()
+        })
+    }
+    function askForPassword() {
+        web.runJavaScript("window.__hermodPasswords ? window.__hermodPasswords.askNew() : null", WebEngineScript.ApplicationWorld, field => {
+            if (field)
+                offerPassword(field, true)
+            else
+                browser.showNotice("There's no password field here")
+        })
+    }
+    function usePassword() {
+        const password = newPasswordCard.password, kept = newPasswordCard.unkept === ""
+        const origin = Passwords.originOf(url)
+        let id = 0
+        newPasswordCard.close()
+        if (kept) {
+            id = Passwords.keepSuggestion(url, newPasswordCard.field.page.username, password)
+            if (id === 0) {
+                browser.showNotice("Not filled in, because it can't be saved. " + Passwords.problem)
+                return
+            }
+            pageSuggestions = pageSuggestions.concat(id)
+        }
+        web.runJavaScript("window.__hermodPasswords ? window.__hermodPasswords.fillNew(" + JSON.stringify(origin) + ", " + JSON.stringify(password)
+                          + ") : 'no script'", WebEngineScript.ApplicationWorld, result => {
+            passwordLog("new one: " + result)
+            if (result === "filled")
+                return
+            if (id > 0) {
+                Passwords.dropSuggestion(id)
+                pageSuggestions = pageSuggestions.filter(other => other !== id)
+            }
+            browser.showNotice(result === "changed" ? "This page changes what's filled in, so choose a password yourself"
+                                                    : "There's no password field here any more")
+        })
+    }
+    // Another page, or another part of it.
+    function leftPasswords() {
+        newPasswordCard.close()
+        ownPassword = false
+        pageSuggestions = []
+    }
+
     // The saved logins for this page, at x, y in the window: picking one
     // fills it in.
     function showLogins(x, y) {
         const items = logins.map(l => ({ text: (l.username || "No username") + (l.exact ? "" : " · " + l.site), icon: "key",
                                          action: () => fillLogin(l.id) }))
-        items.push({ separator: true })
+        for (const one of suggestions)
+            items.push({ text: (one.username ? one.username + " · " : "") + "suggested " + new Date(one.created).toLocaleDateString(Qt.locale(), Locale.ShortFormat),
+                         icon: "key", action: () => fillIn(one.username, Passwords.suggestion(one.id), 0) })
+        if (items.length > 0)
+            items.push({ separator: true })
+        if (suggests)
+            items.push({ text: "Suggest a strong password", icon: "plus", action: () => askForPassword() })
         items.push({ text: "Saved passwords", icon: "sliders", action: () => browser.panelPage = "passwords" })
         browser.showMenu(x, y, items)
     }
     function fillLogin(id) {
         const login = Passwords.loginsFor(url).find(l => l.id === id)
+        if (login)
+            fillIn(login.username, Passwords.password(id), id)
+    }
+    // id: the saved login it is, or 0.
+    function fillIn(username, password, id) {
         const origin = Passwords.originOf(url)
-        if (!login)
-            return
-        const password = Passwords.password(id)
         if (password === "") {
             browser.showNotice(Passwords.problem)
             return
         }
         web.runJavaScript("window.__hermodPasswords ? window.__hermodPasswords.fill("
-                          + [origin, login.username, password].map(s => JSON.stringify(s)).join(", ") + ") : 'no script'",
+                          + [origin, username, password].map(s => JSON.stringify(s)).join(", ") + ") : 'no script'",
                           WebEngineScript.ApplicationWorld, function (result) {
             passwordLog("fill: " + result)
             if (result === "filled" || result === "username") {
                 // A private window leaves no trace, not even that.
-                if (!isPrivate)
+                if (!isPrivate && id > 0)
                     Passwords.markUsed(id)
             } else
                 browser.showNotice("There's no login form to fill in here")
@@ -349,7 +475,14 @@ Item {
     QtObject {
         id: passwordBridge
         WebChannel.id: "hermodPasswords"
-        function formsFound(json) { tab.loginForm = JSON.parse(json).login === true }
+        function formsFound(json) {
+            const found = JSON.parse(json)
+            tab.loginForm = found.login === true
+            tab.newPassword = found.fresh === true
+        }
+        function newField(json) { tab.offerPassword(JSON.parse(json), false) }
+        function fieldLeft(json) { newPasswordCard.close() }
+        function passwordFocus(json) { tab.inPassword = JSON.parse(json).password === true }
         function candidate(json) { tab.loginSent(JSON.parse(json)) }
         function settled(json) { tab.settleLogin() }
         function usernameStep(json) {
@@ -357,7 +490,7 @@ Item {
                 tab.userStep = { origin: Passwords.originOf(tab.url), username: JSON.parse(json).username, at: Date.now() }
         }
         function fieldClicked(json) {
-            if (tab.logins.length === 0)
+            if (tab.logins.length === 0 && tab.suggestions.length === 0)
                 return
             const box = JSON.parse(json), z = web.zoomFactor
             const p = web.mapToItem(null, box.x * z, (box.y + box.height) * z + 4)
@@ -700,7 +833,10 @@ Item {
                 tab.hasVideo = false
                 tab.readerable = false
                 tab.loginForm = false
+                tab.newPassword = false
+                tab.inPassword = false
                 tab.settleLogin()
+                tab.leftPasswords()
                 tab.closeReader()
                 tab.applyCosmetics(info.url.toString())
                 tab.applyStoreScript(info.url.toString())
@@ -750,6 +886,7 @@ Item {
             if (!loading) {
                 tab.record()
                 tab.settleLogin()
+                tab.leftPasswords()
             }
             tab.applyZoom()
             // Another page of a web app: reader view was of the last one.
@@ -854,6 +991,7 @@ Item {
             tab.browser.app.reader.left(tab, true)
             tab.browser.app.shareLeft(tab, false)
             shareBar.refuse()
+            tab.leftPasswords()
             translatePage.reset()
             if (status !== WebEngineView.NormalTerminationStatus)
                 tab.crashed = true
@@ -931,6 +1069,29 @@ Item {
         onChosen: (request, kind, row) => tab.chooseShare(request, kind, row)
     }
 
+    NewPasswordCard {
+        id: newPasswordCard
+        onAnother: tab.offerPassword(field.page, true)
+        onUsed: tab.usePassword()
+        onDeclined: {
+            tab.ownPassword = true
+            close()
+            web.forceActiveFocus()
+        }
+        onCopied: {
+            Backend.copyText(password, true)
+            tab.browser.showNotice("Password copied. It leaves the clipboard in a minute.", "", null, true)
+        }
+    }
+    // Pressed or typed elsewhere in the page: the answer is no, for now.
+    Connections {
+        target: Backend
+        enabled: newPasswordCard.active
+        function onPagePressed(view) {
+            if (view === web)
+                newPasswordCard.close()
+        }
+    }
     PasswordBar {
         id: passwordBar
         browser: tab.browser

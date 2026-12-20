@@ -1067,6 +1067,8 @@ Window {
                        sep)
         }
         if (request.isContentEditable) {
+            if (tab.inPassword)
+                items.push({ text: "Suggest a strong password", icon: "key", action: () => tab.askForPassword() }, sep)
             const f = request.editFlags
             items.push({ text: "Undo", icon: "back", enabled: !!(f & ContextMenuRequest.CanUndo), action: () => v.triggerWebAction(WebEngineView.Undo) },
                        { text: "Redo", icon: "forward", enabled: !!(f & ContextMenuRequest.CanRedo), action: () => v.triggerWebAction(WebEngineView.Redo) },
@@ -1960,6 +1962,10 @@ Window {
                 find(sidePanel).folder = p[1]
             } else
                 Sync[p[0]](...p.slice(1).map(yes))
+        } else if (action === "passwords") {
+            // What's saved and what's suggested, without the passwords.
+            console.log("[test] logins:", JSON.stringify(Passwords.all().map(l => l.site + "/" + l.username)),
+                        "suggested:", JSON.stringify(Passwords.suggestions().map(l => l.site + "/" + l.username + (l.replaces ? " (replaces)" : ""))))
         } else if (action === "shares") {
             console.log("[test] shares:", JSON.stringify(app.shares.map(s => ({ id: s.id, tab: !!s.tab, site: s.site, kind: s.kind, hidden: s.hidden, followed: s.followed }))))
         } else if (action === "store") {

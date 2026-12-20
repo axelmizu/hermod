@@ -23,6 +23,8 @@ QtObject {
         property bool bookmarksBar: true
         // Ask to save the passwords of logins (Tab.loginSent).
         property bool savePasswords: true
+        // Offer a made-up one in fields for a new password (Tab.offerPassword).
+        property bool suggestPasswords: true
         // A card with the page's title and a picture of it, when pointing at a tab.
         property bool tabPreviews: true
         // Tabs down a sidebar at the left instead of along the title bar, and

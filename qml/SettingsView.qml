@@ -69,6 +69,7 @@ Flickable {
         implicitHeight: 36
         radius: 8
         color: toggleArea.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
+        opacity: enabled ? 1 : 0.5
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 8
@@ -210,11 +211,17 @@ Flickable {
             checked: Prefs.values.savePasswords
             onToggled: Prefs.values.savePasswords = !Prefs.values.savePasswords
         }
+        Toggle {
+            text: "Suggest strong passwords"
+            enabled: Prefs.values.savePasswords
+            checked: Prefs.values.suggestPasswords && Prefs.values.savePasswords
+            onToggled: Prefs.values.suggestPasswords = !Prefs.values.suggestPasswords
+        }
         Text {
             Layout.fillWidth: true
             Layout.leftMargin: 8
             wrapMode: Text.WordWrap
-            text: "Passwords are encrypted, with the key in your desktop's keyring. Click a login field, or the key in the address bar, to fill one in: nothing is filled in by itself."
+            text: "Passwords are encrypted, with the key in your desktop's keyring. Click a login field, or the key in the address bar, to fill one in: nothing is filled in by itself. A field for a new password offers a strong one. It's kept as soon as you take it."
             color: Theme.subtext
             font.pixelSize: Theme.px(12)
         }

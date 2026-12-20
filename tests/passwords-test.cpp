@@ -213,6 +213,58 @@ int main(int argc, char **argv)
         p.allowAgain(s("https://bank.example"));
         check(!p.isNever(s("https://bank.example/")) && p.neverSites().isEmpty(), "and asked again");
     }
+
+    // ---- passwords Hermod made up
+    {
+        const QString other = dir.path() + s("/data/suggested.sqlite");
+        {
+            keyring = false;
+            Passwords p(other, source);
+            check(p.keepSuggestion(s("https://new.example/join"), QString(), s("made-1")) == 0 && p.suggestions().isEmpty() && p.problem().contains(s("no keyring")),
+                  "no keyring: a suggestion isn't kept, and why", p.problem());
+            keyring = true;
+            asked = 0;
+            check(!p.offer(s("https://new.example/join"), s("anna"), s("typed")).value(s("suggested")).toBool() && asked == 0, "without any, the keyring isn't asked");
+            check(p.keepSuggestion(s("file:///x"), QString(), s("made-1")) == 0 && p.keepSuggestion(s("https://new.example/"), QString(), QString()) == 0,
+                  "none for a file, or without a password");
+            check(p.keepSuggestion(s("https://new.example/join"), s("anna"), s("made-1")) > 0 && p.count() == 0, "kept, but not a login yet");
+        }
+        QFile raw(other);
+        check(raw.open(QIODevice::ReadOnly) && !raw.readAll().contains("made-1"), "encrypted");
+        Passwords p(other, source);
+        const QVariantMap kept = p.suggestions().value(0).toMap();
+        const int id = kept.value(s("id")).toInt();
+        check(p.suggestions().size() == 1 && kept.value(s("username")) == s("anna") && kept.value(s("site")) == s("new.example")
+                      && !kept.value(s("replaces")).toBool() && p.suggestion(id) == s("made-1"), "still there after a restart", show(kept));
+        check(p.suggestions(s("https://login.new.example/")).size() == 1 && p.suggestions(s("http://new.example/")).isEmpty()
+                      && p.suggestions(s("https://other.example/")).isEmpty() && p.suggestions(s("about:blank")).isEmpty(), "for its own site only");
+        QVariantMap o = p.offer(s("https://login.new.example/"), s("anna@new.example"), s("made-1"));
+        check(o.value(s("action")) == s("save") && o.value(s("suggested")).toBool(), "sent from another part of the site: recognised", show(o));
+        check(!p.offer(s("https://new.example/"), s("anna"), s("typed")).value(s("suggested")).toBool()
+                      && !p.offer(s("https://other.example/"), s("anna"), s("made-1")).value(s("suggested")).toBool(), "another password or site: not");
+        const int login = p.save(s("https://new.example/"), s("anna@new.example"), s("made-1"));
+        check(login > 0 && p.suggestions().isEmpty() && p.password(login) == s("made-1"), "once it's a login, it's off the list");
+
+        // Changing a password: the old one stays until that's certain.
+        p.keepSuggestion(s("https://new.example/password"), QString(), s("made-2"));
+        o = p.offer(s("https://new.example/password"), QString(), s("made-2"));
+        check(o.value(s("action")) == s("update") && o.value(s("suggested")).toBool() && p.password(login) == s("made-1"), "a new password for a saved login", show(o));
+        check(p.suggestions().value(0).toMap().value(s("username")) == s("anna@new.example"), "kept for the only login there");
+        const int named = p.keepSuggestion(s("https://new.example/password"), s("anna@new.example"), s("made-3"));
+        const QVariantMap first = p.suggestions().value(0).toMap();
+        check(p.suggestions().size() == 2 && first.value(s("id")).toInt() == named && first.value(s("replaces")).toBool(), "the newest first, and whether it replaces one");
+        check(p.saveSuggestion(named) == login && p.password(login) == s("made-3") && p.suggestions().size() == 1 && p.count() == 1, "saved from the list");
+        check(p.saveSuggestion(9999) == 0, "not one that isn't there");
+        p.dropSuggestion(p.suggestions().value(0).toMap().value(s("id")).toInt());
+        check(p.suggestions().isEmpty() && p.count() == 1, "taken off the list");
+        p.save(s("https://new.example/"), s("ben"), s("typed"));
+        p.dropSuggestion(p.keepSuggestion(s("https://new.example/password"), QString(), s("made-4")));
+        p.keepSuggestion(s("https://new.example/password"), QString(), s("made-5"));
+        check(p.suggestions().size() == 1 && p.suggestions().value(0).toMap().value(s("username")).toString().isEmpty(), "with two there, for nobody");
+        check(p.makeUp({ { s("max"), 12 }, { s("rules"), s("maxlength: 30") } }).value(0).size() == 12
+                      && p.makeUp({ { s("max"), 30 }, { s("rules"), s("maxlength: 12") } }).value(0).size() == 12
+                      && p.makeUp({ { s("max"), -1 }, { s("min"), -1 } }).value(0).size() == 20, "the stricter of the fields and the rules");
+    }
     QFile raw(file);
     check(raw.open(QIODevice::ReadOnly) && !raw.readAll().contains("pw2"), "no password in the file as it is");
     check((QFileInfo(file).permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther)) == 0, "which only the user can read");
