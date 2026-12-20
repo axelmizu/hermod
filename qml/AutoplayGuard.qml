@@ -29,11 +29,16 @@ Item {
     readonly property bool hushed: fresh && !pressed && !allowed
     onHushedChanged: log(hushed ? "quiet until it's pressed" : "may play")
 
+    // A press on its way to the page. What the page makes when it gets it
+    // must be free to play, and the setting only counts when it's made.
+    property bool pressing: false
+
     onAllowedChanged: apply()
     onPressedChanged: apply()
+    onPressingChanged: apply()
     function apply() {
         if (view)
-            view.settings.playbackRequiresUserGesture = !allowed && !pressed
+            view.settings.playbackRequiresUserGesture = !allowed && !pressed && !pressing
     }
     function log(what) {
         if (Backend.debugConsole() && tab && !tab.isNewTab)
@@ -43,6 +48,7 @@ Item {
     function started(address) {
         coming = address
         pressed = false
+        pressing = false
         asked++
         // Reloaded, or from the address bar; a link's address only shows once
         // its page is there, and may turn out to be a download.
@@ -79,6 +85,7 @@ Item {
         function onPagePressed(view) {
             if (view !== guard.view)
                 return
+            guard.pressing = true
             soon.tries = 0
             soon.restart()
         }
@@ -94,8 +101,29 @@ Item {
             guard.ask()
             if (++tries < 3)
                 restart()
+            else
+                letGo.restart()    // it may not have counted (Esc, Ctrl)
         }
     }
+
+    Timer { id: letGo; interval: 300; onTriggered: guard.pressing = false }
+
+    // What the page made before it was pressed stays locked, also when it
+    // gets its picture or sound only later (the others in a call, one's own
+    // camera). Loading an empty player during a press takes the lock off, and
+    // does nothing else. Ones that have something to play already go on waiting.
+    // One made by the press itself may still get the lock: it's started.
+    readonly property string unlockScript: "(function () {"
+        + "const kinds = ['mousedown', 'keydown', 'touchend', 'pointerup'];"
+        + "const press = e => { if (!e.isTrusted || !navigator.userActivation.isActive) return;"
+        + "  for (const k of kinds) removeEventListener(k, press, true);"
+        + "  const all = () => document.querySelectorAll('video, audio');"
+        + "  const free = m => { if (m.networkState === 0 && !m.srcObject && !m.hasAttribute('src') && !m.querySelector('source')) m.load(); };"
+        + "  const before = new WeakSet(all()); all().forEach(free);"
+        + "  setTimeout(() => { for (const m of all()) if (!before.has(m)) {"
+        + "    free(m); if (m.autoplay && m.paused && m.played.length === 0) m.play().catch(() => {}); } }, 250); };"
+        + "for (const k of kinds) addEventListener(k, press, true);"
+        + "})();"
 
     // Once a page is pressed, frames of other sites in it (adverts, mostly)
     // could start too. Chromium lets them only if the page says so; that is
@@ -116,7 +144,7 @@ Item {
             return
         const script = WebEngine.script()
         script.name = "hermod-autoplay"
-        script.sourceCode = frameScript
+        script.sourceCode = unlockScript + frameScript
         script.injectionPoint = WebEngineScript.DocumentCreation
         script.worldId = WebEngineScript.ApplicationWorld
         script.runsOnSubFrames = true
