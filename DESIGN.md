@@ -956,7 +956,17 @@ text and puts text back:
 - Code, editable text, `translate="no"` and text in the target language
   already are left alone. Form fields can hide a form's own properties
   (`<input name="lang">`), so those are asked of the prototypes.
-- Only the page itself: frames inside it aren't translated.
+- Each frame in the page runs a script of its own (since 0.2.6), also frames
+  inside frames and those of other sites. Once a second every frame that shows
+  is asked (`visit`): first what language it's in, and once it's started, for
+  text. One in another language than the one being translated is left alone;
+  hardly any text ("12 comments") counts as the page's. A frame can't tell
+  where it is in the page, but an IntersectionObserver in it says whether it
+  shows. No frame is waited for: a busy one only holds up itself.
+- A page with hardly any text (a frameset) is in the language of the frame
+  with the most. If the page itself is in the right language already, but a
+  frame that takes up a quarter of it or more isn't, that's offered too, and
+  then only frames are translated.
 
 **Which language** (src/langguess.cpp): the writing first, then the commonest
 words, among the 58. On the opening lines of 1081 random Wikipedia articles:

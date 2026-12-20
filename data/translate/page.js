@@ -11,6 +11,8 @@
 // The page's own nodes stay: their text changes, and elements move when the
 // other language puts them elsewhere. Scripts holding on to them (React and
 // the like) keep working, and everything can be put back.
+//
+// A frame in the page runs one of its own, and is asked with visit().
 (function () {
     'use strict';
     if (window.__hermodTranslate)
@@ -46,6 +48,14 @@
     let moved = true, fresh = true, quiet = 0;   // something may show that didn't
     const EVENTS = ['scroll', 'resize', 'click', 'keyup', 'transitionend'];
     const onMoved = () => { moved = true; };
+    // A frame isn't told where it is in the page, only whether it shows.
+    const inFrame = window.top !== window;
+    let showing = !inFrame, seen = '', askedAt = 0;
+    if (inFrame)
+        new IntersectionObserver(list => {
+            showing = list.at(-1).isIntersecting;
+            moved = moved || showing;
+        }).observe(document.documentElement);
 
     function isSkipped(e) {
         return SKIPPED.has(e.localName) || isLeftAlone(e) || e !== document.documentElement && base(attr(e, 'lang') || '') === base(to);
@@ -452,7 +462,7 @@
 
     let heading = null;   // the title's unit
     function title() {
-        const now = titleOf.get.call(document);
+        const now = inFrame ? '' : titleOf.get.call(document);   // a frame's shows nowhere
         if (!hasWords(now) || heading && (heading.shown === now || heading.source === now))
             return;
         heading = { id: next++, element: document.documentElement, name: '#title', source: now, html: escape(now) };
@@ -559,6 +569,29 @@
             }
             fresh = list.length > 0;   // there may be more at once
             return { list, waiting: queue.length };
+        },
+        // The same for a frame. While it shows: { look } until it's started,
+        // and again when it has other text; then what take() says, but
+        // nothing while an answer is on its way (unless it got lost). round
+        // tells one translation of the page from the next.
+        visit(most, round) {
+            if (!showing)
+                return {};
+            if (!on) {
+                const now = round + ':' + textOf(document.documentElement).length;
+                if (now === seen)
+                    return {};
+                seen = now;
+                return { look: api.look() };
+            }
+            if (asked.size) {
+                if (Date.now() - askedAt < 120000)
+                    return {};
+                queue.push(...asked.values());
+                asked.clear();
+            }
+            askedAt = Date.now();
+            return api.take(most);
         },
         // The translations: [[id, marked up text], …].
         put(list) {
