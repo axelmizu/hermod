@@ -117,7 +117,7 @@ offers "Add to Hermod".
   version). It is then installed like a file.
 - Qt gives the extension its own id. `Prefs.storeExtensions` maps
   storeId:extensionId.
-- No automatic updates.
+- Updates: see "Safer passwords, extensions kept up to date (0.3.3)".
 - Store items Google no longer serves (for example Manifest V2 uBlock
   Origin) get a clear error. The bar is hidden on the store's /error pages.
 - Tested: Dark Reader installs, but it doesn't run. It needs Chrome
@@ -1202,7 +1202,8 @@ down by a speech recogniser.
 Off until it's set up (Settings, Your other computers). Nothing is added to the
 database, watched or asked for before that. Bookmarks with their folders, the
 reading list, the last 90 days of history and the open tabs; each can be left
-out on each computer. Never passwords, settings, or anything of a private window.
+out on each computer. Saved passwords too, if they're switched on (0.3.3). Never
+settings, or anything of a private window.
 
 **The place** is the user's choice, since Hermod has no server (src/syncplace.cpp):
 a folder that another program or the network keeps the same, or a WebDAV server.
@@ -1345,3 +1346,89 @@ Not done: fields in frames, and pages that only write down their rules as text.
 
 **Tests**: tests/newpassword-test.cpp has the rules, tests/passwords-test.cpp the
 table.
+
+## Safer passwords, extensions kept up to date (0.3.3)
+
+### Passwords on all the computers
+
+A switch of its own in Sync, off at first and on each computer. Whoever has the
+sync's code and can reach the place could read them, so switching it on says so.
+
+They travel in each computer's `-state` file, sealed like the rest; Hermod 0.3.2
+and older leave them alone. On disk each computer keeps them in passwords.sqlite,
+encrypted with its own keyring's key, as before (src/loginseal.cpp).
+
+**Who's right** (src/synclogins.cpp). A login is a site and a username. Each has
+the time it was last changed and by which computer, and the latest wins, also
+over a deletion. Another username is another login.
+
+- What's known of each login is in tables of its own in passwords.sqlite, only
+  while this is on: a keyed fingerprint of site and username, the time, and a
+  fingerprint of the password. Changes are found by comparing, so an older
+  Hermod, an import or a restored file can change logins too. Triggers note what
+  was deleted or renamed, with the time.
+- **Joining deletes nothing.** Two passwords for one login: the one changed last.
+- **What another computer replaces or deletes** is put in the table `replaced`,
+  encrypted, for 30 days. Saved passwords shows them, with Bring back.
+- **A locked keyring** stops the round before anything is read or written: logins
+  that can't be read would look like changed or deleted ones. Single rows that
+  can't be decrypted (a lost key) are never sent, and another computer's copy
+  mends them.
+- Times from a clock that's ahead are taken as now, so a wrong clock doesn't win
+  for years.
+- Switched off, the tables go and the logins stay, here and elsewhere.
+
+Not synced: sites never to save for, suggested passwords, when one was last used.
+
+### Checking the saved passwords
+
+A page in Saved passwords (src/passwordcheck.cpp). Nothing happens until the
+button is pressed, and what's found is only in memory.
+
+- **Leaked**: Have I Been Pwned's range service gets the first 5 of the 40
+  characters of a password's SHA-1 and answers with about 800 to choose from;
+  the comparing is done here. `Add-Padding` hides the answer's size, the order is
+  random, the same password is asked for once, no cookies. After three failures
+  it stops and says how many were looked up. The switch on the page leaves this
+  part out.
+- **Shared**: the same password on sites that aren't the same one (sitedata's
+  rule, so `login.` and `www.` of one site count as one).
+- **Weak**: short, rows of keys, a known word, or the site's or user's name with
+  little else. A rough rule, meant to have few false alarms.
+
+### Extensions from the Chrome Web Store
+
+Once a day, if there are any, Hermod asks Google's update server as Chrome does,
+with the ids and versions (so Google sees which ones are installed; the Extensions
+panel says so, and has the switch). Those installed from a file or folder aren't
+in it.
+
+**Trust** (src/extensionpackage.cpp). A store id is made from the developer's
+public key. A CRX3 has to be signed with the key its id comes from, or it's
+refused; that's now checked when installing from the store too. Unpacking
+(libarchive) refuses paths that lead outside, links, and more than 1 GB. The
+manifest's version must be the one offered, and newer.
+
+**More rights.** Hermod compares what both manifests ask for. If the new one
+wants more, it waits for "Allow and update" or "Keep version": a notice, a dot on
+the puzzle button, and the rights in words in the panel. A version that isn't
+wanted isn't offered again, the next one is.
+
+**Putting it in place** (Main.updateExtension). Qt makes an extension's id from
+its folder's path, so the folder has to stay for the settings to stay. While
+Hermod runs: unload, swap the two folders in one step (`renameat2`,
+RENAME_EXCHANGE), load. Replacing the files between two starts isn't enough, the
+old background script would run on. If the new one doesn't load, the folders are
+swapped back and that version is left out. None goes in while the extension's
+popup or one of its pages is open; asked for by hand, its pages load again.
+
+### Tests
+
+tests/sync-test.cpp has computers with logins, also with random changes against
+the rule "what was done last wins" (`sync-test N FROM`).
+tests/extensions-test.cpp has signatures, unpacking, rights and the server's
+answers; `extensions-test make FOLDER KEY.pem OUT.crx` makes a signed extension
+and prints its id, `check FILE.crx ID` checks one. For the whole thing, only on
+127.0.0.1: `HERMOD_EXTENSION_STORE` takes the update server's place and
+`HERMOD_LEAK_SERVER` (ending in `/range/`) Have I Been Pwned's. New steps:
+`extensions`, `passwordCheck`, `replaced`, `saveLogin`, `removeLogin`, `hasLogin`.

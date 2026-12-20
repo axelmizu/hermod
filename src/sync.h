@@ -1,7 +1,8 @@
-// The same bookmarks, reading list, history and open tabs on somebody's
-// computers, through a place they chose (SyncPlace). Off until it's set up.
-// Everything is sealed with a code before it leaves this computer, so the
-// place can't read it. What to keep from whom is SyncData's; this is when.
+// The same bookmarks, reading list, history and open tabs (and passwords, if
+// they're switched on) on somebody's computers, through a place they chose
+// (SyncPlace). Off until it's set up. Everything is sealed with a code before
+// it leaves this computer, so the place can't read it. What to keep from whom is SyncData's and, for
+// passwords, SyncLogins'; this is when.
 //
 // Sync is for the pages of Hermod itself (QML). The work is done in a thread
 // of its own by SyncWorker, since it waits for disks and servers.
@@ -16,6 +17,7 @@
 #include <QVariantMap>
 
 #include "syncdata.h"
+#include "synclogins.h"
 #include "syncplace.h"
 
 class QFileSystemWatcher;
@@ -28,7 +30,8 @@ public:
     // secret gives the keyring's secret for Hermod (SafeStorage::hermodSecret;
     // a test passes a made-up one). pace: how many times faster than usual.
     using SecretSource = std::function<QByteArray(bool create, QString *error)>;
-    SyncWorker(const QString &databaseFile, const QString &backups, SecretSource secret, double pace = 1);
+    // passwords: the file with the saved passwords.
+    SyncWorker(const QString &databaseFile, const QString &passwords, const QString &backups, SecretSource secret, double pace = 1);
     ~SyncWorker() override;
 
 public slots:
@@ -52,12 +55,18 @@ signals:
     void looked(const QVariantMap &result);  // { found, problem }
     void begun(const QString &problem);
     void stored(bool bookmarks, bool reading, bool history);
+    // Logins were added, changed or deleted here; replaced: of how many
+    // another password or the only one was put aside (Passwords::replaced).
+    void storedPasswords(int replaced);
     void restored(int count);
 
 private:
     void run(std::function<void()> what);
     bool openData(bool create);
     bool openKeys(bool create, QString *problem);
+    bool openLogins(QString *problem);
+    void endLogins();
+    bool openLoginsFile();
     QByteArray sealSecret(const QString &text) const;
     QString openSecret(const QString &sealed) const;
     bool on() const { return m_data && m_data->setting(QStringLiteral("on")) == QLatin1String("1"); }
@@ -75,11 +84,15 @@ private:
     bool quitting() const { return QThread::currentThread()->isInterruptionRequested(); }
 
     QString m_databaseFile;
+    QString m_passwordsFile;
     QString m_backups;
     QString m_connection;
+    QString m_loginsConnection;
     SecretSource m_secret;
     double m_pace;
     std::unique_ptr<SyncData> m_data;
+    std::unique_ptr<SyncLogins> m_logins; // while passwords are synced
+    QByteArray m_hermodSecret;
     QByteArray m_settingsKey;
     SyncWire::Keys m_keys;
     QString m_code;
@@ -100,7 +113,7 @@ class Sync : public QObject
 {
     Q_OBJECT
     // { on, state ("busy", "ok" or "problem"), problem, left, last, kind,
-    //   address, user, code, name, bookmarks, history, tabs, newer,
+    //   address, user, code, name, bookmarks, history, tabs, passwords, newer,
     //   computers (SyncData::computers), backups (SyncData::backups) }
     Q_PROPERTY(QVariantMap info READ info NOTIFY infoChanged)
     Q_PROPERTY(bool on READ on NOTIFY infoChanged)
@@ -108,6 +121,7 @@ public:
     Sync(const QString &backups, SyncWorker::SecretSource secret, QObject *parent = nullptr);
     ~Sync() override;
     void setDatabaseFile(const QString &file) { m_databaseFile = file; }
+    void setPasswordsFile(const QString &file) { m_passwordsFile = file; }
 
     QVariantMap info() const { return m_info; }
     bool on() const { return m_info.value(QStringLiteral("on")).toBool(); }
@@ -133,12 +147,14 @@ signals:
     void looked(const QVariantMap &result);
     void begun(const QString &problem);
     void stored(bool bookmarks, bool reading, bool history);
+    void storedPasswords(int replaced);
     void restored(int count);
 
 private:
     template<typename F> void ask(F &&what);
 
     QString m_databaseFile;
+    QString m_passwordsFile;
     QString m_backups;
     SyncWorker::SecretSource m_secret;
     QThread m_thread;

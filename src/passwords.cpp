@@ -7,7 +7,6 @@
 #include <memory>
 
 #include <QCoreApplication>
-#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -24,8 +23,6 @@
 #include <QThread>
 #include <QUrl>
 
-#include <openssl/evp.h>
-#include <openssl/rand.h>
 
 namespace {
 
@@ -34,8 +31,6 @@ QString str(const char *s)
     return QString::fromUtf8(s);
 }
 
-constexpr int nonceSize = 12;
-constexpr int tagSize = 16;
 
 bool validUtf8(const QByteArray &text)
 {
@@ -43,6 +38,8 @@ bool validUtf8(const QByteArray &text)
     const QString decoded = decoder.decode(text);
     return !decoder.hasError() && !decoded.contains(QChar(0));
 }
+
+constexpr qint64 keptReplaced = 30 * 24 * 3600 * 1000LL; // SyncLogins::replacedKept
 
 QString localPath(const QString &fileOrUrl)
 {
@@ -53,20 +50,6 @@ QString localPath(const QString &fileOrUrl)
 } // namespace
 
 namespace Logins {
-
-QString originOf(const QString &url)
-{
-    const QUrl u(url.trimmed());
-    const QString scheme = u.scheme().toLower();
-    if (!u.isValid() || u.host().isEmpty() || (scheme != str("https") && scheme != str("http")))
-        return QString();
-    const int standard = scheme == str("https") ? 443 : 80;
-    QString host = u.host(QUrl::FullyEncoded).toLower();
-    if (host.contains(QLatin1Char(':')))
-        host = QLatin1Char('[') + host + QLatin1Char(']'); // IPv6
-    return scheme + str("://") + host
-            + (u.port() > 0 && u.port() != standard ? QLatin1Char(':') + QString::number(u.port()) : QString());
-}
 
 QList<QStringList> parseCsv(const QString &text)
 {
@@ -277,65 +260,6 @@ Found readFirefox(const QString &profileDir, const QString &primaryPassword, con
 
 } // namespace Logins
 
-// ---- encryption
-
-QByteArray Passwords::seal(const QByteArray &plain, const QByteArray &key, const QString &site)
-{
-    QByteArray nonce(nonceSize, '\0');
-    if (key.size() != 32 || RAND_bytes(reinterpret_cast<unsigned char *>(nonce.data()), nonceSize) != 1)
-        return {};
-    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-    if (!ctx)
-        return {};
-    const QByteArray bound = site.toUtf8();
-    QByteArray text(plain.size() + 16, '\0'), tag(tagSize, '\0');
-    int written = 0, last = 0, ignored = 0;
-    auto *out = reinterpret_cast<unsigned char *>(text.data());
-    const bool ok = EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1
-            && EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, nonceSize, nullptr) == 1
-            && EVP_EncryptInit_ex(ctx, nullptr, nullptr, reinterpret_cast<const unsigned char *>(key.constData()),
-                                  reinterpret_cast<const unsigned char *>(nonce.constData())) == 1
-            && EVP_EncryptUpdate(ctx, nullptr, &ignored, reinterpret_cast<const unsigned char *>(bound.constData()), int(bound.size())) == 1
-            && EVP_EncryptUpdate(ctx, out, &written, reinterpret_cast<const unsigned char *>(plain.constData()), int(plain.size())) == 1
-            && EVP_EncryptFinal_ex(ctx, out + written, &last) == 1
-            && EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, tagSize, tag.data()) == 1;
-    EVP_CIPHER_CTX_free(ctx);
-    if (!ok)
-        return {};
-    text.resize(written + last);
-    return "h1" + nonce + text + tag;
-}
-
-QByteArray Passwords::unseal(const QByteArray &sealed, const QByteArray &key, const QString &site, bool *ok)
-{
-    *ok = false;
-    if (!sealed.startsWith("h1") || sealed.size() < 2 + nonceSize + tagSize || key.size() != 32)
-        return {};
-    const QByteArray nonce = sealed.mid(2, nonceSize);
-    const QByteArray text = sealed.mid(2 + nonceSize, sealed.size() - 2 - nonceSize - tagSize);
-    QByteArray tag = sealed.right(tagSize);
-    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-    if (!ctx)
-        return {};
-    const QByteArray bound = site.toUtf8();
-    QByteArray plain(text.size() + 16, '\0');
-    int written = 0, last = 0, ignored = 0;
-    auto *out = reinterpret_cast<unsigned char *>(plain.data());
-    *ok = EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1
-            && EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, nonceSize, nullptr) == 1
-            && EVP_DecryptInit_ex(ctx, nullptr, nullptr, reinterpret_cast<const unsigned char *>(key.constData()),
-                                  reinterpret_cast<const unsigned char *>(nonce.constData())) == 1
-            && EVP_DecryptUpdate(ctx, nullptr, &ignored, reinterpret_cast<const unsigned char *>(bound.constData()), int(bound.size())) == 1
-            && EVP_DecryptUpdate(ctx, out, &written, reinterpret_cast<const unsigned char *>(text.constData()), int(text.size())) == 1
-            && EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, tagSize, tag.data()) == 1
-            && EVP_DecryptFinal_ex(ctx, out + written, &last) == 1;
-    EVP_CIPHER_CTX_free(ctx);
-    if (!*ok)
-        return {};
-    plain.resize(written + last);
-    return plain;
-}
-
 // ---- the database
 
 Passwords::Passwords(const QString &databaseFile, SecretSource secret, QObject *parent)
@@ -357,6 +281,12 @@ Passwords::Passwords(const QString &databaseFile, SecretSource secret, QObject *
     q.exec(str("CREATE TABLE IF NOT EXISTS never (origin TEXT PRIMARY KEY, added INTEGER)"));
     q.exec(str("CREATE TABLE IF NOT EXISTS suggested (id INTEGER PRIMARY KEY, origin TEXT NOT NULL, username TEXT NOT NULL, "
                "password BLOB NOT NULL, created INTEGER)"));
+    // What another computer's change replaced (SyncLogins::merge).
+    q.exec(str("CREATE TABLE IF NOT EXISTS replaced (id INTEGER PRIMARY KEY, origin TEXT NOT NULL, username TEXT NOT NULL, "
+               "password BLOB NOT NULL, time INTEGER, gone INTEGER)"));
+    q.prepare(str("DELETE FROM replaced WHERE time < ?"));
+    q.addBindValue(QDateTime::currentMSecsSinceEpoch() - keptReplaced);
+    q.exec();
     // Only the user reads it: the sites and usernames in it aren't encrypted.
     QFile::setPermissions(databaseFile, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 }
@@ -391,7 +321,7 @@ bool Passwords::openKey(bool create)
         setProblem(error.isEmpty() ? str("The keyring has no key for saved passwords.") : error);
         return false;
     }
-    m_key = QCryptographicHash::hash(secret, QCryptographicHash::Sha256);
+    m_key = LoginSeal::keyFrom(secret);
     setProblem(QString());
     return true;
 }
@@ -471,7 +401,7 @@ QString Passwords::unlocked(const char *table, int id)
     if (!q.exec() || !q.next() || !openKey(false))
         return QString();
     bool ok = false;
-    const QByteArray plain = unseal(q.value(1).toByteArray(), m_key, q.value(0).toString(), &ok);
+    const QByteArray plain = LoginSeal::unseal(q.value(1).toByteArray(), m_key, q.value(0).toString(), &ok);
     if (!ok)
         setProblem(str("This password can't be decrypted: the key in the keyring isn't the one it was saved with."));
     else
@@ -524,7 +454,7 @@ int Passwords::save(const QString &url, const QString &username, const QString &
     const QString origin = Logins::originOf(url);
     if (origin.isEmpty() || password.isEmpty() || !openKey(true))
         return 0;
-    const QByteArray sealed = seal(password.toUtf8(), m_key, origin);
+    const QByteArray sealed = LoginSeal::seal(password.toUtf8(), m_key, origin);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     QSqlQuery q(QSqlDatabase::database(m_connection));
     q.prepare(str("INSERT INTO logins (origin, username, password, created, changed, used, uses) VALUES (?, ?, ?, ?, ?, ?, 1) "
@@ -545,6 +475,7 @@ int Passwords::save(const QString &url, const QString &username, const QString &
         dropSuggestion(suggested);
     ++m_version;
     emit changed();
+    emit edited();
     return saved;
 }
 
@@ -565,13 +496,14 @@ bool Passwords::edit(int id, const QString &username, const QString &password)
         return false;
     QSqlQuery u(QSqlDatabase::database(m_connection));
     if (password.isEmpty()) {
-        u.prepare(str("UPDATE logins SET username = ? WHERE id = ?"));
+        u.prepare(str("UPDATE logins SET username = ?, changed = ? WHERE id = ?"));
         u.addBindValue(username);
+        u.addBindValue(QDateTime::currentMSecsSinceEpoch());
         u.addBindValue(id);
     } else {
         if (!openKey(true))
             return false;
-        const QByteArray sealed = seal(password.toUtf8(), m_key, origin);
+        const QByteArray sealed = LoginSeal::seal(password.toUtf8(), m_key, origin);
         if (sealed.isEmpty())
             return false;
         u.prepare(str("UPDATE logins SET username = ?, password = ?, changed = ? WHERE id = ?"));
@@ -584,6 +516,7 @@ bool Passwords::edit(int id, const QString &username, const QString &password)
         return false;
     ++m_version;
     emit changed();
+    emit edited();
     return true;
 }
 
@@ -595,6 +528,7 @@ void Passwords::remove(int id)
     q.exec();
     ++m_version;
     emit changed();
+    emit edited();
 }
 
 void Passwords::markUsed(int id)
@@ -668,7 +602,7 @@ int Passwords::keepSuggestion(const QString &url, const QString &username, const
     const QString origin = Logins::originOf(url);
     if (origin.isEmpty() || password.isEmpty() || !openKey(true))
         return 0;
-    const QByteArray sealed = seal(password.toUtf8(), m_key, origin);
+    const QByteArray sealed = LoginSeal::seal(password.toUtf8(), m_key, origin);
     QSqlQuery q(QSqlDatabase::database(m_connection));
     // Pages to change a password don't say whose it is: as in offer, it's
     // the only login there.
@@ -752,6 +686,93 @@ int Passwords::saveSuggestion(int id)
     return 0;
 }
 
+// ---- for the check and the sync
+
+QList<Passwords::Readable> Passwords::readAll()
+{
+    QList<Readable> out;
+    if (count() == 0 || !openKey(false))
+        return out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.exec(str("SELECT id, origin, username, password FROM logins"));
+    while (q.next()) {
+        bool ok = false;
+        const QByteArray sealed = q.value(3).toByteArray();
+        const QByteArray plain = LoginSeal::unseal(sealed, m_key, q.value(1).toString(), &ok);
+        if (ok)
+            out.append({ q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), QString::fromUtf8(plain), sealed });
+    }
+    return out;
+}
+
+QHash<int, QByteArray> Passwords::sealedNow() const
+{
+    QHash<int, QByteArray> out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.exec(str("SELECT id, password FROM logins"));
+    while (q.next())
+        out.insert(q.value(0).toInt(), q.value(1).toByteArray());
+    return out;
+}
+
+void Passwords::refresh()
+{
+    ++m_version;
+    emit changed();
+}
+
+QVariantList Passwords::replaced() const
+{
+    QVariantList out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(str("SELECT id, origin, username, time, gone FROM replaced WHERE time >= ? ORDER BY time DESC, id DESC"));
+    q.addBindValue(QDateTime::currentMSecsSinceEpoch() - keptReplaced);
+    q.exec();
+    while (q.next())
+        out.append(QVariantMap { { str("id"), q.value(0).toInt() }, { str("origin"), q.value(1) }, { str("site"), shownSite(q.value(1).toString()) },
+                                 { str("username"), q.value(2) }, { str("time"), q.value(3).toLongLong() }, { str("gone"), q.value(4).toInt() == 1 } });
+    return out;
+}
+
+QString Passwords::replacedPassword(int id) { return unlocked("replaced", id); }
+
+bool Passwords::bringBack(int id)
+{
+    for (const QVariant &one : replaced()) {
+        const QVariantMap r = one.toMap();
+        if (r.value(str("id")).toInt() != id)
+            continue;
+        const QString password = replacedPassword(id), origin = r.value(str("origin")).toString(), username = r.value(str("username")).toString();
+        if (password.isEmpty())
+            return false;
+        // The one that's there now takes its place in the list.
+        QSqlQuery q(QSqlDatabase::database(m_connection));
+        q.prepare(str("INSERT INTO replaced (origin, username, password, time, gone) SELECT origin, username, password, ?, 0 FROM logins WHERE origin = ? AND username = ?"));
+        q.addBindValue(QDateTime::currentMSecsSinceEpoch());
+        q.addBindValue(origin);
+        q.addBindValue(username);
+        q.exec();
+        const QVariant other = q.numRowsAffected() > 0 ? q.lastInsertId() : QVariant();
+        if (save(origin, username, password) == 0) {
+            if (other.isValid())
+                dropReplaced(other.toInt());
+            return false;
+        }
+        dropReplaced(id);
+        return true;
+    }
+    return false;
+}
+
+void Passwords::dropReplaced(int id)
+{
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(str("DELETE FROM replaced WHERE id = ?"));
+    q.addBindValue(id);
+    q.exec();
+    refresh();
+}
+
 // ---- import and export
 
 QVariantMap Passwords::merge(const Logins::Found &found)
@@ -770,7 +791,7 @@ QVariantMap Passwords::merge(const Logins::Found &found)
             q.addBindValue(l.username);
             if (q.exec() && q.next()) {
                 bool ok = false;
-                const QByteArray saved = unseal(q.value(0).toByteArray(), m_key, l.origin, &ok);
+                const QByteArray saved = LoginSeal::unseal(q.value(0).toByteArray(), m_key, l.origin, &ok);
                 if (ok && saved == l.password.toUtf8())
                     ++same;
                 else
@@ -780,7 +801,7 @@ QVariantMap Passwords::merge(const Logins::Found &found)
             const qint64 now = QDateTime::currentMSecsSinceEpoch();
             QSqlQuery in(db);
             in.prepare(str("INSERT INTO logins (origin, username, password, created, changed, used, uses) VALUES (?, ?, ?, ?, ?, 0, 0)"));
-            for (const QVariant &v : { QVariant(l.origin), QVariant(l.username), QVariant(seal(l.password.toUtf8(), m_key, l.origin)),
+            for (const QVariant &v : { QVariant(l.origin), QVariant(l.username), QVariant(LoginSeal::seal(l.password.toUtf8(), m_key, l.origin)),
                                        QVariant(l.created > 0 ? l.created : now), QVariant(now) })
                 in.addBindValue(v);
             if (in.exec())
@@ -796,6 +817,8 @@ QVariantMap Passwords::merge(const Logins::Found &found)
     }
     ++m_version;
     emit changed();
+    if (added > 0)
+        emit edited();
     result = { { str("added"), added }, { str("same"), same }, { str("kept"), kept }, { str("never"), never } };
     return result;
 }
@@ -878,7 +901,7 @@ QVariantMap Passwords::exportFile(const QString &fileOrUrl)
     q.exec(str("SELECT origin, username, password, created FROM logins ORDER BY origin, username"));
     while (q.next()) {
         bool ok = false;
-        const QByteArray plain = unseal(q.value(2).toByteArray(), m_key, q.value(0).toString(), &ok);
+        const QByteArray plain = LoginSeal::unseal(q.value(2).toByteArray(), m_key, q.value(0).toString(), &ok);
         if (!ok) {
             ++unreadable;
             continue;

@@ -87,6 +87,11 @@ QtObject {
         property string enabledExtensions: ""
         // Extensions added from the Chrome Web Store: "storeId:extensionId,...".
         property string storeExtensions: ""
+        // They're kept up to date (Main.checkExtensions): when the store was
+        // last asked, and versions that aren't wanted: "storeId:version,...".
+        property bool updateExtensions: true
+        property real extensionsChecked: 0
+        property string extensionVersionsKept: ""
     }
 
     // The language pages are translated into, and the two lists above.

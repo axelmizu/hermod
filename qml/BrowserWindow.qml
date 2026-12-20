@@ -1296,8 +1296,19 @@ Window {
                         visible: !win.privateMode
                         icon: "puzzle"
                         checked: win.panelPage === "extensions"
-                        tip: "Extensions"
-                        onClicked: win.showExtensionsMenu()
+                        tip: waiting ? "Extensions: a new version waits for your answer" : "Extensions"
+                        onClicked: waiting ? win.togglePanel("extensions") : win.showExtensionsMenu()
+                        readonly property bool waiting: win.app.extensionQuestions.length > 0
+                        Rectangle {
+                            visible: parent.waiting
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 5
+                            width: 8
+                            height: 8
+                            radius: 4
+                            color: Theme.accent
+                        }
                     }
                     IconButton {
                         id: downloadsButton
@@ -1966,6 +1977,49 @@ Window {
             // What's saved and what's suggested, without the passwords.
             console.log("[test] logins:", JSON.stringify(Passwords.all().map(l => l.site + "/" + l.username)),
                         "suggested:", JSON.stringify(Passwords.suggestions().map(l => l.site + "/" + l.username + (l.replaces ? " (replaces)" : ""))))
+        } else if (action === "passwordCheck") {
+            // passwordCheck:start,true; passwordCheck:state; passwordCheck:page shows it in the panel
+            const p = step.argument.split(",")
+            const find = item => item.findings !== undefined && item.openPage !== undefined ? item
+                               : Array.from(item.children).reduce((found, c) => found || find(c), null)
+            if (p[0] === "page")
+                find(sidePanel).openPage("check")
+            else if (p[0] === "state")
+                console.log("[test] check:", JSON.stringify({ busy: PasswordCheck.busy, done: PasswordCheck.done, total: PasswordCheck.total, problem: PasswordCheck.problem, findings: PasswordCheck.findings }))
+            else
+                PasswordCheck[p[0]](p[1] === "true")
+        } else if (action === "replaced") {
+            // replaced, or replaced:bringBack (the newest one)
+            if (step.argument !== "")
+                Passwords[step.argument](Passwords.replaced()[0].id)
+            console.log("[test] replaced:", JSON.stringify(Passwords.replaced().map(r => r.site + "/" + r.username + (r.gone ? " gone" : ""))))
+        } else if (action === "saveLogin") {
+            const p = step.argument.split(",")
+            console.log("[test] saved:", Passwords.save(p[0], p[1], p[2]) > 0, Passwords.problem)
+        } else if (action === "hasLogin") {
+            // hasLogin:<site>,<username>,<password>: says only whether it's so
+            const p = step.argument.split(",")
+            const login = Passwords.all().find(l => l.site === p[0] && l.username === p[1])
+            console.log("[test]", step.argument, login !== undefined && Passwords.password(login.id) === p[2])
+        } else if (action === "removeLogin") {
+            Passwords.all().filter(l => l.site === step.argument).forEach(l => Passwords.remove(l.id))
+        } else if (action === "extensions") {
+            // extensions:state, extensions:check, extensions:update or extensions:keep (the first that's waiting)
+            const first = ExtensionUpdates.ready[0]
+            if (step.argument === "check")
+                app.checkExtensions()
+            else if (step.argument === "update")
+                app.updateExtension(first.storeId)
+            else if (step.argument === "keep")
+                app.keepExtensionVersion(first.storeId, first.version)
+            else if (step.argument === "popup")
+                extensionButtons.itemAt(0).openPopup()
+            else if (step.argument === "options")
+                win.newTab(app.extensions[0].optionsUrl)
+            console.log("[test] extensions:", JSON.stringify({ all: app.extensions.map(e => e.name + " " + e.version + (e.enabled ? " on" : " off") + (e.loaded ? "" : " not loaded") + (e.error ? " " + e.error : "")),
+                                                                ready: ExtensionUpdates.ready, problem: ExtensionUpdates.problem, went: app.extensionUpdateProblem,
+                                                                updating: !!app.extensionUpdating, popups: app.extensionPopups, kept: Prefs.values.extensionVersionsKept,
+                                                                pages: app.extensions.length > 0 ? app.extensionTabs(app.extensions[0].id).map(t => t.title) : [] }))
         } else if (action === "shares") {
             console.log("[test] shares:", JSON.stringify(app.shares.map(s => ({ id: s.id, tab: !!s.tab, site: s.site, kind: s.kind, hidden: s.hidden, followed: s.followed }))))
         } else if (action === "store") {

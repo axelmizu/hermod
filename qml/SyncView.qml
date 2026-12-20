@@ -23,6 +23,7 @@ Flickable {
     property bool codeNew: false
     property bool copied: false
     property string stopping: ""     // "", "asking"
+    property bool askPasswords: false
     property string openId: ""       // the computer whose row is open
     property string restoredText: ""
     property real clock: Date.now()
@@ -341,7 +342,7 @@ Flickable {
                     font.family: "monospace"
                     font.pixelSize: Theme.px(15)
                 }
-                Note { text: "On another computer, choose the same place in Hermod's settings and type this code. Keep it safe: whoever has it and can reach the place can read your bookmarks and history, and nobody can get it back for you if every computer in the sync is lost." }
+                Note { text: "On another computer, choose the same place in Hermod's settings and type this code. Keep it safe: whoever has it and can reach the place can read your bookmarks and history" + (view.info.passwords ? ", and your passwords" : "") + ", and nobody can get it back for you if every computer in the sync is lost." }
                 RowLayout {
                     Btn { text: view.copied ? "Copied" : "Copy"; onClicked: { Backend.copyText(view.info.code, true); view.copied = true } }
                     Btn { text: view.codeNew ? "I've written it down" : "Hide"; primary: view.codeNew; onClicked: { view.codeShown = false; view.codeNew = false; view.copied = false } }
@@ -464,7 +465,7 @@ Flickable {
                     Note {
                         visible: row.removing
                         color: Theme.warning
-                        text: "It stops syncing, and keeps the bookmarks and history it has. It could join again with the code: if it was lost or stolen, change the password of the place too, or start a new sync with a new code."
+                        text: "It stops syncing, and keeps the bookmarks and history" + (view.info.passwords ? " (and passwords)" : "") + " it has. It could join again with the code: if it was lost or stolen, change the password of the place too, or start a new sync with a new code." + (view.info.passwords ? " And change your passwords on their sites, since they're on that computer." : "")
                     }
                     Btn {
                         visible: row.opened && !row.modelData.me
@@ -486,7 +487,70 @@ Flickable {
         Toggle { visible: Sync.on; what: "bookmarks"; text: "Bookmarks and reading list" }
         Toggle { visible: Sync.on; what: "history"; text: "History of the last 90 days" }
         Toggle { visible: Sync.on; what: "tabs"; text: "Open tabs" }
-        Note { visible: Sync.on; text: "Passwords, settings and private windows are never synced. What you delete here is deleted on your other computers too." }
+        Rectangle {
+            visible: Sync.on
+            Layout.fillWidth: true
+            implicitHeight: 34
+            radius: 8
+            color: passwordsArea.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
+            // Switching it on says first what it means.
+            function pick() {
+                if (view.info.passwords)
+                    Sync.want("passwords", false)
+                else
+                    view.askPasswords = !view.askPasswords
+            }
+            Text {
+                anchors.left: parent.left
+                anchors.leftMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Saved passwords"
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            MouseArea { id: passwordsArea; anchors.fill: parent; hoverEnabled: true; onClicked: parent.pick() }
+            ToggleSwitch {
+                anchors.right: parent.right
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                checked: view.info.passwords === true
+                onToggled: parent.pick()
+            }
+        }
+        Rectangle {
+            id: askCard
+            visible: Sync.on && view.askPasswords && !view.info.passwords
+            // Its buttons shouldn't stay below the edge.
+            function reveal() {
+                if (visible)
+                    view.contentY = Math.max(view.contentY, Math.min(y + height + 8, view.contentHeight) - view.height)
+            }
+            onVisibleChanged: Qt.callLater(reveal)
+            onHeightChanged: Qt.callLater(reveal)
+            Layout.fillWidth: true
+            implicitHeight: askColumn.implicitHeight + 24
+            radius: 10
+            color: Theme.alpha(Theme.accent, 0.12)
+            border.color: Theme.alpha(Theme.accent, 0.5)
+            ColumnLayout {
+                id: askColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 12
+                spacing: 8
+                Text { text: "Sync your passwords too?"; color: Theme.text; font.pixelSize: Theme.px(13); font.weight: Font.DemiBold }
+                Note { color: Theme.text; text: "They're encrypted with the sync's code before they leave this computer, and each computer keeps them with a key in its own keyring." }
+                Note { color: Theme.text; text: "Whoever has the code and can reach the place can read them. Switch this on only if your code is somewhere safe." }
+                Note { text: "Switch it on on each computer that should have them. If two computers have another password for the same login, the one changed last is kept." }
+                RowLayout {
+                    Btn { text: "Sync passwords"; primary: true; onClicked: { view.askPasswords = false; Sync.want("passwords", true) } }
+                    Btn { text: "Not now"; onClicked: view.askPasswords = false }
+                }
+            }
+        }
+        Note { visible: Sync.on && view.info.passwords === true; text: "What your other computers replace or delete stays in Passwords for 30 days, so you can bring it back." }
+        Note { visible: Sync.on; text: "Settings and private windows are never synced. What you delete here is deleted on your other computers too." }
 
         Heading { visible: Sync.on; text: "The place" }
         Note { visible: Sync.on; wrapMode: Text.WrapAnywhere; text: view.info.address || "" }
@@ -499,7 +563,7 @@ Flickable {
             visible: Sync.on && view.stopping !== ""
             Layout.fillWidth: true
             spacing: 8
-            Note { color: Theme.text; text: "Your bookmarks and history stay on this computer, and on the others." }
+            Note { color: Theme.text; text: "Your bookmarks, history" + (view.info.passwords ? ", passwords" : "") + " and reading list stay on this computer, and on the others." }
             Btn { Layout.fillWidth: true; text: "Stop on this computer"; onClicked: { view.stopping = ""; view.codeShown = false; Sync.stop(false) } }
             Btn { Layout.fillWidth: true; danger: true; text: "End it for all, and delete what's in the place"; onClicked: { view.stopping = ""; view.codeShown = false; Sync.stop(true) } }
             Btn { Layout.fillWidth: true; text: "Go on syncing"; onClicked: view.stopping = "" }

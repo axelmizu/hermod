@@ -7,11 +7,13 @@
 #include "adblock.h"
 #include "backend.h"
 #include "desktopapps.h"
+#include "extensionupdates.h"
 #include "firefoxlogins.h"
 #include "gna.h"
 #include "importer.h"
 #include "mpris.h"
 #include "notifier.h"
+#include "passwordcheck.h"
 #include "passwords.h"
 #include "pip.h"
 #include "printer.h"
@@ -317,8 +319,10 @@ int main(int argc, char *argv[])
     ScamCheck scamCheck(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/valkyrieos/")
                         + Profiles::applicationName(QString()) + QStringLiteral("/scamlists"));
     SecureDns secureDns;
-    Passwords passwords(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/passwords.sqlite"),
-                        SafeStorage::hermodSecret);
+    const QString passwordsFile = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/passwords.sqlite");
+    Passwords passwords(passwordsFile, SafeStorage::hermodSecret);
+    PasswordCheck passwordCheck(&passwords);
+    ExtensionUpdates extensionUpdates(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/extension-updates"));
 
     ScreenShare screenShare;
     Sync sync(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/bookmark-copies"),
@@ -337,6 +341,8 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SpellCheck", &spellCheck);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Mpris", &mpris);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Passwords", &passwords);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "PasswordCheck", &passwordCheck);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "ExtensionUpdates", &extensionUpdates);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Translator", &translator);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Speech", &speech);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "ScamCheck", &scamCheck);
@@ -350,6 +356,7 @@ int main(int argc, char *argv[])
     const QString database = engine.offlineStorageDatabaseFilePath(QStringLiteral("heimdall")) + QStringLiteral(".sqlite");
     importer.setDatabaseFile(database);
     sync.setDatabaseFile(database);
+    sync.setPasswordsFile(passwordsFile);
     engine.setInitialProperties({ { QStringLiteral("startupUrls"), urls },
                                   { QStringLiteral("startupMode"), mode } });
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));

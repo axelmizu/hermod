@@ -205,7 +205,7 @@ void SyncData::set(const QString &key, const QString &value)
 
 void SyncData::want(const QString &what, bool yes)
 {
-    if ((setting(what, str("1")) == QLatin1String("1")) == yes)
+    if ((setting(what, what == QLatin1String("passwords") ? str("0") : str("1")) == QLatin1String("1")) == yes)
         return;
     db().transaction();
     set(what, yes ? str("1") : str("0"));
@@ -217,10 +217,11 @@ void SyncData::want(const QString &what, bool yes)
         exec(str("DELETE FROM sync_pages"));
         exec(str("DELETE FROM sync_gone"));
     }
-    // The others' files are read again: this part was passed over.
-    exec(str("UPDATE sync_files SET tag = '' WHERE hash IS NULL"));
+    readAgain(); // this part was passed over
     db().commit();
 }
+
+void SyncData::readAgain() { exec(str("UPDATE sync_files SET tag = '' WHERE hash IS NULL")); }
 
 void SyncData::begin(bool joining)
 {
@@ -980,6 +981,25 @@ QMap<QString, QJsonObject> SyncData::files(qint64 now) const
         q.addBindValue(me());
         q.exec();
         out.insert(mine + str("tabs"), { { str("tabs"), q.next() ? QJsonDocument::fromJson(q.value(0).toString().toUtf8()).array() : QJsonArray() } });
+    }
+    return out;
+}
+
+QList<QJsonObject> SyncData::loginsIn(const QList<File> &files, qint64 now, bool *removedMe) const
+{
+    QList<QJsonObject> out;
+    *removedMe = false;
+    for (const File &f : files) {
+        QString computer, kind;
+        if (!SyncWire::splitName(f.name, &computer, &kind) || kind != QLatin1String("state") || f.content.isEmpty()
+            || f.content.value(str("v")).toInt() > SyncWire::version || isRemoved(computer))
+            continue;
+        for (const QJsonValue &v : f.content.value(str("removed")).toArray())
+            *removedMe = *removedMe || v.toString() == me();
+        // As in merge: one that's been away that long may still have what was deleted.
+        const QJsonObject logins = f.content.value(str("logins")).toObject();
+        if (!logins.isEmpty() && qint64(f.content.value(str("seen")).toDouble()) >= now - computerKept)
+            out.append(logins);
     }
     return out;
 }

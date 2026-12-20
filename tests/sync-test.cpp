@@ -1,14 +1,17 @@
 // Sync: made-up computers that change things at the same time, the sealed
 // files, and a folder and a small WebDAV server to keep them in.
+#include "../src/loginseal.h"
 #include "../src/sync.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QJsonDocument>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSignalSpy>
 #include <QSqlError>
@@ -229,6 +232,335 @@ static void settle(Shelf &shelf, const QList<Machine *> &all, int rounds = 3)
 }
 
 // ---- the code and the files
+
+// ---- passwords
+
+// The saved passwords of a computer, as Passwords has them.
+struct Safe
+{
+    QTemporaryDir dir;
+    QString connection;
+    QString me;
+    QByteArray secret;
+    std::unique_ptr<SyncLogins> logins;
+    QHash<QString, QJsonObject> read; // the others' files as they were last read
+
+    static void schema(QSqlDatabase db)
+    {
+        QSqlQuery q(db);
+        for (const char *sql : { "CREATE TABLE logins (id INTEGER PRIMARY KEY, origin TEXT NOT NULL, username TEXT NOT NULL, password BLOB NOT NULL, "
+                                 "created INTEGER, changed INTEGER, used INTEGER DEFAULT 0, uses INTEGER DEFAULT 0, UNIQUE (origin, username))",
+                                 "CREATE TABLE replaced (id INTEGER PRIMARY KEY, origin TEXT NOT NULL, username TEXT NOT NULL, password BLOB NOT NULL, time INTEGER, gone INTEGER)" })
+            if (!q.exec(s(sql)))
+                std::printf("schema: %s\n", qPrintable(q.lastError().text()));
+    }
+    explicit Safe(const char *name, const QString &syncCode = code) : me(s(name)), secret(QByteArray("the keyring of ") + name)
+    {
+        static int count = 0;
+        connection = s("safe%1").arg(++count);
+        QSqlDatabase db = QSqlDatabase::addDatabase(s("QSQLITE"), connection);
+        db.setDatabaseName(dir.path() + s("/passwords.sqlite"));
+        db.open();
+        schema(db);
+        logins = std::make_unique<SyncLogins>(connection, secret, SyncWire::keysOf(syncCode).names);
+    }
+    ~Safe()
+    {
+        logins.reset();
+        QSqlDatabase::database(connection).close();
+        QSqlDatabase::removeDatabase(connection);
+    }
+    QVariant sql(const char *text, const QVariantList &values = {}) const
+    {
+        QSqlQuery q(QSqlDatabase::database(connection));
+        q.prepare(s(text));
+        for (const QVariant &v : values)
+            q.addBindValue(v);
+        if (!q.exec())
+            std::printf("%s: %s\n", text, qPrintable(q.lastError().text()));
+        return q.next() ? q.value(0) : QVariant();
+    }
+    static QString site(const QString &name) { return s("https://") + name + s(".example"); }
+    // "shop/anna" is a login; as Passwords does these.
+    void save(const QString &login, const QString &password)
+    {
+        const QString origin = site(login.section(QLatin1Char('/'), 0, 0));
+        sql("INSERT INTO logins (origin, username, password, created, changed) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (origin, username) DO UPDATE SET password = excluded.password, changed = excluded.changed",
+            { origin, login.section(QLatin1Char('/'), 1), LoginSeal::seal(password.toUtf8(), LoginSeal::keyFrom(secret), origin), now, now });
+    }
+    // The triggers go by the real clock.
+    void left(const QString &login)
+    {
+        if (logins->isReady())
+            sql("UPDATE sync_left SET time = ? WHERE origin = ? AND username = ?", { now, site(login.section(QLatin1Char('/'), 0, 0)), login.section(QLatin1Char('/'), 1) });
+    }
+    void remove(const QString &login)
+    {
+        sql("DELETE FROM logins WHERE origin = ? AND username = ?", { site(login.section(QLatin1Char('/'), 0, 0)), login.section(QLatin1Char('/'), 1) });
+        left(login);
+    }
+    void rename(const QString &login, const QString &username)
+    {
+        sql("UPDATE logins SET username = ?, changed = ? WHERE origin = ? AND username = ?",
+            { username, now, site(login.section(QLatin1Char('/'), 0, 0)), login.section(QLatin1Char('/'), 1) });
+        left(login);
+    }
+    QString shown(const char *table = "logins") const
+    {
+        QStringList out;
+        QSqlQuery q(QSqlDatabase::database(connection));
+        q.exec(s("SELECT origin, username, password%1 FROM %2").arg(s(table) == s("replaced") ? s(", gone") : s(", 0"), s(table)));
+        while (q.next()) {
+            bool ok = false;
+            const QByteArray plain = LoginSeal::unseal(q.value(2).toByteArray(), LoginSeal::keyFrom(secret), q.value(0).toString(), &ok);
+            out.append(QUrl(q.value(0).toString()).host().section(QLatin1Char('.'), 0, 0) + QLatin1Char('/') + q.value(1).toString() + QLatin1Char('=')
+                       + (ok ? QString::fromUtf8(plain) : s("?")) + (q.value(3).toInt() ? s(" gone") : QString()));
+        }
+        out.sort();
+        return out.join(s(", "));
+    }
+    SyncLogins::Outcome last;
+    // Only files that changed since they were read, as SyncWorker gives them.
+    void sync(QMap<QString, QJsonObject> &shelf)
+    {
+        if (!logins->isReady()) {
+            CHECK(logins->begin().isEmpty());
+            read.clear();
+        }
+        CHECK(logins->absorb(now, me).isEmpty());
+        QList<QJsonObject> theirs;
+        for (auto it = shelf.begin(); it != shelf.end(); ++it) {
+            if (it.key() == me || (read.contains(it.key()) && read.value(it.key()) == it.value()))
+                continue;
+            read.insert(it.key(), it.value());
+            theirs.append(it.value());
+        }
+        last = logins->merge(theirs, now, me);
+        SAME(last.error, QString());
+        shelf[me] = logins->content();
+    }
+};
+
+static void settleSafes(QMap<QString, QJsonObject> &shelf, const QList<Safe *> &all)
+{
+    for (int i = 0; i < 3; ++i)
+        for (Safe *m : all) {
+            now += 1000;
+            m->sync(shelf);
+        }
+}
+
+static void logins()
+{
+    now = start;
+    QMap<QString, QJsonObject> shelf;
+    Safe a("a"), b("b"), c("c");
+    // Joining: nothing goes, and of two passwords the one changed last is it.
+    a.save(s("shop/anna"), s("old"));
+    a.save(s("mail/anna"), s("a1"));
+    a.save(s("same/anna"), s("same"));
+    now += 1000;
+    b.save(s("shop/anna"), s("new"));
+    b.save(s("bank/anna"), s("b1"));
+    b.save(s("same/anna"), s("same"));
+    settleSafes(shelf, { &a, &b });
+    SAME(a.shown(), s("bank/anna=b1, mail/anna=a1, same/anna=same, shop/anna=new"));
+    SAME(b.shown(), a.shown());
+    SAME(a.shown("replaced"), s("shop/anna=old"));
+    SAME(b.shown("replaced"), QString());
+    // Nothing more to say: the files stay as they are.
+    const QMap<QString, QJsonObject> before = shelf;
+    settleSafes(shelf, { &a, &b });
+    CHECK(shelf == before && a.last.taken == 0);
+
+    // Changed, deleted and renamed.
+    a.save(s("mail/anna"), s("a2"));
+    b.remove(s("bank/anna"));
+    b.rename(s("same/anna"), s("anna@same.example"));
+    settleSafes(shelf, { &a, &b });
+    SAME(a.shown(), s("mail/anna=a2, same/anna@same.example=same, shop/anna=new"));
+    SAME(b.shown(), a.shown());
+    SAME(a.shown("replaced"), s("bank/anna=b1 gone, same/anna=same gone, shop/anna=old"));
+    SAME(b.shown("replaced"), s("mail/anna=a1"));
+    // What was deleted can be saved again.
+    a.save(s("bank/anna"), s("b2"));
+    settleSafes(shelf, { &a, &b });
+    SAME(b.shown(), s("bank/anna=b2, mail/anna=a2, same/anna@same.example=same, shop/anna=new"));
+
+    // Deleted there, while here it was deleted and saved again.
+    a.remove(s("bank/anna"));
+    now += 1000;
+    b.remove(s("bank/anna"));
+    now += 1000;
+    a.save(s("bank/anna"), s("b2"));
+    settleSafes(shelf, { &b, &a });
+    CHECK(b.shown().contains(s("bank/anna=b2")) && a.shown() == b.shown());
+
+    // Neither passwords nor the sites of what's gone are there to be read.
+    a.remove(s("bank/anna"));
+    settleSafes(shelf, { &a, &b });
+    for (Safe *m : { &a, &b }) {
+        QSqlQuery(QSqlDatabase::database(m->connection)).exec(s("VACUUM"));
+        QSqlQuery q(QSqlDatabase::database(m->connection));
+        q.exec(s("SELECT key || COALESCE(by, '') || hex(print) FROM sync_logins"));
+        while (q.next())
+            CHECK(QRegularExpression(s("\\A[0-9a-f]{32}[a-z]*([0-9A-F]{64})?\\z")).match(q.value(0).toString()).hasMatch());
+        CHECK(m->sql("SELECT COUNT(*) FROM sync_left").toInt() == 0);
+    }
+
+    // The latest change wins, whenever its computer comes back. Deleting an
+    // old password doesn't take a newer one away.
+    now += 1000;
+    a.save(s("mail/anna"), s("from a"));
+    now += 1000;
+    b.save(s("mail/anna"), s("from b"));
+    now += 1000;
+    a.remove(s("shop/anna"));
+    now += 1000;
+    b.save(s("shop/anna"), s("newer"));
+    now += 5 * SyncData::day;
+    a.sync(shelf); // only looks now
+    settleSafes(shelf, { &b, &a });
+    SAME(a.shown(), s("mail/anna=from b, same/anna@same.example=same, shop/anna=newer"));
+    SAME(b.shown(), a.shown());
+
+    // A third one that had what was deleted elsewhere joins: it stays, for all.
+    Safe late("late");
+    now -= 20 * SyncData::day;
+    late.save(s("bank/anna"), s("mine"));
+    late.save(s("mail/anna"), s("ancient"));
+    now += 20 * SyncData::day;
+    settleSafes(shelf, { &late, &a, &b });
+    for (Safe *m : { &late, &a, &b })
+        SAME(m->shown(), s("bank/anna=mine, mail/anna=from b, same/anna@same.example=same, shop/anna=newer"));
+    SAME(late.shown("replaced"), s("mail/anna=ancient"));
+
+    // Switched off and on again: as if joining.
+    SyncLogins::end(b.connection);
+    CHECK(!b.logins->isReady() && !QSqlDatabase::database(b.connection).tables().contains(s("sync_left")));
+    b.remove(s("bank/anna"));
+    b.save(s("alone/anna"), s("x"));
+    shelf.remove(b.me);
+    settleSafes(shelf, { &a, &late });
+    SAME(a.shown(), s("bank/anna=mine, mail/anna=from b, same/anna@same.example=same, shop/anna=newer"));
+    settleSafes(shelf, { &b, &a, &late });
+    for (Safe *m : { &late, &a, &b })
+        SAME(m->shown(), s("alone/anna=x, bank/anna=mine, mail/anna=from b, same/anna@same.example=same, shop/anna=newer"));
+
+    // Another sync: nothing of the last one counts.
+    Safe other("other", SyncWire::newCode());
+    other.sync(shelf);
+    SAME(other.shown(), QString());
+
+    // A keyring with another key: what can't be read is mended by the others,
+    // and never taken for changed or deleted.
+    b.sql("UPDATE logins SET password = ? WHERE origin = ?", { LoginSeal::seal("lost", QByteArray(32, 'x'), Safe::site(s("mail"))), Safe::site(s("mail")) });
+    b.sql("INSERT INTO logins (origin, username, password, changed) VALUES (?, 'anna', ?, 1)",
+          { Safe::site(s("unreadable")), LoginSeal::seal("lost", QByteArray(32, 'x'), Safe::site(s("unreadable"))) });
+    b.sync(shelf);
+    CHECK(!shelf.value(b.me).isEmpty());
+    settleSafes(shelf, { &a });
+    CHECK(a.shown().contains(s("mail/anna=from b")) && !a.shown().contains(s("unreadable")));
+    b.read.clear();
+    b.sync(shelf);
+    CHECK(b.shown().contains(s("mail/anna=from b")) && b.shown().contains(s("unreadable/anna=?")));
+    b.remove(s("unreadable/anna"));
+
+    // A clock that's years ahead wins only until the others change it.
+    const qint64 right = now;
+    now += 2000 * SyncData::day;
+    b.save(s("alone/anna"), s("future"));
+    b.sync(shelf);
+    now = right + 1000;
+    settleSafes(shelf, { &a, &b });
+    CHECK(a.shown().contains(s("alone/anna=future")));
+    const QMap<QString, QJsonObject> quiet = shelf;
+    settleSafes(shelf, { &a, &b });
+    CHECK(shelf == quiet);
+    a.save(s("alone/anna"), s("today"));
+    settleSafes(shelf, { &a, &b });
+    CHECK(a.shown().contains(s("alone/anna=today")) && b.shown() == a.shown());
+
+    // What was put aside goes after a month.
+    settleSafes(shelf, { &late });
+    SAME(late.shown("replaced"), s("alone/anna=x, mail/anna=ancient"));
+    now += 31 * SyncData::day;
+    settleSafes(shelf, { &a, &b, &late });
+    for (Safe *m : { &a, &b, &late })
+        SAME(m->shown("replaced"), QString());
+
+    // Made-up and damaged files change nothing.
+    const QString was = a.shown();
+    const QString key = shelf.value(b.me).keys().first();
+    shelf[s("bad")] = { { key, QJsonArray { 1, double(now), s("bad"), s("https://evil.example"), s("anna"), s("gotcha"), 0, 0 } },
+                        { s("nonsense"), QJsonArray { 0, double(now), s("bad") } }, { QString(32, QLatin1Char('a')), s("text") },
+                        { QString(32, QLatin1Char('b')), QJsonArray { 1, double(now), s("bad"), s("javascript:1"), s("x"), s("y"), 0, 0 } } };
+    a.sync(shelf);
+    SAME(a.shown(), was);
+}
+
+// Anything in any order: in the end everybody has what was done last to each
+// login, and nothing another computer took away is lost at once.
+static void anyLogins(quint32 seed)
+{
+    now = start;
+    QRandomGenerator random(seed);
+    QMap<QString, QJsonObject> shelf;
+    QList<std::shared_ptr<Safe>> all;
+    const int count = 2 + random.bounded(3);
+    QList<Safe *> raw;
+    for (int i = 0; i < count; ++i) {
+        all.append(std::make_shared<Safe>(qPrintable(QString(QChar(u'a' + i)))));
+        raw.append(all.last().get());
+    }
+    settleSafes(shelf, raw);
+    QMap<QString, QString> expected;
+    for (int step = 0; step < 60; ++step) {
+        now += 1 + random.bounded(100000);
+        Safe &m = *raw.at(random.bounded(count));
+        const QString login = s("s%1/u%2").arg(random.bounded(4)).arg(random.bounded(3));
+        const QStringList there = m.shown().split(s(", "), Qt::SkipEmptyParts);
+        const bool has = std::any_of(there.begin(), there.end(), [&login](const QString &t) { return t.startsWith(login + QLatin1Char('=')); });
+        const QString password = s("p%1").arg(step);
+        switch (random.bounded(6)) {
+        case 0:
+        case 1:
+            m.save(login, password);
+            expected[login] = password;
+            break;
+        case 2:
+            if (has) {
+                m.remove(login);
+                expected.remove(login);
+            }
+            break;
+        case 3: {
+            const QString name = s("n%1").arg(step), to = login.section(QLatin1Char('/'), 0, 0) + QLatin1Char('/') + name;
+            if (has) {
+                const QString kept = there.filter(QRegularExpression(QLatin1Char('^') + login + QLatin1Char('='))).first().section(QLatin1Char('='), 1);
+                m.rename(login, name);
+                expected.remove(login);
+                expected[to] = kept;
+            }
+            break;
+        }
+        default:
+            m.sync(shelf);
+        }
+    }
+    std::shuffle(raw.begin(), raw.end(), random);
+    settleSafes(shelf, raw);
+    QStringList want;
+    for (auto it = expected.begin(); it != expected.end(); ++it)
+        want.append(it.key() + QLatin1Char('=') + it.value());
+    want.sort();
+    for (Safe *m : raw) {
+        if (m->shown() != want.join(s(", ")))
+            std::printf("  seed %u\n", seed);
+        SAME(m->shown(), want.join(s(", ")));
+    }
+}
 
 static void codes()
 {
@@ -898,6 +1230,7 @@ struct Home
     bool locked = false;
     std::unique_ptr<Sync> sync;
     int stored = 0;
+    int taken = 0, replaced = 0;
     Home()
     {
         QSqlDatabase db = QSqlDatabase::addDatabase(s("QSQLITE"), connection);
@@ -905,6 +1238,14 @@ struct Home
         db.open();
         Machine::schema(db);
         open();
+    }
+    // The saved passwords, with the same key as the sync has.
+    Safe safe { "home" };
+    void login(const char *login, const char *password)
+    {
+        now = QDateTime::currentMSecsSinceEpoch();
+        safe.save(s(login), s(password));
+        sync->changed(s("items"));
     }
     ~Home()
     {
@@ -920,7 +1261,10 @@ struct Home
             return locked ? QByteArray() : secret;
         });
         QObject::connect(sync.get(), &Sync::stored, sync.get(), [this] { ++stored; });
+        QObject::connect(sync.get(), &Sync::storedPasswords, sync.get(), [this](int n) { ++taken; replaced += n; });
+        safe.secret = secret;
         sync->setDatabaseFile(dir.path() + s("/store.sqlite"));
+        sync->setPasswordsFile(safe.dir.path() + s("/passwords.sqlite"));
         sync->open();
     }
     void sql(const QString &text)
@@ -1123,6 +1467,102 @@ static void folder()
     CHECK(files() == QStringList(s("notes.txt")));
 }
 
+// Passwords between two computers with keyrings of their own.
+static void passwords()
+{
+    QTemporaryDir disk;
+    const QVariantMap place { { s("kind"), s("folder") }, { s("address"), disk.path() } };
+    const auto inPlace = [&](const QString &code) { // what each state file has of them
+        QStringList out;
+        const QDir dir(disk.path() + s("/HermodSync"));
+        for (const QString &name : dir.entryList({ s("*-state") })) {
+            QFile f(dir.filePath(name));
+            QJsonObject content;
+            CHECK(f.open(QIODevice::ReadOnly));
+            const QByteArray sealed = f.readAll();
+            CHECK(!sealed.contains("secret one") && !sealed.contains("shop.example"));
+            CHECK(SyncWire::unpack(SyncWire::keysOf(code), name, sealed, &content));
+            out.append(content.contains(s("logins")) ? QString::number(content.value(s("logins")).toObject().size()) : s("-"));
+        }
+        out.sort();
+        return out.join(QLatin1Char(' '));
+    };
+    const auto tables = [](Home &h) {
+        QSqlQuery q(QSqlDatabase::database(h.safe.connection));
+        q.exec(s("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'sync%' OR tbl_name LIKE 'sync%'"));
+        return q.next() ? q.value(0).toInt() : -1;
+    };
+    Home a, b;
+    a.sync.reset();
+    b.sync.reset();
+    a.secret = "the keyring of one";
+    b.secret = "the keyring of another";
+    a.open();
+    b.open();
+    a.login("shop/anna", "secret one");
+    b.login("bank/anna", "secret two");
+    SAME(a.begin(place), s(""));
+    CHECK(until([&] { return a.state() == s("ok"); }));
+    const QString join = a.sync->info().value(s("code")).toString();
+    a.add("one");
+    SAME(b.begin(place, join), s(""));
+    CHECK(until([&] { return b.has("one") && b.state() == s("ok"); }));
+    // Off until it's switched on, on each.
+    CHECK(!a.sync->info().value(s("passwords")).toBool() && !b.sync->info().value(s("passwords")).toBool());
+    SAME(inPlace(join), s("- -"));
+    CHECK(tables(a) == 0 && tables(b) == 0);
+    a.sync->want(s("passwords"), true);
+    CHECK(until([&] { return inPlace(join) == s("- 1"); }));
+    a.add("two");
+    CHECK(until([&] { if (!b.has("two")) nudge(b); return b.has("two"); }));
+    SAME(b.safe.shown(), s("bank/anna=secret two"));
+    b.sync->want(s("passwords"), true);
+    CHECK(until([&] { return b.safe.shown() == s("bank/anna=secret two, shop/anna=secret one"); }));
+    CHECK(until([&] { if (b.safe.shown() != a.safe.shown()) nudge(a); return b.safe.shown() == a.safe.shown(); }));
+    CHECK(until([&] { return a.taken == 1 && b.taken == 1; }) && a.replaced == 0 && b.replaced == 0);
+    // A folder says when it changes.
+    a.login("shop/anna", "secret three");
+    CHECK(until([&] { return b.safe.shown() == s("bank/anna=secret two, shop/anna=secret three"); }));
+    CHECK(until([&] { return b.replaced == 1; }));
+    SAME(b.safe.shown("replaced"), s("shop/anna=secret one"));
+    // Changed and deleted while Hermod wasn't running.
+    b.sync.reset();
+    now = QDateTime::currentMSecsSinceEpoch();
+    b.safe.save(s("shop/anna"), s("secret four"));
+    b.safe.sql("DELETE FROM logins WHERE origin = ?", { Safe::site(s("bank")) });
+    b.open();
+    CHECK(until([&] { return a.safe.shown() == s("shop/anna=secret four"); }));
+    SAME(a.safe.shown("replaced"), s("bank/anna=secret two gone, shop/anna=secret three"));
+    // What was last written is noted here as a hash that gives nothing away.
+    CHECK(until([&] { return a.state() == s("ok") && b.state() == s("ok"); }));
+    {
+        QSqlQuery q(QSqlDatabase::database(a.connection));
+        q.exec(s("SELECT s.value, f.hash FROM sync_settings s, sync_files f WHERE s.key = 'me' AND f.name = s.value || '-state'"));
+        CHECK(q.next());
+        QFile f(disk.path() + s("/HermodSync/") + q.value(0).toString() + s("-state"));
+        QJsonObject content;
+        CHECK(f.open(QIODevice::ReadOnly) && SyncWire::unpack(SyncWire::keysOf(join), q.value(0).toString() + s("-state"), f.readAll(), &content));
+        for (const char *extra : { "run", "seen", "v" })
+            content.remove(s(extra));
+        CHECK(q.value(1).toByteArray().size() == 32
+              && q.value(1).toByteArray() != QCryptographicHash::hash(QJsonDocument(content).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256));
+    }
+    // Switched off: they leave the place, and stay on both.
+    a.sync->want(s("passwords"), false);
+    CHECK(until([&] { return inPlace(join).startsWith(s("- ")) && a.state() == s("ok"); }));
+    CHECK(tables(a) == 0);
+    a.login("new/anna", "only here");
+    a.add("three");
+    CHECK(until([&] { return b.has("three"); }));
+    SAME(b.safe.shown(), s("shop/anna=secret four"));
+    CHECK(a.safe.shown().contains(s("shop/anna=secret four")));
+    b.sync->stop(false);
+    a.sync->stop(true);
+    CHECK(until([&] { return !a.sync->on() && !b.sync->on(); }));
+    CHECK(tables(a) == 0 && tables(b) == 0);
+    SAME(b.safe.shown(), s("shop/anna=secret four"));
+}
+
 static void webdav()
 {
     Dav server;
@@ -1196,7 +1636,7 @@ int main(int argc, char **argv)
     // sync-test <how many> <from>: only made-up changes, with those seeds.
     if (argc > 2) {
         for (int seed = atoi(argv[2]), end = seed + atoi(argv[1]); seed < end; ++seed)
-            anything(quint32(seed));
+            anything(quint32(seed)), anyLogins(quint32(seed));
         std::printf(failures ? "%d failed\n" : "all passed\n", failures);
         return failures ? 1 : 0;
     }
@@ -1211,8 +1651,10 @@ int main(int argc, char **argv)
     history();
     const int seeds = argc > 1 ? atoi(argv[1]) : 8;
     for (int seed = 1; seed <= seeds; ++seed)
-        anything(quint32(seed));
+        anything(quint32(seed)), anyLogins(quint32(seed));
+    logins();
     folder();
+    passwords();
     webdav();
     std::printf(failures ? "%d failed\n" : "all passed\n", failures);
     return failures ? 1 : 0;

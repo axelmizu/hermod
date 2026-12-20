@@ -541,7 +541,7 @@ Flickable {
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: !Sync.on ? "Keep bookmarks, history and open tabs the same on all of them, encrypted, through a folder or server you choose."
+                text: !Sync.on ? "Keep bookmarks, history, open tabs and, if you like, passwords the same on all of them, encrypted, through a folder or server you choose."
                     : Sync.info.state === "problem" ? "Sync is on, but not up to date." : "Sync is on."
                 color: Theme.text
                 font.pixelSize: Theme.px(13)

@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.3.2',
+  version: '0.3.3',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -19,10 +19,14 @@ zstd_dep = dependency('libzstd')
 # Seeing and ending screen sharing (src/screenshare.cpp).
 gio_dep = dependency('gio-unix-2.0')
 
+# Unpacking new versions of extensions (src/extensionpackage.cpp).
+archive_dep = dependency('libarchive')
+
 app_id = 'org.valkyrieos.Browser'
 
 moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h', 'src/profiles.h', 'src/siteapps.h',
-                                'src/gna.h', 'src/gnawire.h', 'src/networks.h', 'src/pip.h', 'src/translator.h', 'src/scamcheck.h', 'src/securedns.h', 'src/speech.h', 'src/sync.h', 'src/screenshare.h'],
+                                'src/gna.h', 'src/gnawire.h', 'src/networks.h', 'src/pip.h', 'src/translator.h', 'src/scamcheck.h', 'src/securedns.h', 'src/speech.h', 'src/sync.h', 'src/screenshare.h',
+                                'src/passwordcheck.h', 'src/extensionupdates.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
@@ -32,8 +36,9 @@ executable('valkyrie-browser',
   'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/newpassword.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
   'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp',
   'src/translator.cpp', 'src/langguess.cpp', 'src/scamlist.cpp', 'src/scamcheck.cpp', 'src/securedns.cpp', 'src/speech.cpp',
-  'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', 'src/screenshare.cpp', moc, resources,
-  dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep, qr_dep, zstd_dep, gio_dep],
+  'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', 'src/screenshare.cpp', 'src/loginseal.cpp', 'src/synclogins.cpp',
+  'src/passwordcheck.cpp', 'src/extensionpackage.cpp', 'src/extensionupdates.cpp', moc, resources,
+  dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep, qr_dep, zstd_dep, gio_dep, archive_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
   install: true)
@@ -105,10 +110,19 @@ spellcheck_test = executable('spellcheck-test', 'tests/spellcheck-test.cpp', 'sr
   install: false)
 test('spellcheck', spellcheck_test)
 
+# Extension files: signatures, unpacking, rights, and fetching updates from a
+# made-up store.
+extensions_test = executable('extensions-test', 'tests/extensions-test.cpp', 'src/extensionpackage.cpp', 'src/extensionupdates.cpp',
+  qt6.compile_moc(headers: 'src/extensionupdates.h', dependencies: qt_dep),
+  dependencies: [qt_dep, dependency('qt6', modules: 'Test'), crypto_dep, archive_dep],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('extensions', extensions_test)
+
 # Saved passwords, with made-up logins, profiles and keyring key.
-passwords_test = executable('passwords-test', 'tests/passwords-test.cpp', 'src/passwords.cpp', 'src/newpassword.cpp', 'src/firefoxlogins.cpp',
+passwords_test = executable('passwords-test', 'tests/passwords-test.cpp', 'src/passwords.cpp', 'src/loginseal.cpp', 'src/passwordcheck.cpp', 'src/newpassword.cpp', 'src/firefoxlogins.cpp',
   'src/safestorage.cpp', 'src/importer.cpp', 'src/sitedata.cpp',
-  qt6.compile_moc(headers: ['src/passwords.h', 'src/safestorage.h', 'src/importer.h', 'src/sitedata.h'], dependencies: qt_dep),
+  qt6.compile_moc(headers: ['src/passwords.h', 'src/passwordcheck.h', 'src/safestorage.h', 'src/importer.h', 'src/sitedata.h'], dependencies: qt_dep),
   dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep],
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
@@ -190,6 +204,7 @@ test('securedns', securedns_test)
 # Sync: several made-up computers, changes at the same time, the files, and
 # a folder and a WebDAV server to keep them in.
 sync_test = executable('sync-test', 'tests/sync-test.cpp', 'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', 'src/gnawire.cpp',
+  'src/synclogins.cpp', 'src/loginseal.cpp',
   qt6.compile_moc(headers: ['src/sync.h', 'src/gnawire.h'], dependencies: dependency('qt6', modules: ['Core', 'Network', 'Sql'])),
   dependencies: [dependency('qt6', modules: ['Core', 'Network', 'Sql', 'Test']), crypto_dep],
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],

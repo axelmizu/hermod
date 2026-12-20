@@ -17,6 +17,17 @@ Popup {
     width: pageSize.width + 2
     height: pageSize.height + 2
     onAboutToShow: pageSize = Qt.size(360, 240)
+    // It isn't updated while it's in use (Main.updateExtensions).
+    property bool counted: false
+    function count(open) {
+        if (open === counted)
+            return
+        counted = open
+        browser.app.extensionPopups += open ? 1 : -1
+    }
+    onOpened: count(true)
+    onClosed: count(false)
+    Component.onDestruction: if (browser) count(false)
 
     background: Rectangle {
         color: Theme.surface

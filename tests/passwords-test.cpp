@@ -2,6 +2,7 @@
 // from made-up Chrome and Firefox profiles and password files, export.
 // Everything is made up, in a throwaway folder, with a made-up keyring key.
 #include "../src/firefoxlogins.h"
+#include "../src/passwordcheck.h"
 #include "../src/passwords.h"
 #include "../src/safestorage.h"
 
@@ -17,6 +18,9 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include <QRegularExpression>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTimer>
 
 #undef slots // NSS has a struct field of this name
@@ -127,16 +131,16 @@ int main(int argc, char **argv)
 
     // ---- encryption
     const QByteArray key(32, 'k');
-    const QByteArray sealed = Passwords::seal("hunter2", key, s("https://a.example"));
+    const QByteArray sealed = LoginSeal::seal("hunter2", key, s("https://a.example"));
     bool ok = false;
-    check(Passwords::unseal(sealed, key, s("https://a.example"), &ok) == "hunter2" && ok, "encrypted and read again");
-    check(!sealed.contains("hunter2") && Passwords::seal("hunter2", key, s("https://a.example")) != sealed, "never the same twice");
-    check(Passwords::unseal(sealed, QByteArray(32, 'x'), s("https://a.example"), &ok).isEmpty() && !ok, "not with another key");
-    check(Passwords::unseal(sealed, key, s("https://b.example"), &ok).isEmpty() && !ok, "nor as another site's");
+    check(LoginSeal::unseal(sealed, key, s("https://a.example"), &ok) == "hunter2" && ok, "encrypted and read again");
+    check(!sealed.contains("hunter2") && LoginSeal::seal("hunter2", key, s("https://a.example")) != sealed, "never the same twice");
+    check(LoginSeal::unseal(sealed, QByteArray(32, 'x'), s("https://a.example"), &ok).isEmpty() && !ok, "not with another key");
+    check(LoginSeal::unseal(sealed, key, s("https://b.example"), &ok).isEmpty() && !ok, "nor as another site's");
     QByteArray changed = sealed;
     changed[16] = char(changed[16] ^ 1);
-    check(Passwords::unseal(changed, key, s("https://a.example"), &ok).isEmpty() && !ok, "nor changed");
-    check(Passwords::unseal("h1", key, s("https://a.example"), &ok).isEmpty() && !ok && Passwords::seal("x", "short", s("a")).isEmpty(),
+    check(LoginSeal::unseal(changed, key, s("https://a.example"), &ok).isEmpty() && !ok, "nor changed");
+    check(LoginSeal::unseal("h1", key, s("https://a.example"), &ok).isEmpty() && !ok && LoginSeal::seal("x", "short", s("a")).isEmpty(),
           "nor cut short, nor with a bad key");
 
     // ---- saving
@@ -358,6 +362,151 @@ int main(int argc, char **argv)
         const bool busy = p.busy();
         loop.exec();
         check(busy && !p.busy() && result.value(s("added")).toInt() == 2 && result.value(s("name")) == s("export.csv"), "imported in the background", show(result));
+    }
+
+    // ---- what another computer's change put aside
+    {
+        const QString file = dir.path() + s("/aside.sqlite");
+        Passwords p(file, source);
+        const int id = p.save(s("https://a.example/"), s("anna"), s("new"));
+        QSqlDatabase db = QSqlDatabase::addDatabase(s("QSQLITE"), s("aside"));
+        db.setDatabaseName(file);
+        db.open();
+        const auto put = [&](const char *site, const char *password, qint64 time, int gone) {
+            QSqlQuery q(db);
+            q.prepare(s("INSERT INTO replaced (origin, username, password, time, gone) VALUES (?, 'anna', ?, ?, ?)"));
+            for (const QVariant &v : { QVariant(s(site)), QVariant(LoginSeal::seal(password, LoginSeal::keyFrom(source(false, nullptr)), s(site))), QVariant(time), QVariant(gone) })
+                q.addBindValue(v);
+            q.exec();
+        };
+        const qint64 today = QDateTime::currentMSecsSinceEpoch();
+        put("https://a.example", "old", today - 1000, 0);
+        put("https://b.example", "deleted", today - 2000, 1);
+        put("https://c.example", "ancient", today - 31 * 24 * 3600 * 1000LL, 1);
+        int edits = 0;
+        QObject::connect(&p, &Passwords::edited, &p, [&edits] { ++edits; });
+        const QVariantList list = p.replaced();
+        check(list.size() == 2 && !list.at(0).toMap().value(s("gone")).toBool() && list.at(1).toMap().value(s("gone")).toBool()
+                      && p.replacedPassword(list.at(0).toMap().value(s("id")).toInt()) == s("old"), "put aside for a month", show({ { s("list"), list } }));
+        check(p.bringBack(list.at(0).toMap().value(s("id")).toInt()) && p.password(id) == s("old") && p.replaced().size() == 2
+                      && p.replacedPassword(p.replaced().at(0).toMap().value(s("id")).toInt()) == s("new"), "brought back, the other one put aside instead");
+        check(p.bringBack(list.at(1).toMap().value(s("id")).toInt()) && p.count() == 2 && p.replaced().size() == 1 && edits == 2, "a deleted one too");
+        check(!p.bringBack(12345), "not one that isn't there");
+        p.dropReplaced(p.replaced().at(0).toMap().value(s("id")).toInt());
+        check(p.replaced().isEmpty(), "and off the list");
+        {
+            Passwords again(dir.path() + s("/aside.sqlite"), source);
+            QSqlQuery q(db);
+            check(q.exec(s("SELECT COUNT(*) FROM replaced")) && q.next() && q.value(0).toInt() == 0, "after a month they're gone for good");
+        }
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(s("aside"));
+
+    // ---- which ones should be changed
+    {
+        const auto weak = [](const char *password, const char *name = "", const char *site = "") { return PasswordRules::weakness(s(password), s(name), s(site)); };
+        for (const char *easy : { "abc", "hunter2", "12345678", "20061987", "aaaaaaaaaa", "abcabcabc", "qwertyuiop", "abcdefgh1", "1qwertyuiop1", "Passw0rd!", "P@ssword123", "Summer2024!", "iloveyou22" })
+            check(!weak(easy).isEmpty(), easy);
+        check(weak("anna.smith1", "anna.smith@mail.example") == s("Made of the username") && weak("Amazon2024", "", "amazon.de") == s("Made of the site's name")
+                      && weak("hgkdlwmb") == s("Short for only letters"), "names, and only letters");
+        for (const char *fine : { "correct horse battery staple", "xK9#mq2Lw!vT", "Tr4mpolin-Kaffee-7", "kdjwhgpqmzlt", "8f3a-91bc-77de", "péché mignon 42", "anna-likes-old-bridges" })
+            check(weak(fine, "anna", "shop.example").isEmpty(), fine, weak(fine, "anna", "shop.example"));
+        // The example everybody knows: "password" starts with 5BAA6.
+        const QByteArray name = PasswordRules::leakName(s("password"));
+        check(name == "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8", "its fingerprint", QString::fromLatin1(name));
+        const QByteArray answer = "003D68EB55068C33ACE09247EE4C639306B:3\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:52256179\r\n01330C689E5D64F660D6947A93AD634EF8F:0\r\n";
+        check(PasswordRules::leaksIn(answer, name) == 52256179 && PasswordRules::leaksIn(answer, PasswordRules::leakName(s("other"))) == 0, "found in an answer");
+        check(PasswordRules::leaksIn("<html>Sign in</html>", name) == -1 && PasswordRules::leaksIn("", name) == -1
+                      && PasswordRules::leaksIn("1E4C9B93F3F0682250B6CF8331B7EE68FD8:0", name) == 0, "and what's no answer");
+    }
+    {
+        QTcpServer server;
+        server.listen(QHostAddress::LocalHost);
+        QStringList asked;
+        QByteArray requests;
+        bool broken = false;
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *c = server.nextPendingConnection();
+            QObject::connect(c, &QTcpSocket::readyRead, c, [&, c] {
+                const QByteArray request = c->readAll();
+                requests += request;
+                asked.append(QString::fromLatin1(request.split(' ').value(1)));
+                QByteArray body = "0018A45C4D1DEF81644B54AB7F969B88D65:10\r\n";
+                for (const char *leaked : { "letmein now please", "used twice and leaked" }) {
+                    const QByteArray name = PasswordRules::leakName(s(leaked));
+                    if (asked.last().endsWith(QString::fromLatin1(name.left(5))))
+                        body += name.mid(5) + ":77\r\n";
+                }
+                if (broken)
+                    body = "<html>Wi-Fi</html>";
+                c->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                c->disconnectFromHost();
+            });
+        });
+        qputenv("HERMOD_LEAK_SERVER", s("http://127.0.0.1:%1/range/").arg(server.serverPort()).toUtf8());
+        Passwords p(dir.path() + s("/check.sqlite"), source);
+        PasswordCheck c(&p);
+        const auto run = [&](bool leaks) {
+            asked.clear();
+            QEventLoop loop;
+            QObject::connect(&c, &PasswordCheck::changed, &loop, [&] { if (!c.busy()) loop.quit(); });
+            QTimer::singleShot(20000, &loop, &QEventLoop::quit);
+            c.start(leaks);
+            if (c.busy())
+                loop.exec();
+        };
+        const auto found = [&] {
+            QStringList out;
+            for (const QVariant &v : c.findings()) {
+                const QVariantMap m = v.toMap();
+                out.append(m.value(s("site")).toString() + (m.value(s("leaked")).toInt() ? s(" leaked") : QString())
+                           + (m.value(s("shared")).toStringList().isEmpty() ? QString() : s(" with ") + m.value(s("shared")).toStringList().join(QLatin1Char('+')))
+                           + (m.value(s("weak")).toString().isEmpty() ? QString() : s(" weak")));
+            }
+            return out.join(s(", "));
+        };
+        run(true);
+        check(c.time() > 0 && c.findings().isEmpty() && asked.isEmpty(), "nothing saved, nobody asked");
+        p.save(s("https://fine.example/"), s("anna"), s("xK9#mq2Lw!vT"));
+        const int leaked = p.save(s("https://leaked.example/"), s("anna"), s("letmein now please"));
+        p.save(s("https://one.example/"), s("anna"), s("used twice and leaked"));
+        const int two = p.save(s("https://two.example/"), s("anna"), s("used twice and leaked"));
+        p.save(s("https://www.same.example/"), s("anna"), s("the same site, really"));
+        p.save(s("https://login.same.example/"), s("anna"), s("the same site, really"));
+        p.save(s("http://127.0.0.1:8080/"), s("anna"), s("12345678"));
+        run(true);
+        check(found() == s("one.example leaked with two.example, two.example leaked with one.example, leaked.example leaked, 127.0.0.1 weak"), "leaked, shared and weak", found());
+        bool short5 = true;
+        for (const QString &path : std::as_const(asked))
+            short5 = short5 && QRegularExpression(s("\\A/range/[0-9A-F]{5}\\z")).match(path).hasMatch();
+        check(asked.size() == 5 && short5 && c.done() == 5 && c.total() == 5, "five letters of each password, once", asked.join(QLatin1Char(' ')));
+        check(requests.toLower().contains("add-padding: true") && !requests.contains("anna") && !requests.contains("example") && !requests.toLower().contains("cookie"), "and nothing else");
+        // It's off the list once it's changed, also the others that shared it.
+        p.markUsed(leaked);
+        p.save(s("https://leaked.example/"), s("anna"), s("xK9#mq2Lw!vT-2"));
+        p.edit(two, s("anna@two.example"), QString());
+        check(found() == s("one.example leaked with two.example, two.example leaked with one.example, 127.0.0.1 weak"), "changed, and off the list", found());
+        p.remove(two);
+        check(found() == s("one.example leaked, 127.0.0.1 weak"), "not shared any more", found());
+        run(false);
+        check(asked.isEmpty() && found() == s("127.0.0.1 weak") && c.problem().isEmpty(), "without asking for leaks", found());
+        broken = true;
+        run(true);
+        check(!c.busy() && c.done() == 0 && !c.problem().isEmpty() && found() == s("127.0.0.1 weak"), "a service that answers nonsense", c.problem());
+        server.close();
+        run(true);
+        check(!c.busy() && c.done() == 0 && c.problem().contains(s("can't be reached")) && found() == s("127.0.0.1 weak"), "and none at all", c.problem());
+        // Stopped: late answers don't count.
+        c.start(true);
+        c.stop();
+        check(!c.busy() && c.problem().startsWith(s("You stopped")), "stopped");
+        c.clear();
+        check(c.findings().isEmpty() && c.time() == 0, "forgotten");
+        Passwords locked(dir.path() + s("/check.sqlite"), [](bool, QString *error) { *error = s("The keyring stayed locked."); return QByteArray(); });
+        PasswordCheck l(&locked);
+        l.start(true);
+        check(!l.busy() && l.time() == 0 && l.problem().contains(s("stayed locked")), "a locked keyring", l.problem());
     }
 
     QTextStream(stdout) << (failures ? "FAILED: " : "all passed") << (failures ? QString::number(failures) : QString()) << Qt::endl;
