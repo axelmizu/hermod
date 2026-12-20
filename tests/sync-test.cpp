@@ -1058,6 +1058,17 @@ static void workers(const QVariantMap &place, const std::function<QStringList()>
     a.sync->stop(true);
     CHECK(until([&] { return !a.sync->on(); }));
     CHECK(files().isEmpty() && a.has("onB"));
+    // One that comes later hears about it, and keeps everything.
+    SAME(a.begin(place), s(""));
+    CHECK(until([&] { return a.state() == s("ok"); }));
+    SAME(b.begin(place, a.sync->info().value(s("code")).toString()), s(""));
+    CHECK(until([&] { return b.state() == s("ok"); }));
+    a.sync->stop(true);
+    CHECK(until([&] { return !a.sync->on(); }));
+    CHECK(until([&] { nudge(b); return b.state() == s("problem"); }));
+    CHECK(b.problem().contains(s("stop it here too")) && b.has("onB") && files().isEmpty());
+    b.sync->stop(false);
+    CHECK(until([&] { return !b.sync->on(); }));
     CHECK(!a.look(place).value(s("found")).toBool());
 }
 
@@ -1087,7 +1098,13 @@ static void folder()
     QDir(disk.path()).rename(s("HermodSync"), s("away"));
     a.add("offline");
     CHECK(until([&] { nudge(a); return a.state() == s("problem"); }));
-    CHECK(a.problem().contains(s("isn't there")) && !QFileInfo::exists(ours));
+    CHECK(a.problem().contains(s("stop it here too")) && !QFileInfo::exists(ours));
+    QString problem;
+    QList<SyncPlace::File> none;
+    SyncPlace::Settings unplugged;
+    unplugged.kind = s("folder");
+    unplugged.address = disk.path() + s("/nowhere/HermodSync");
+    CHECK(SyncPlace::make(unplugged, &problem)->list(&none).text.contains(s("isn't there")));
     QDir(disk.path()).rename(s("away"), s("HermodSync"));
     CHECK(until([&] { nudge(a); return a.state() == s("ok"); }));
     CHECK(until([&] { if (!b.has("offline")) nudge(b); return b.has("offline"); }));

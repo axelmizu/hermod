@@ -79,8 +79,12 @@ SyncPlace::Trouble FolderPlace::list(QList<File> *files)
 {
     // It's never made again by itself: a drive that isn't plugged in would
     // get a folder where it belongs.
-    if (!QFileInfo(m_folder).isDir())
-        return { str("The folder %1 isn't there.").arg(m_folder), true };
+    if (!QFileInfo(m_folder).isDir()) {
+        const QString around = QFileInfo(m_folder).path();
+        if (QFileInfo(around).isDir())
+            return { str("There's no sync in %1 any more. If you ended it on another computer, stop it here too. If that's a drive, see if it's connected.").arg(around), true };
+        return { str("The folder %1 isn't there.").arg(around), true };
+    }
     const QDir dir(m_folder);
     if (!QFileInfo(m_folder).isReadable())
         return { str("Hermod may not read the folder %1.").arg(m_folder) };
@@ -359,6 +363,8 @@ SyncPlace::Trouble DavPlace::list(QList<File> *files)
     bool folder = false;
     const Answer a = listAt(m_url, files, &folder);
     const Trouble t = trouble(a);
+    if (t.missing)
+        return { str("There's no sync on the server any more. If you ended it on another computer, stop it here too."), true };
     return t.wrong() || folder ? t : Trouble { str("The server's answer makes no sense.") };
 }
 

@@ -112,6 +112,7 @@ Flickable {
         property alias input: fieldInput
         property alias text: fieldInput.text
         property string placeholder
+        property var after: null     // where Tab goes
         signal accepted()
         Layout.fillWidth: true
         implicitHeight: 32
@@ -131,6 +132,7 @@ Flickable {
             selectedTextColor: Theme.text
             font.pixelSize: Theme.px(13)
             onAccepted: parent.accepted()
+            KeyNavigation.tab: parent.after ? parent.after.input : null
             Text {
                 anchors.fill: parent
                 verticalAlignment: Text.AlignVCenter
@@ -259,9 +261,9 @@ Flickable {
                 Layout.fillWidth: true
                 Layout.leftMargin: 34
                 spacing: 6
-                Field { id: server; placeholder: "https://cloud.example.com"; onAccepted: view.next() }
-                Field { id: user; placeholder: "Username"; onAccepted: view.next() }
-                Field { id: password; placeholder: "Password"; input.echoMode: TextInput.Password; onAccepted: view.next() }
+                Field { id: server; after: user; placeholder: "https://cloud.example.com"; onAccepted: view.next() }
+                Field { id: user; after: password; placeholder: "Username"; onAccepted: view.next() }
+                Field { id: password; after: server; placeholder: "Password"; input.echoMode: TextInput.Password; onAccepted: view.next() }
                 Note { text: "If your server offers app passwords, make one for Hermod. It's kept in your desktop's keyring." }
             }
             Trouble { text: view.problem }
