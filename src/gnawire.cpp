@@ -52,10 +52,10 @@ QByteArray GnaWire::seal(const QByteArray &key, const Packet &packet, const QByt
     return out;
 }
 
-bool GnaWire::decrypt(const QByteArray &key, const QByteArray &sealed, const QByteArray &about, QByteArray *plain)
+bool GnaWire::decrypt(const QByteArray &key, const QByteArray &sealed, const QByteArray &about, QByteArray *plain, qsizetype most)
 {
     const qsizetype size = sealed.size() - nonceSize - tagSize;
-    if (key.size() != keySize || size < 0 || size > GnaServer::maxBody)
+    if (key.size() != keySize || size < 0 || size > most)
         return false;
     QByteArray tag = sealed.right(tagSize);
     QByteArray out(size, Qt::Uninitialized);
@@ -71,10 +71,10 @@ bool GnaWire::decrypt(const QByteArray &key, const QByteArray &sealed, const QBy
     return true;
 }
 
-bool GnaWire::open(const QByteArray &key, const QByteArray &sealed, const QByteArray &about, Packet *packet)
+bool GnaWire::open(const QByteArray &key, const QByteArray &sealed, const QByteArray &about, Packet *packet, qsizetype most)
 {
     QByteArray plain;
-    if (!decrypt(key, sealed, about, &plain) || plain.size() < 4)
+    if (!decrypt(key, sealed, about, &plain, most) || plain.size() < 4)
         return false;
     const quint32 head = qFromBigEndian<quint32>(plain.constData());
     if (head > quint32(plain.size() - 4))

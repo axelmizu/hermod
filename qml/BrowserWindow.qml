@@ -1938,6 +1938,31 @@ Window {
                                                                 voice: r.voice, problem: r.problem, needsVoice: r.needsVoice, listening: r.listening, engine: r.engine.loaded, bar: readBar.visible }))
             else
                 r[p[0]]()
+        } else if (action === "sync") {
+            // sync:start,<folder> or sync:join,<folder>,<code>, or webdav,<address>,<user>,<password>[,<code>];
+            // sync:state, or a function with one value: sync:stop,true
+            const p = step.argument.split(",")
+            const yes = v => v === "true" ? true : v === "false" ? false : v
+            if (p[0] === "start" || p[0] === "join")
+                Sync.start({ kind: "folder", address: p[1] }, p[2] || "")
+            else if (p[0] === "webdav")
+                Sync.start({ kind: "webdav", address: p[1], user: p[2], password: p[3] }, p[4] || "")
+            else if (p[0] === "state")
+                console.log("[test] sync:", JSON.stringify(Sync.info))
+            else if (p[0] === "folder") {
+                // sync:folder,<folder>: as if picked in the desktop's dialog.
+                const find = item => item.folder !== undefined && item.codeShown !== undefined ? item
+                                   : Array.from(item.children).reduce((found, c) => found || find(c), null)
+                find(sidePanel).folder = p[1]
+            } else
+                Sync[p[0]](...p.slice(1).map(yes))
+        } else if (action === "store") {
+            // store:removeBookmark,<address> and Store's other functions
+            const p = step.argument.split(",")
+            Store[p[0]](...p.slice(1))
+        } else if (action === "addBookmark") {
+            const p = step.argument.split(",")
+            Store.addBookmark(p[0], p[1], Number(p[2]) || 0)
         } else if (action === "translateText") {
             translateCard.show(step.argument, "", 300, 300)
         } else if (action === "scrollPanel") {

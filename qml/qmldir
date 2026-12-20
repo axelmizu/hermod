@@ -50,6 +50,7 @@ WindowLabel 1.0 WindowLabel.qml
 ProfilesView 1.0 ProfilesView.qml
 SiteAppBar 1.0 SiteAppBar.qml
 SiteAppsView 1.0 SiteAppsView.qml
+SyncView 1.0 SyncView.qml
 GnaView 1.0 GnaView.qml
 PasswordsView 1.0 PasswordsView.qml
 ReadingListView 1.0 ReadingListView.qml

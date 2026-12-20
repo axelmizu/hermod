@@ -97,6 +97,7 @@ Flickable {
             what: "history"
             text: "History"
             about: "Pages you opened, and closed tabs." + (view.hours > 0 ? " A page you also opened before that is forgotten too: Hermod keeps only the last visit." : "")
+                   + (Sync.on && Sync.info.history ? " Your other computers forget them too." : "")
         }
         Kind { what: "downloads"; text: "List of downloads"; about: "The files stay in your Downloads folder." }
         Kind {

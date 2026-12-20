@@ -1188,3 +1188,57 @@ tabs. Never put a view that's asked things in a Loader.
 on 127.0.0.1) takes the stores' place, and `HERMOD_SPEECH_IDLE` is the idle time
 in seconds. What was said was recorded from a pretend loudspeaker and written
 down by a speech recogniser.
+
+## Sync (0.3.0)
+
+Off until it's set up (Settings, Your other computers). Nothing is added to the
+database, watched or asked for before that. Bookmarks with their folders, the
+reading list, the last 90 days of history and the open tabs; each can be left
+out on each computer. Never passwords, settings, or anything of a private window.
+
+**The place** is the user's choice, since Hermod has no server (src/syncplace.cpp):
+a folder that another program or the network keeps the same, or a WebDAV server.
+Hermod only touches `HermodSync` in it. Given just a Nextcloud's address, it
+finds the WebDAV part itself. `http://` is taken only for this computer and
+addresses on one's own network, and redirects aren't followed: either could
+give the server's password away.
+
+**The code** is 136 random bits and a check against typing mistakes. Two keys
+come from it: one seals the files (ChaCha20-Poly1305, as in Gná; the file's name
+is bound to what's in it), one turns addresses of deleted pages into names that
+say nothing. The code and the server's password are kept encrypted with Hermod's
+key in the desktop's keyring, as saved passwords are. Without a keyring there's
+no sync. What the place can still see: how many computers there are, when they
+write, how large the files are and which week of history each is for.
+
+**No file has two writers** (src/syncdata.cpp). Each computer writes only
+`<its id>-state`, `-tabs` and `-w<week>`, and reads the others', so programs
+like Syncthing never make conflict copies. Each item has three parts: whether
+it's there, its name, and its place. Each part carries the time it was changed
+and by which computer, and the latest wins. So the order in which files arrive
+doesn't matter, and renaming here while moving there keeps both.
+
+- **Joining deletes nothing.** What's only here is added after what's there.
+  Folders with the same name in the same place become one.
+- **Deleting is remembered** for 400 days. A computer away for more than 365 is
+  not listened to any more, so it can't bring back what was deleted.
+- **Copies** of the bookmarks are made before joining, and before another
+  computer's changes take away 10 or more. The newest 10 stay (bookmark-copies in
+  Hermod's data folder). Bringing one back adds what's missing.
+- **Taking a computer out** deletes its files there, and it stops by itself when
+  it sees that. It still knows the code, so that isn't enough for a stolen one:
+  Hermod says to change the place's password or start anew with another code.
+- **A copied profile** (a disk image, a restored backup) would write the same
+  files as the original. A computer's state gets a new random number each time
+  it's written; one that finds a number it didn't write takes a new id.
+
+**When**: 5 seconds after a bookmark changes, a minute after a page or tab, every
+5 minutes, 2 seconds after the folder changes, and when Hermod comes to the
+front. After a failure it waits 1, 2, 5, then 15 minutes. It works in a thread of
+its own (src/sync.cpp). With 5000 bookmarks and 60 000 pages on the laptop it was
+written on: 1.2 seconds the first time, 1.7 to join, 0.7 for each round after,
+and 1.1 MB in the place (`sync-test speed`).
+
+**Tests**: tests/sync-test.cpp has up to four made-up computers, also with random
+changes in random order (`sync-test N FROM` for more of them), and a small WebDAV
+server. `HERMOD_SYNC_PACE=10` makes Hermod ten times as quick to sync.

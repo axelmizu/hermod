@@ -41,6 +41,10 @@ Site names can be looked up over an encrypted connection (DNS over HTTPS) with
 a provider you choose, or your own server; it's off until you choose one.
 Pages and selected text can be read aloud in 36 languages, by natural
 voices that run on your own computer: switch it on in Settings and pick a voice.
+Bookmarks, the reading list, history and open tabs can be the same on all your
+computers. Hermod has no server for that: you choose a folder that something
+like Syncthing or Nextcloud keeps the same, or a WebDAV server, and Hermod
+encrypts everything before it goes there. It's off until you set it up.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -56,14 +60,15 @@ view's page, the spelling dictionaries, moving bookmarks, saved passwords,
 profiles, site apps, what phones may do and on which networks, what
 picture-in-picture asks of the window manager, telling languages apart and
 fetching them for translation (from a made-up store), and the addresses and
-answers of encrypted DNS, and cutting text for the voices and fetching them.
+answers of encrypted DNS, cutting text for the voices and fetching them, and
+keeping several computers the same through a folder and a small WebDAV server.
 On Wayland no program can put its own window above the others. Hermod asks
 ValkyrieOS's window manager to do it for picture-in-picture; on other Wayland
 desktops, use the window's own menu (its name is `org.valkyrieos.Browser.Pip`).
 Gná recognises your network best with NetworkManager. It needs the phone and
 the computer on the same network, and a firewall has to let TCP ports 47600 to 47699 in (ValkyrieOS has none by default).
-Saving passwords needs a keyring with the Secret Service (KWallet, GNOME
-Keyring, KeePassXC). Spell checking uses the Hunspell
+Saving passwords and syncing need a keyring with the Secret Service (KWallet,
+GNOME Keyring, KeePassXC). Spell checking uses the Hunspell
 dictionaries installed (hunspell-en_us, hunspell-de, ...). Reading aloud needs
 the program espeak-ng.
 
