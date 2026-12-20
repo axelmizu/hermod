@@ -63,6 +63,12 @@ QtObject {
         property string translateTarget: ""
         property string translateAlways: ""
         property string translateNever: ""
+        // Encrypted DNS (SecureDns): a provider's id, "custom" for the address
+        // in secureDnsCustom, or empty: the network's own. Strict: never
+        // the network's own instead.
+        property string secureDns: ""
+        property string secureDnsCustom: ""
+        property bool secureDnsStrict: false
         // Global Privacy Control: tells sites not to sell or share your data.
         property bool gpc: true
         // Cookies of other sites inside a page (trackers, mostly) are refused,

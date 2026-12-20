@@ -1098,3 +1098,38 @@ desktop's play key counts as a press. Silent videos always start.
 asked with runJavaScript. When that came after the QML engine had begun to go,
 Hermod crashed (Qt doesn't check): 4 of 24 quits of 0.2.4 with a private window
 and pages still loading. The pages are now ended first: 0 of 32.
+
+## Encrypted DNS (0.2.6)
+
+Off unless the user picks a provider (Settings, Privacy): Quad9, DNS4EU,
+Cloudflare, AdGuard or an address of their own (src/securedns.cpp, Main's
+applySecureDns). The engine does the asking (QWebEngineGlobalSettings::
+setDnsMode), for every profile at once.
+
+- "With fallback" is the engine's word for: the provider first, then the
+  network's own DNS for a name the provider doesn't know, or while it can't be
+  reached. So `nas.home.arpa` and the like keep working, but the provider is
+  asked about them too. Single words (`nas`) only go to the network.
+- "Never ask your network instead" (secureDnsStrict) is the engine's
+  SecureOnly: nothing opens while the provider is away, and home names don't
+  work. Only the provider's own name is then asked of the network.
+- With a fallback, the engine uses a provider only after it has given an
+  address for `www.gstatic.com`, and asks it for that some 5 seconds after
+  starting (measured; Chromium's DnsOverHttpsProbeRunner). What's opened until
+  then, like the tabs of the last session, would be looked up with the network.
+  So for the first 7 seconds (Main.dnsStarting) the mode is SecureOnly. It ends
+  early if the provider doesn't answer Hermod's own question (SecureDns.check),
+  or if a page's name isn't found: that page is loaded once more (Tab.dnsHeld).
+- A provider changed while Hermod is running has no such head start: the
+  network may be asked for a few seconds.
+- A server that blocks `www.gstatic.com` would never be used by the engine,
+  without a word. Settings says so.
+- What Hermod fetches for itself (ad blocking and scam lists, models for
+  translation, extensions from the store, the manifest and icon of a site being
+  installed as an app) goes through Qt, which asks the system's DNS. Only the
+  last one has to do with the sites visited.
+
+Measured in a made-up network (its own namespace, with a DNS server, a DoH
+server and a website that says how it was reached): provider fine, refusing,
+hanging, answering errors, with a wrong certificate, changed while running, and
+pages opened 1 to 10 seconds after starting.

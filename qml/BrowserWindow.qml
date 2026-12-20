@@ -1565,6 +1565,7 @@ Window {
                     }
                 }
                 SidePanel {
+                    id: sidePanel
                     browser: win
                     anchors.top: contentCard.top
                     anchors.bottom: contentCard.bottom
@@ -1892,6 +1893,25 @@ Window {
             target.currentTab.translation.showOriginal()
         } else if (action === "translateText") {
             translateCard.show(step.argument, "", 300, 300)
+        } else if (action === "scrollPanel") {
+            // scrollPanel:<pixels>: the side panel's page, from its top.
+            const find = item => {
+                for (const c of item.children) {
+                    if (c.visible && c.contentY !== undefined && c.flickableDirection !== undefined && c.contentHeight > c.height)
+                        return c
+                    const inside = c.visible ? find(c) : null
+                    if (inside)
+                        return inside
+                }
+                return null
+            }
+            const page = find(sidePanel)
+            if (page)
+                page.contentY = Number(step.argument)
+        } else if (action === "pref") {
+            // pref:<name>=<value>
+            const at = step.argument.indexOf("="), name = step.argument.slice(0, at), value = step.argument.slice(at + 1)
+            Prefs.values[name] = value === "true" ? true : value === "false" ? false : value
         } else if (action === "evalPage") {
             // In the page's own world; the answer goes to the console.
             target.currentTab.view.runJavaScript(step.argument, r => console.log("[test] page says", JSON.stringify(r)))

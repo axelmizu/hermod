@@ -8,6 +8,7 @@ Rectangle {
     property alias input: input
     property string placeholder
     property real fontSize: 13
+    property string icon: "search"
     // When set, Enter emits returnPressed(modifiers) instead of accepted().
     property bool handleReturn: false
     signal accepted()
@@ -34,7 +35,7 @@ Rectangle {
         spacing: 9
 
         Icon {
-            name: "search"
+            name: field.icon
             size: 14
             color: Theme.subtext
         }

@@ -516,6 +516,7 @@ Item {
     // over https:// instead; a site that doesn't offer it gets a warning
     // (HttpsWarning) instead of loading unsecured.
     property string upgradingHost: ""   // asked for over https://, not loaded yet
+    property bool dnsHeld: false        // began loading while only the encrypted DNS was asked
     property string insecureUrl: ""     // the http:// address that was asked for
     function upgradeFailed() {
         httpsWarning.show(insecureUrl, upgradingHost)
@@ -630,6 +631,7 @@ Item {
             if (info.status !== WebEngineView.LoadStartedStatus)
                 autoplayGuard.ended()
             if (info.status === WebEngineView.LoadStartedStatus) {
+                tab.dnsHeld = tab.browser.app.dnsHeld
                 if (Backend.host(info.url.toString()) !== tab.upgradingHost)
                     tab.upgradingHost = ""
                 AdBlock.resetCount(info.url.toString())
@@ -645,6 +647,14 @@ Item {
                 tab.applyCosmetics(info.url.toString())
                 tab.applyStoreScript(info.url.toString())
                 storeBar.pageStarted()
+            } else if (info.status === WebEngineView.LoadFailedStatus && tab.dnsHeld && [-105, -137, -118, -7, -21].indexOf(info.errorCode) >= 0) {
+                // The name wasn't found (or not in time), while only the
+                // provider was asked (Main.dnsStarting): once more, with
+                // the network's own DNS as well.
+                tab.dnsHeld = false
+                tab.browser.app.dnsStarted()
+                const again = info.url
+                Qt.callLater(() => { if (web.url.toString() === again.toString() || !web.loading) web.url = again })
             } else if (info.status === WebEngineView.LoadFailedStatus) {
                 // The https:// address of an upgraded page didn't load (net::ERR_ABORTED
                 // is a stop or another navigation, not an answer).

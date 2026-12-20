@@ -37,6 +37,8 @@ your computer, and signs in with security keys. You choose what browsing data
 to clear and how far back, and typing `w bridges` searches Wikipedia. Two tabs
 can be shown side by side (Ctrl+Alt+S, or drag a tab to the side of a page),
 and videos with sound don't start by themselves, except on sites you allow.
+Site names can be looked up over an encrypted connection (DNS over HTTPS) with
+a provider you choose, or your own server; it's off until you choose one.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -50,8 +52,9 @@ Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), libpsl, 
 mode's rules, the paper choice for printing, the cookie site rules, reader
 view's page, the spelling dictionaries, moving bookmarks, saved passwords,
 profiles, site apps, what phones may do and on which networks, what
-picture-in-picture asks of the window manager, and telling languages apart and
-fetching them for translation (from a made-up store).
+picture-in-picture asks of the window manager, telling languages apart and
+fetching them for translation (from a made-up store), and the addresses and
+answers of encrypted DNS.
 On Wayland no program can put its own window above the others. Hermod asks
 ValkyrieOS's window manager to do it for picture-in-picture; on other Wayland
 desktops, use the window's own menu (its name is `org.valkyrieos.Browser.Pip`).

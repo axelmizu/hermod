@@ -1157,8 +1157,52 @@ QtObject {
         }
     }
 
+    // Encrypted DNS, for every page (SecureDns). The engine only uses a
+    // provider it may fall back from after checking it, and it does that
+    // some 5 seconds after it has started: what's opened until then would go
+    // to the network's own DNS. So until then it has no choice (dnsStarting),
+    // unless the provider doesn't answer, or a page's name isn't found.
+    property bool dnsStarting: true
+    readonly property bool dnsHeld: dnsStarting && Prefs.values.secureDns !== "" && !Prefs.values.secureDnsStrict
+    function applySecureDns() {
+        const v = Prefs.values
+        const works = SecureDns.use(v.secureDns, v.secureDnsCustom, v.secureDnsStrict || dnsStarting)
+        if (Backend.debugConsole())
+            console.log("[dns]", v.secureDns || "the network's own", v.secureDns && (v.secureDnsStrict || dnsStarting) ? "only" : "", works ? "" : "refused")
+    }
+    function dnsStarted() {
+        if (!dnsStarting)
+            return
+        dnsStarting = false
+        applySecureDns()
+    }
+    function checkSecureDns() { SecureDns.check(Prefs.values.secureDns, Prefs.values.secureDnsCustom) }
+    readonly property Timer dnsSoon: Timer {
+        interval: 7000
+        running: true
+        onTriggered: app.dnsStarted()
+    }
+    readonly property Connections dnsAnswer: Connections {
+        target: SecureDns
+        function onStateChanged() {
+            if (Backend.debugConsole())
+                console.log("[dns] the provider:", SecureDns.state || "not asked")
+            if (SecureDns.state === "silent")
+                app.dnsStarted()
+        }
+    }
+    readonly property Connections dnsChanges: Connections {
+        target: Prefs.values
+        function onSecureDnsChanged() { app.applySecureDns(); app.checkSecureDns() }
+        function onSecureDnsCustomChanged() { app.applySecureDns(); app.checkSecureDns() }
+        function onSecureDnsStrictChanged() { app.applySecureDns() }
+    }
+
     Component.onCompleted: {
         SpellCheck.refresh()
+        applySecureDns()
+        if (dnsHeld)
+            checkSecureDns()
         applyPrivacySettings()
         persistentProfile = setUpProfile(persistentPrototype.instance())
         AdBlock.attach(persistentProfile)
