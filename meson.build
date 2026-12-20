@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.3.0',
+  version: '0.3.1',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -16,11 +16,13 @@ nss_dep = dependency('nss')
 qr_dep = dependency('libqrencode')
 # Unpacking the translation models (src/translator.cpp).
 zstd_dep = dependency('libzstd')
+# Seeing and ending screen sharing (src/screenshare.cpp).
+gio_dep = dependency('gio-unix-2.0')
 
 app_id = 'org.valkyrieos.Browser'
 
 moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h', 'src/profiles.h', 'src/siteapps.h',
-                                'src/gna.h', 'src/gnawire.h', 'src/networks.h', 'src/pip.h', 'src/translator.h', 'src/scamcheck.h', 'src/securedns.h', 'src/speech.h', 'src/sync.h'],
+                                'src/gna.h', 'src/gnawire.h', 'src/networks.h', 'src/pip.h', 'src/translator.h', 'src/scamcheck.h', 'src/securedns.h', 'src/speech.h', 'src/sync.h', 'src/screenshare.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
@@ -30,8 +32,8 @@ executable('valkyrie-browser',
   'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
   'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp',
   'src/translator.cpp', 'src/langguess.cpp', 'src/scamlist.cpp', 'src/scamcheck.cpp', 'src/securedns.cpp', 'src/speech.cpp',
-  'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', moc, resources,
-  dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep, qr_dep, zstd_dep],
+  'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', 'src/screenshare.cpp', moc, resources,
+  dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep, qr_dep, zstd_dep, gio_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
   install: true)
@@ -186,6 +188,15 @@ sync_test = executable('sync-test', 'tests/sync-test.cpp', 'src/sync.cpp', 'src/
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('sync', sync_test, timeout: 90)
+
+# Screen sharing: whose it is, when it ends, and ending it, with a stand-in for
+# the desktop's portal on a bus of its own.
+screenshare_test = executable('screenshare-test',
+  'tests/screenshare-test.cpp', 'src/screenshare.cpp',
+  qt6.compile_moc(headers: 'src/screenshare.h', dependencies: dependency('qt6', modules: ['Core', 'DBus'])),
+  dependencies: [dependency('qt6', modules: ['Core', 'DBus']), gio_dep],
+  cpp_args: '-DQT_NO_CAST_FROM_ASCII')
+test('screenshare', screenshare_test)
 
 # Moving bookmarks and saving the session (qml/Store.qml), in a throwaway database.
 store_test = executable('store-test', 'tests/store-test.cpp',

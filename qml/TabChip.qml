@@ -169,6 +169,12 @@ Rectangle {
             font.pixelSize: Theme.px(12)
         }
 
+        Icon {
+            visible: !chip.iconOnly && chip.tab ? chip.tab.sharing : false
+            name: "share-screen"
+            size: 14
+            color: Theme.danger
+        }
         IconButton {
             visible: !chip.iconOnly && (chip.tab ? chip.tab.muted || (chip.view.recentlyAudible && !chip.view.audioMuted) : false)
             implicitWidth: 22

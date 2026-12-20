@@ -12,23 +12,27 @@ Rectangle {
 
     property var queue: []
     readonly property bool active: queue.length > 0
+    signal granting(var permission)
 
     function enqueue(permission) { queue = queue.concat([permission]) }
     function answer(allow) {
         const p = queue[0]
         queue = queue.slice(1)
-        if (allow)
+        if (allow) {
+            granting(p)
             p.grant()
-        else
+        }
+        else {
             p.deny()
+        }
     }
     function what(p) {
         switch (p.permissionType) {
         case WebEnginePermission.PermissionType.MediaAudioCapture: return "use your microphone"
         case WebEnginePermission.PermissionType.MediaVideoCapture: return "use your camera"
         case WebEnginePermission.PermissionType.MediaAudioVideoCapture: return "use your camera and microphone"
-        case WebEnginePermission.PermissionType.DesktopVideoCapture: return "see your screen"
-        case WebEnginePermission.PermissionType.DesktopAudioVideoCapture: return "see your screen and hear its sound"
+        case WebEnginePermission.PermissionType.DesktopVideoCapture:
+        case WebEnginePermission.PermissionType.DesktopAudioVideoCapture: return "see your screen"
         case WebEnginePermission.PermissionType.MouseLock: return "hide and lock your mouse pointer"
         case WebEnginePermission.PermissionType.Notifications: return "show notifications"
         case WebEnginePermission.PermissionType.Geolocation: return "know your location"

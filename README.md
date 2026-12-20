@@ -45,6 +45,8 @@ Bookmarks, the reading list, history and open tabs can be the same on all your
 computers. Hermod has no server for that: you choose a folder that something
 like Syncthing or Nextcloud keeps the same, or a WebDAV server, and Hermod
 encrypts everything before it goes there. It's off until you set it up.
+When a page wants to see your screen, you choose between a window and the whole
+screen. While it's shared every Hermod window says so, with a button to stop.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS
@@ -53,7 +55,7 @@ history and bookmarks.
 
 ## Build and install
 
-Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), libpsl, OpenSSL (libcrypto), NSS, libqrencode, zstd, meson and a C++17 compiler.
+Needs Qt 6 (base, declarative, webengine, multimedia, svg, webchannel), GLib (gio-unix), libpsl, OpenSSL (libcrypto), NSS, libqrencode, zstd, meson and a C++17 compiler.
 `meson test -C build` checks the wallpaper rules, the importer, HTTPS-only
 mode's rules, the paper choice for printing, the cookie site rules, reader
 view's page, the spelling dictionaries, moving bookmarks, saved passwords,
@@ -61,12 +63,15 @@ profiles, site apps, what phones may do and on which networks, what
 picture-in-picture asks of the window manager, telling languages apart and
 fetching them for translation (from a made-up store), and the addresses and
 answers of encrypted DNS, cutting text for the voices and fetching them, and
-keeping several computers the same through a folder and a small WebDAV server.
+keeping several computers the same through a folder and a small WebDAV server,
+and seeing and ending screen sharing (with dbus-daemon and a made-up portal).
 On Wayland no program can put its own window above the others. Hermod asks
 ValkyrieOS's window manager to do it for picture-in-picture; on other Wayland
 desktops, use the window's own menu (its name is `org.valkyrieos.Browser.Pip`).
 Gná recognises your network best with NetworkManager. It needs the phone and
 the computer on the same network, and a firewall has to let TCP ports 47600 to 47699 in (ValkyrieOS has none by default).
+Sharing the screen on Wayland needs PipeWire and a portal that offers it
+(xdg-desktop-portal, with the part for your desktop).
 Saving passwords and syncing need a keyring with the Secret Service (KWallet,
 GNOME Keyring, KeePassXC). Spell checking uses the Hunspell
 dictionaries installed (hunspell-en_us, hunspell-de, ...). Reading aloud needs

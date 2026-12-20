@@ -465,7 +465,7 @@ Item {
     function staysAwake() {
         if (!profile || isNewTab)
             return false
-        if (browser.app.reader.tab === tab)
+        if (browser.app.reader.tab === tab || sharing || shareBar.active)
             return true
         const origin = Backend.origin(url)
         return wakefulPermissions.some(type => profile.queryPermission(origin, type).state === WebEnginePermission.State.Granted)
@@ -504,6 +504,43 @@ Item {
                 console.log("[sleep]", url, "->", want === WebEngineView.LifecycleState.Discarded ? "unloaded" : "frozen")
             web.lifecycleState = want
         }
+    }
+
+    // ---- sharing the screen: ShareBar asks what to share, before the engine
+    // asks whether the page may (it wants both).
+    readonly property bool sharing: browser ? browser.app.shares.some(s => s.tab === tab) : false
+    property var shareAnswer: null      // { origin, kind, at }: for the question that follows
+    property string shareKind: "screen"
+    function isScreen(permission) {
+        return permission.permissionType === WebEnginePermission.PermissionType.DesktopVideoCapture
+            || permission.permissionType === WebEnginePermission.PermissionType.DesktopAudioVideoCapture
+    }
+    function refuseShare() { shareBar.refuse() }
+    function chooseShare(request, kind, row) {
+        const model = kind === "window" ? request.windowsModel : request.screensModel
+        if (row >= model.rowCount()) {
+            request.cancel()    // it's gone meanwhile
+            return
+        }
+        shareAnswer = { origin: Backend.origin(url), kind: kind, at: Date.now() }
+        if (kind === "window")
+            request.selectWindow(model.index(row, 0))
+        else
+            request.selectScreen(model.index(row, 0))
+    }
+    // True if it was answered already. Not if it turns out to be for a page
+    // inside this one: then the user is asked about that one by name.
+    function answerShare(permission) {
+        const answer = shareAnswer
+        shareAnswer = null
+        if (!answer || Date.now() - answer.at > 10000)
+            return false
+        shareKind = answer.kind
+        if (Backend.origin(permission.origin.toString()) !== answer.origin)
+            return false
+        browser.app.shareAllowed(tab, Backend.host(permission.origin.toString()), answer.kind)
+        permission.grant()
+        return true
     }
 
     // ---- zoom, remembered for each site (Store.zoomFor); every tab of the
@@ -659,6 +696,7 @@ Item {
                 tab.browser.app.reader.left(tab, true)
                 translatePage.reset()
                 securityKey.cancel()
+                shareBar.refuse()
                 tab.hasVideo = false
                 tab.readerable = false
                 tab.loginForm = false
@@ -681,7 +719,10 @@ Item {
                 if (tab.upgradingHost !== "" && /^https:/i.test(info.url.toString())
                         && Backend.host(info.url.toString()) === tab.upgradingHost && info.errorCode !== -3)
                     tab.upgradeFailed()
+                if (info.errorCode !== -3)
+                    tab.browser.app.shareLeft(tab, false)
             } else if (info.status === WebEngineView.LoadSucceededStatus) {
+                tab.browser.app.shareLeft(tab, false)
                 if (Backend.host(info.url.toString()) === tab.upgradingHost) {
                     if (Backend.debugConsole())
                         console.log("[https] upgraded", tab.insecureUrl, "->", info.url)
@@ -763,12 +804,15 @@ Item {
             tab.browser.setPageFullScreen(request.toggleOn)
         }
         onWebAuthUxRequested: function (request) { securityKey.open(request) }
+        onDesktopMediaRequested: function (request) { shareBar.ask(request, Backend.host(tab.url)) }
         onPermissionRequested: function (permission) {
             if (permission.permissionType === WebEnginePermission.PermissionType.Notifications
                     && Backend.testGrants().indexOf("notifications") >= 0) {
                 permission.grant()
                 return
             }
+            if (tab.isScreen(permission) && tab.answerShare(permission))
+                return
             permissionBar.enqueue(permission)
         }
         onCertificateError: function (error) {
@@ -808,6 +852,8 @@ Item {
         onRenderProcessTerminated: function (status, code) {
             tab.browser.app.pipTabGone(tab)
             tab.browser.app.reader.left(tab, true)
+            tab.browser.app.shareLeft(tab, false)
+            shareBar.refuse()
             translatePage.reset()
             if (status !== WebEngineView.NormalTerminationStatus)
                 tab.crashed = true
@@ -874,6 +920,15 @@ Item {
 
     PermissionBar {
         id: permissionBar
+        onGranting: permission => {
+            if (tab.isScreen(permission))
+                tab.browser.app.shareAllowed(tab, Backend.host(permission.origin.toString()), tab.shareKind)
+        }
+    }
+    ShareBar {
+        id: shareBar
+        anchors.topMargin: permissionBar.visible ? permissionBar.height + 18 : 10
+        onChosen: (request, kind, row) => tab.chooseShare(request, kind, row)
     }
 
     PasswordBar {

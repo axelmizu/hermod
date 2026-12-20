@@ -24,6 +24,7 @@
 #include "securedns.h"
 #include "speech.h"
 #include "sync.h"
+#include "screenshare.h"
 #include "translator.h"
 
 #include <QCommandLineParser>
@@ -319,6 +320,7 @@ int main(int argc, char *argv[])
     Passwords passwords(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/passwords.sqlite"),
                         SafeStorage::hermodSecret);
 
+    ScreenShare screenShare;
     Sync sync(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/bookmark-copies"),
               SafeStorage::hermodSecret);
 
@@ -340,6 +342,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Hermod", 1, 0, "ScamCheck", &scamCheck);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SecureDns", &secureDns);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Sync", &sync);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "ScreenShare", &screenShare);
 
     QQmlApplicationEngine engine;
     // Store.qml's database (QtQuick.LocalStorage names its file after the
