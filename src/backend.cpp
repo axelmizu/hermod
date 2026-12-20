@@ -287,7 +287,10 @@ void Backend::mouseForTest(QObject *object, const QString &kind, qreal x, qreal 
         qt_handleMouseEvent(window, p, window->mapToGlobal(p), Qt::LeftButton, Qt::NoButton, QEvent::MouseMove, Qt::NoModifier, timestamp);
     else if (kind == QLatin1String("up"))
         qt_handleMouseEvent(window, p, window->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease, Qt::NoModifier, timestamp);
-    else if (kind == QLatin1String("wheel")) {
+    else if (kind == QLatin1String("right")) {
+        qt_handleMouseEvent(window, p, window->mapToGlobal(p), Qt::RightButton, Qt::RightButton, QEvent::MouseButtonPress, Qt::NoModifier, timestamp);
+        qt_handleMouseEvent(window, p, window->mapToGlobal(p), Qt::NoButton, Qt::RightButton, QEvent::MouseButtonRelease, Qt::NoModifier, timestamp);
+    } else if (kind == QLatin1String("wheel")) {
         QWheelEvent wheel(p, window->mapToGlobal(p), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QCoreApplication::sendEvent(window, &wheel);
     }

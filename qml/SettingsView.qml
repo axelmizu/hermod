@@ -122,8 +122,30 @@ Flickable {
         Prefs.values.spellCheckLanguages = list.length > 0 ? list.join(",") : "none"
     }
 
+    // Encrypted DNS: what's picked; one's own address only counts once it's right.
+    property string dnsChoice: Prefs.values.secureDns
+    property string dnsProblem: ""
+    function pickDns(id) {
+        dnsChoice = id
+        dnsProblem = ""
+        if (id !== "custom" || SecureDns.problem(Prefs.values.secureDnsCustom) === "")
+            Prefs.values.secureDns = id
+    }
+    function useDnsAddress(text) {
+        dnsProblem = SecureDns.problem(text)
+        if (dnsProblem !== "")
+            return
+        Prefs.values.secureDnsCustom = text.trim()
+        Prefs.values.secureDns = "custom"
+    }
+
     // Dictionaries installed since Hermod started are found when Settings opens.
-    Component.onCompleted: SpellCheck.refresh()
+    Component.onCompleted: {
+        SpellCheck.refresh()
+        Speech.refresh()
+        if (Prefs.values.secureDns !== "")
+            browser.app.checkSecureDns()
+    }
 
     clip: true
     contentHeight: column.implicitHeight
@@ -388,6 +410,51 @@ Flickable {
             font.pixelSize: Theme.px(12)
         }
 
+        Heading { text: "Reading aloud" }
+        Toggle {
+            text: "Read pages aloud"
+            checked: Prefs.values.readAloud
+            onToggled: Prefs.values.readAloud = !Prefs.values.readAloud
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: !Prefs.values.readAloud ? "Adds “Read aloud” to the menu and to the right-click menu of a page. Nothing is ever read by itself."
+                : !Speech.possible() ? "Reading aloud needs the program espeak-ng, which isn't installed."
+                : "“Read aloud” is in the menu (Ctrl+Alt+A), and in the right-click menu of a page or selected text. The voices are from the Piper project: each is fetched once, and speaks on this computer, so the text isn't sent anywhere."
+            color: Prefs.values.readAloud && !Speech.possible() ? Theme.danger : Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        RowLayout {
+            visible: Prefs.values.readAloud
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                text: "Voices for"
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            LanguagePicker {
+                id: voiceLanguage
+                implicitWidth: 190
+                languages: Speech.languages
+                code: Speech.speaks(Translator.systemLanguage()) ? Translator.systemLanguage() : "en"
+                onPicked: lang => code = lang
+            }
+        }
+        VoiceList {
+            visible: Prefs.values.readAloud
+            Layout.fillWidth: true
+            Layout.leftMargin: 4
+            Layout.rightMargin: 8
+            reader: browser.app.reader
+            language: voiceLanguage.code
+        }
+
         Heading { text: "Media keys" }
         Toggle {
             text: "Control the tab playing sound from the desktop"
@@ -548,6 +615,107 @@ Flickable {
             Layout.leftMargin: 8
             wrapMode: Text.WordWrap
             text: "Hermod asks every site for a secure (HTTPS) connection, and warns you before opening one that doesn't have it. Sites on your own network, like your router, are left as they are."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.topMargin: 6
+            text: "Looking up site names (DNS)"
+            color: Theme.text
+            font.pixelSize: Theme.px(13)
+        }
+        Repeater {
+            model: [{ id: "", name: "With your network", about: "Your network and your internet provider can see which sites you look up." }]
+                .concat(SecureDns.providers)
+                .concat([{ id: "custom", name: "With another provider, or your own server", about: "" }])
+            delegate: ColumnLayout {
+                id: dns
+                required property var modelData
+                readonly property bool chosen: view.dnsChoice === modelData.id
+                Layout.fillWidth: true
+                spacing: 2
+                Choice {
+                    text: dns.modelData.id === "" || dns.modelData.id === "custom" ? dns.modelData.name : "Encrypted, with " + dns.modelData.name
+                    selected: dns.chosen
+                    onPicked: view.pickDns(dns.modelData.id)
+                }
+                Text {
+                    visible: dns.chosen && dns.modelData.about !== ""
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 34
+                    wrapMode: Text.WordWrap
+                    text: dns.modelData.about
+                    color: Theme.subtext
+                    font.pixelSize: Theme.px(12)
+                }
+            }
+        }
+        RowLayout {
+            visible: view.dnsChoice === "custom"
+            Layout.fillWidth: true
+            Layout.leftMargin: 34
+            spacing: 8
+            SearchField {
+                id: dnsAddress
+                Layout.fillWidth: true
+                icon: "lock"
+                placeholder: "https://dns.example.org/dns-query"
+                text: Prefs.values.secureDnsCustom
+                onAccepted: view.useDnsAddress(text)
+                onEdited: view.dnsProblem = ""
+            }
+            Btn {
+                text: Prefs.values.secureDns === "custom" && Prefs.values.secureDnsCustom === dnsAddress.text.trim() ? "In use" : "Use"
+                enabled: text === "Use"
+                onClicked: view.useDnsAddress(dnsAddress.text)
+            }
+        }
+        Text {
+            visible: view.dnsChoice === "custom" && view.dnsProblem !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: 34
+            wrapMode: Text.WordWrap
+            text: view.dnsProblem
+            color: Theme.danger
+            font.pixelSize: Theme.px(12)
+        }
+        // Whether it works, as far as Hermod can tell (SecureDns.check).
+        Text {
+            visible: Prefs.values.secureDns !== "" && SecureDns.state !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: 34
+            wrapMode: Text.WordWrap
+            text: {
+                const strict = Prefs.values.secureDnsStrict
+                const known = SecureDns.providers.find(p => p.id === Prefs.values.secureDns)
+                const who = known ? known.name : "Your server"
+                switch (SecureDns.state) {
+                case "checking": return "Checking " + (known ? who : "your server") + "…"
+                case "works": return who + " answers: it works."
+                case "unusable": return strict ? who + " answers: it works."
+                    : who + " answers, but not for www.gstatic.com, the name the web engine checks it with, so your network is asked instead. Let it answer for that name, or switch on the choice below."
+                default: return who + " doesn't answer right now, so " + (strict ? "no site opens." : "your network is asked instead.")
+                }
+            }
+            color: SecureDns.state === "silent" || SecureDns.state === "unusable" && !Prefs.values.secureDnsStrict ? Theme.danger : Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Toggle {
+            visible: Prefs.values.secureDns !== ""
+            text: "Never ask your network instead"
+            checked: Prefs.values.secureDnsStrict
+            onToggled: Prefs.values.secureDnsStrict = !Prefs.values.secureDnsStrict
+        }
+        Text {
+            visible: Prefs.values.secureDns !== ""
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: Prefs.values.secureDnsStrict
+                  ? "If the provider can't be reached, no site opens. Names that only your home network knows don't work. What Hermod fetches for itself, like ad blocking lists and the icon of a site you install as an app, is still looked up with your network."
+                  : "The provider is asked first. Names it doesn't know, like those of your home network, and all names while it can't be reached, are looked up with your network."
             color: Theme.subtext
             font.pixelSize: Theme.px(12)
         }

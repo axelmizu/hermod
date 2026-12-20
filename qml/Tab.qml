@@ -75,6 +75,21 @@ Item {
     // Readability thinks the page has one (the address bar shows a button).
     property bool readerable: false
     property bool readerOpen: false
+    property var readerItem: null
+    readonly property var readerView: readerItem ? readerItem.view : null
+    // Made and destroyed by hand: a Loader takes a view's context away before
+    // the view, and an answer its page gives in between (runJavaScript)
+    // crashes the engine.
+    onReaderOpenChanged: {
+        // What's read aloud is covered now, or gone.
+        browser.app.reader.left(tab, !readerOpen)
+        const old = readerItem
+        readerItem = readerOpen ? readerComponent.createObject(readerPlace, { owner: tab, html: readerHtml, baseUrl: readerBase }) : null
+        if (old) {
+            old.visible = false
+            old.destroy()
+        }
+    }
     property bool readerWanted: false   // open it once the page has loaded
     property string readerHtml: ""
     property string readerBase: ""
@@ -450,6 +465,8 @@ Item {
     function staysAwake() {
         if (!profile || isNewTab)
             return false
+        if (browser.app.reader.tab === tab)
+            return true
         const origin = Backend.origin(url)
         return wakefulPermissions.some(type => profile.queryPermission(origin, type).state === WebEnginePermission.State.Granted)
     }
@@ -516,6 +533,7 @@ Item {
     // over https:// instead; a site that doesn't offer it gets a warning
     // (HttpsWarning) instead of loading unsecured.
     property string upgradingHost: ""   // asked for over https://, not loaded yet
+    property bool dnsHeld: false        // began loading while only the encrypted DNS was asked
     property string insecureUrl: ""     // the http:// address that was asked for
     function upgradeFailed() {
         httpsWarning.show(insecureUrl, upgradingHost)
@@ -534,6 +552,8 @@ Item {
             devTools.close()
         if (browser && browser.app)
             browser.app.mediaGone(tab)
+        if (browser && browser.app)
+            browser.app.reader.left(tab, true)
     }
 
     // Ad blocking: the style sheet that hides ad boxes, given to the next
@@ -630,11 +650,13 @@ Item {
             if (info.status !== WebEngineView.LoadStartedStatus)
                 autoplayGuard.ended()
             if (info.status === WebEngineView.LoadStartedStatus) {
+                tab.dnsHeld = tab.browser.app.dnsHeld
                 if (Backend.host(info.url.toString()) !== tab.upgradingHost)
                     tab.upgradingHost = ""
                 AdBlock.resetCount(info.url.toString())
                 autoplayGuard.started(info.url.toString())
                 tab.browser.app.pipTabGone(tab)
+                tab.browser.app.reader.left(tab, true)
                 translatePage.reset()
                 securityKey.cancel()
                 tab.hasVideo = false
@@ -645,6 +667,14 @@ Item {
                 tab.applyCosmetics(info.url.toString())
                 tab.applyStoreScript(info.url.toString())
                 storeBar.pageStarted()
+            } else if (info.status === WebEngineView.LoadFailedStatus && tab.dnsHeld && [-105, -137, -118, -7, -21].indexOf(info.errorCode) >= 0) {
+                // The name wasn't found (or not in time), while only the
+                // provider was asked (Main.dnsStarting): once more, with
+                // the network's own DNS as well.
+                tab.dnsHeld = false
+                tab.browser.app.dnsStarted()
+                const again = info.url
+                Qt.callLater(() => { if (web.url.toString() === again.toString() || !web.loading) web.url = again })
             } else if (info.status === WebEngineView.LoadFailedStatus) {
                 // The https:// address of an upgraded page didn't load (net::ERR_ABORTED
                 // is a stop or another navigation, not an answer).
@@ -777,6 +807,7 @@ Item {
         onLinkHovered: function (hovered) { tab.hoveredLink = hovered.toString() }
         onRenderProcessTerminated: function (status, code) {
             tab.browser.app.pipTabGone(tab)
+            tab.browser.app.reader.left(tab, true)
             translatePage.reset()
             if (status !== WebEngineView.NormalTerminationStatus)
                 tab.crashed = true
@@ -851,14 +882,14 @@ Item {
         anchors.topMargin: permissionBar.visible ? permissionBar.height + 18 : 10
     }
 
-    Loader {
+    Item {
+        id: readerPlace
         anchors.fill: parent
-        active: tab.readerOpen
-        sourceComponent: ReaderView {
-            owner: tab
-            html: tab.readerHtml
-            baseUrl: tab.readerBase
-        }
+        visible: tab.readerOpen
+    }
+    Component {
+        id: readerComponent
+        ReaderView { anchors.fill: parent }
     }
 
 

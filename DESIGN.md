@@ -956,7 +956,17 @@ text and puts text back:
 - Code, editable text, `translate="no"` and text in the target language
   already are left alone. Form fields can hide a form's own properties
   (`<input name="lang">`), so those are asked of the prototypes.
-- Only the page itself: frames inside it aren't translated.
+- Each frame in the page runs a script of its own (since 0.2.6), also frames
+  inside frames and those of other sites. Once a second every frame that shows
+  is asked (`visit`): first what language it's in, and once it's started, for
+  text. One in another language than the one being translated is left alone;
+  hardly any text ("12 comments") counts as the page's. A frame can't tell
+  where it is in the page, but an IntersectionObserver in it says whether it
+  shows. No frame is waited for: a busy one only holds up itself.
+- A page with hardly any text (a frameset) is in the language of the frame
+  with the most. If the page itself is in the right language already, but a
+  frame that takes up a quarter of it or more isn't, that's offered too, and
+  then only frames are translated.
 
 **Which language** (src/langguess.cpp): the writing first, then the commonest
 words, among the 58. On the opening lines of 1081 random Wikipedia articles:
@@ -1088,3 +1098,93 @@ desktop's play key counts as a press. Silent videos always start.
 asked with runJavaScript. When that came after the QML engine had begun to go,
 Hermod crashed (Qt doesn't check): 4 of 24 quits of 0.2.4 with a private window
 and pages still loading. The pages are now ended first: 0 of 32.
+
+## Encrypted DNS (0.2.6)
+
+Off unless the user picks a provider (Settings, Privacy): Quad9, DNS4EU,
+Cloudflare, AdGuard or an address of their own (src/securedns.cpp, Main's
+applySecureDns). The engine does the asking (QWebEngineGlobalSettings::
+setDnsMode), for every profile at once.
+
+- "With fallback" is the engine's word for: the provider first, then the
+  network's own DNS for a name the provider doesn't know, or while it can't be
+  reached. So `nas.home.arpa` and the like keep working, but the provider is
+  asked about them too. Single words (`nas`) only go to the network.
+- "Never ask your network instead" (secureDnsStrict) is the engine's
+  SecureOnly: nothing opens while the provider is away, and home names don't
+  work. Only the provider's own name is then asked of the network.
+- With a fallback, the engine uses a provider only after it has given an
+  address for `www.gstatic.com`, and asks it for that some 5 seconds after
+  starting (measured; Chromium's DnsOverHttpsProbeRunner). What's opened until
+  then, like the tabs of the last session, would be looked up with the network.
+  So for the first 7 seconds (Main.dnsStarting) the mode is SecureOnly. It ends
+  early if the provider doesn't answer Hermod's own question (SecureDns.check),
+  or if a page's name isn't found: that page is loaded once more (Tab.dnsHeld).
+- A provider changed while Hermod is running has no such head start: the
+  network may be asked for a few seconds.
+- A server that blocks `www.gstatic.com` would never be used by the engine,
+  without a word. Settings says so.
+- What Hermod fetches for itself (ad blocking and scam lists, models for
+  translation, extensions from the store, the manifest and icon of a site being
+  installed as an app) goes through Qt, which asks the system's DNS. Only the
+  last one has to do with the sites visited.
+
+Measured in a made-up network (its own namespace, with a DNS server, a DoH
+server and a website that says how it was reached): provider fine, refusing,
+hanging, answering errors, with a wrong certificate, changed while running, and
+pages opened 1 to 10 seconds after starting.
+
+## Reading aloud (0.2.6)
+
+Off until it's switched on in Settings (Prefs.readAloud). Then "Read aloud" is
+in the menu (Ctrl+Alt+A), and in the right-click menu of a page, a selection
+and reader view. Nothing is ever read by itself, and nothing is loaded or
+fetched before it's asked for.
+
+**The voices** are Piper's (data/speech/voices.txt, 54 in 36 languages), which
+sound natural; espeak-ng's own don't. Only voices whose recordings anyone may
+use for anything, and that weren't made from a voice with less freedom: many of
+Piper's are for research or non-commercial use only, or were trained on from
+one that is ("lessac", "ryan"). "Medium" quality: the "high" ones take as long
+to make as to say. The list has each file's SHA-256, at one revision of the
+store, and only those very files are taken; most voices are 63 MB, once. "Hear"
+fetches the store's sample of about 100 KB. Chinese and Japanese voices need
+sounds that espeak-ng doesn't make.
+
+**From text to sound**:
+1. data/speech/page.js (in the isolated world) finds the part with the text,
+   leaves out menus, adverts' places, footnote marks and captions, and cuts it
+   into sentences (Intl.Segmenter; "Dr. Miller" and "Nov. 28" stay whole). It
+   changes nothing in the page: the sentence being read is marked with the CSS
+   Custom Highlight API. It scrolls along, unless the user just scrolled.
+2. Speech::sounds cuts a sentence at its marks and asks the program `espeak-ng`
+   for the sounds. That's a process of its own, since it reads what any page
+   says: little time and memory, and no writing of files. The text goes in by
+   stdin, without brackets (`[[…]]` is a way to spell sounds).
+3. SpeechEngine runs the voice with ONNX Runtime (WebAssembly; its SHA-256 is in
+   src/speech.cpp, and it belongs to the two .mjs files in data/speech) in a page
+   nobody sees, as the translator does: a profile of its own kept in memory,
+   files by the `hermod-speech:` scheme, every other address refused. The
+   scheme's headers make the page cross-origin isolated, for two threads.
+4. The page plays the sentences one after the other. Two are made ahead.
+
+On the laptop it was written on, the first sound comes 3 seconds after asking
+(nearly all of it loading the voice), and a voice then makes 6 seconds of speech
+in one. Its process takes about 600 MB; it's unloaded after two idle minutes, or
+ten while paused.
+
+**One reader for all windows** (ReadAloud.qml, app.reader): its bar is in the
+window of the tab it reads, also while another tab is open. It stops when that
+page goes. A tab that's read stays awake. The media keys control it (not for
+private windows, as with sound). Text selected in a frame is read from the
+selection, without marking it.
+
+**Reader view** used to be in a Loader. A Loader takes the view's QML context
+away before the view itself, and an answer to runJavaScript that comes in between
+crashes Qt WebEngine (6.12). Tab now creates and destroys it, as it does with
+tabs. Never put a view that's asked things in a Loader.
+
+**Tests**: tests/speech-test.cpp has a made-up store. `HERMOD_SPEECH_STORE` (only
+on 127.0.0.1) takes the stores' place, and `HERMOD_SPEECH_IDLE` is the idle time
+in seconds. What was said was recorded from a pretend loudspeaker and written
+down by a speech recogniser.
