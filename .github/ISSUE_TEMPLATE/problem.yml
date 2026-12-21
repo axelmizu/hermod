@@ -1,0 +1,31 @@
+name: Report a problem
+description: Something in Hermod doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. Everything on this page can be read by anyone, so leave out passwords, addresses of private pages and anything else about you.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: The steps that lead to it, if you know them. A public page where it happens helps.
+      placeholder: |
+        1. Open …
+        2. Click …
+  - type: textarea
+    id: system
+    attributes:
+      label: Hermod and system
+      description: Hermod fills this in when you use "Report a problem" in its menu. Otherwise, copy it from Settings → About.
+      render: text
+    validations:
+      required: true

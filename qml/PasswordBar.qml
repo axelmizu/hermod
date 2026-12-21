@@ -53,6 +53,7 @@ Rectangle {
 
         Icon { name: "key"; size: 18; color: Theme.accent }
         Text {
+            id: spokenText
             Layout.fillWidth: true
             // The name comes from the page: never read as formatting.
             textFormat: Text.PlainText
@@ -81,4 +82,6 @@ Rectangle {
             }
         }
     }
+
+    Spoken { text: spokenText.text }
 }

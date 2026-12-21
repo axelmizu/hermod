@@ -52,6 +52,13 @@ saved passwords have a switch of their own. Extensions from the Chrome Web Store
 are kept up to date, and one that wants to do more than before asks you first.
 When a page wants to see your screen, you choose between a window and the whole
 screen. While it's shared every Hermod window says so, with a button to stop.
+On the first start a short welcome brings bookmarks, history and passwords over
+from another browser, and asks about the search engine and the looks; every
+step can be skipped. Every button and panel can be reached with the keyboard
+(Tab, the arrow keys, F6 between the address bar and the page), and screen
+readers like Orca are told what each one is. "Report a problem" in the menu
+opens a report on GitHub with Hermod's version and the system filled in, for
+you to finish and send.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS

@@ -2,6 +2,7 @@
 // its options page). Right click: options, manage, switch off.
 import QtQuick
 import QtQuick.Controls
+import Hermod
 
 Rectangle {
     id: btn
@@ -40,26 +41,26 @@ Rectangle {
         visible: !btn.ext || btn.ext.icon === ""
     }
 
-    MouseArea {
+    function showMenu() {
+        const p = btn.mapToItem(btn.browser.contentItem, 0, btn.height + 4)
+        const items = []
+        if (btn.ext.optionsUrl !== "")
+            items.push({ text: "Options", icon: "sliders", action: () => btn.browser.newTab(btn.ext.optionsUrl) })
+        items.push({ text: "Manage extensions", icon: "puzzle", action: () => btn.browser.panelPage = "extensions" },
+                   { text: "Switch off " + btn.ext.name, icon: "close", action: () => btn.browser.app.setExtensionEnabled(btn.ext, false) })
+        btn.browser.showMenu(p.x - 270 + btn.width, p.y, items)
+    }
+    Pressable {
         id: area
-        anchors.fill: parent
-        hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        name: btn.ext ? btn.ext.name : ""
+        description: "Extension"
         onClicked: function (mouse) {
-            if (mouse.button === Qt.RightButton) {
-                const p = btn.mapToItem(btn.browser.contentItem, 0, btn.height + 4)
-                const items = []
-                if (btn.ext.optionsUrl !== "")
-                    items.push({ text: "Options", icon: "sliders", action: () => btn.browser.newTab(btn.ext.optionsUrl) })
-                items.push({ text: "Manage extensions", icon: "puzzle", action: () => btn.browser.panelPage = "extensions" },
-                           { text: "Switch off " + btn.ext.name, icon: "close", action: () => btn.browser.app.setExtensionEnabled(btn.ext, false) })
-                btn.browser.showMenu(p.x - 270 + btn.width, p.y, items)
-            } else if (popup.opened) {
-                popup.close()
-            } else {
-                btn.openPopup()
-            }
+            if (mouse.button === Qt.RightButton)
+                btn.showMenu()
         }
+        onActivated: popup.opened ? popup.close() : btn.openPopup()
+        onMenuRequested: btn.showMenu()
     }
 
     Tip {

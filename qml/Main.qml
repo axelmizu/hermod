@@ -908,6 +908,8 @@ QtObject {
     function firstNormalWindow(urls) {
         normalStarted = true
         previousSession = Store.loadSession()
+        const welcome = Store.welcomeStep()
+        Store.setWelcomeStep(welcome)
         const crashed = Store.startRun()
         if (Backend.debugConsole())
             console.log("[session] saved:", JSON.stringify(previousSession.map(tabs => tabs.map(t => (t.pinned ? "*" : "") + (t.active ? ">" : "") + t.url))),
@@ -938,9 +940,31 @@ QtObject {
                          unpinnedCount === 1 ? "Restore 1 tab" : "Restore " + unpinnedCount + " tabs",
                          () => app.restorePreviousSession())
         }
+        if (welcome !== "done" && Backend.testWelcome() !== "skip" && w.currentTab && w.currentTab.isNewTab)
+            welcomeTab = w.currentTab
         sessionReady = true
         saveSessionSoon()
         return w
+    }
+
+    // ---- the welcome (Welcome.qml), on the new tab welcomeTab
+    property var welcomeTab: null
+    function welcomeAt(step) {
+        Store.setWelcomeStep(step)
+        if (Backend.debugConsole())
+            console.log("[welcome] at", step)
+    }
+    function closeWelcome() {
+        Store.setWelcomeStep("done")
+        welcomeTab = null
+        if (Backend.debugConsole())
+            console.log("[welcome] closed")
+    }
+    // From Settings: the welcome again, from the start.
+    function showWelcome(w) {
+        Store.setWelcomeStep("hello")
+        w.panelPage = ""
+        welcomeTab = w.currentTab && w.currentTab.isNewTab && !w.currentTab.partner ? w.currentTab : w.newTab("")
     }
 
     // ---- site apps (SiteApps): windows of one page, without tabs. Links

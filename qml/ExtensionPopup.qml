@@ -6,6 +6,7 @@ import QtWebEngine
 
 Popup {
     id: pop
+    property PopupFocus popupFocus: PopupFocus { popup: pop }
 
     property var ext
     property var browser

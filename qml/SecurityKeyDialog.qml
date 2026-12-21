@@ -207,11 +207,15 @@ Rectangle {
                             color: Theme.text
                             font.pixelSize: Theme.px(13)
                         }
-                        MouseArea {
+                        Pressable {
+                            role: Accessible.RadioButton
+                            checkable: true
+                            checked: modelData === dialog.account
+                            name: modelData
                             id: pick
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: dialog.account = modelData
+                            onActivated: dialog.account = modelData
                         }
                     }
                 }

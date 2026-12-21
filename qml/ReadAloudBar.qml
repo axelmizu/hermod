@@ -58,11 +58,12 @@ Rectangle {
                 color: bar.reader.problem !== "" ? Theme.danger : Theme.text
                 font.pixelSize: Theme.px(13)
                 // To the page that's read.
-                MouseArea {
+                Pressable {
+                    name: "Go to the tab being read"
                     anchors.fill: parent
                     enabled: bar.reader.tab !== bar.browser.currentTab
                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: bar.browser.activate(bar.reader.tab)
+                    onActivated: bar.browser.activate(bar.reader.tab)
                 }
             }
             Btn {

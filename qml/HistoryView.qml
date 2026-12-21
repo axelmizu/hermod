@@ -41,17 +41,16 @@ ColumnLayout {
             radius: 8
             color: rowArea.containsMouse || removeButton.hovered ? Theme.alpha(Theme.text, 0.06) : "transparent"
 
-            MouseArea {
+            Pressable {
                 id: rowArea
-                anchors.fill: parent
-                hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                name: modelData.title || modelData.url
+                description: Backend.displayUrl(modelData.url)
                 onClicked: function (mouse) {
                     if (mouse.button === Qt.MiddleButton)
                         view.browser.openInNewTab(modelData.url, true)
-                    else
-                        view.browser.openUrl(modelData.url)
                 }
+                onActivated: view.browser.openUrl(modelData.url)
             }
             RowLayout {
                 anchors.fill: parent

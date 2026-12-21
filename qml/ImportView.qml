@@ -47,6 +47,7 @@ Flickable {
             font.pixelSize: Theme.px(13)
         }
         ToggleSwitch {
+            name: option.text
             checked: option.checked
             onToggled: option.toggled()
         }

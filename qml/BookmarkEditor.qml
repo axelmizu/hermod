@@ -196,11 +196,12 @@ Popup {
                 }
                 Icon { name: editor.choosing ? "up" : "down"; size: 14; color: Theme.subtext }
             }
-            MouseArea {
+            Pressable {
+                name: "Folder"
                 id: chooserArea
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: editor.choosing = !editor.choosing
+                onActivated: editor.choosing = !editor.choosing
             }
         }
         ListView {
@@ -229,11 +230,12 @@ Popup {
                         font.pixelSize: Theme.px(13)
                     }
                 }
-                MouseArea {
+                Pressable {
+                    name: modelData.name || "Bookmarks"
                     id: rowArea
                     anchors.fill: parent
                     hoverEnabled: true
-                    onClicked: editor.parentFolder = modelData.id
+                    onActivated: editor.parentFolder = modelData.id
                 }
             }
         }

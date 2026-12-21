@@ -1,6 +1,8 @@
-// One line of a menu: icon, label and keyboard shortcut.
+// One line of a menu: icon, label and keyboard shortcut. Up and Down move
+// between lines, Space or Enter picks one.
 import QtQuick
 import QtQuick.Layouts
+import Hermod
 
 Rectangle {
     id: row
@@ -13,8 +15,19 @@ Rectangle {
     implicitHeight: 32
     implicitWidth: 240
     radius: 8
-    color: area.containsMouse && enabled ? Theme.alpha(Theme.accent, 0.18) : "transparent"
+    color: (area.containsMouse || (activeFocus && Backend.keyboardNavigation)) && enabled ? Theme.alpha(Theme.accent, 0.18) : "transparent"
     opacity: enabled ? 1 : 0.4
+    activeFocusOnTab: true
+
+    Accessible.role: Accessible.MenuItem
+    Accessible.name: text
+    Accessible.description: shortcut
+    Accessible.onPressAction: if (enabled) triggered()
+    Keys.onSpacePressed: if (enabled) triggered()
+    Keys.onReturnPressed: if (enabled) triggered()
+    Keys.onEnterPressed: if (enabled) triggered()
+    Keys.onDownPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+    Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
 
     RowLayout {
         anchors.fill: parent
@@ -35,6 +48,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             text: row.text
+            Accessible.ignored: true
             elide: Text.ElideRight
             color: Theme.text
             font.pixelSize: Theme.px(13)
@@ -42,6 +56,7 @@ Rectangle {
         Text {
             visible: row.shortcut !== ""
             text: row.shortcut
+            Accessible.ignored: true
             color: Theme.subtext
             font.pixelSize: Theme.px(11)
         }

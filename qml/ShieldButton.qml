@@ -57,6 +57,7 @@ IconButton {
 
     Popup {
         id: popup
+        property PopupFocus popupFocus: PopupFocus { popup: popup }
         y: shield.height + 6
         x: shield.width - width // right edge lined up with the button
         width: 320
@@ -93,6 +94,7 @@ IconButton {
                     }
                 }
                 ToggleSwitch {
+                    name: "Ad blocking on every site"
                     checked: AdBlock.enabled
                     onToggled: {
                         AdBlock.enabled = !AdBlock.enabled
@@ -138,6 +140,7 @@ IconButton {
                         font.pixelSize: Theme.px(13)
                     }
                     ToggleSwitch {
+                        name: "Block ads on " + shield.host
                         checked: !shield.siteAllowed
                         onToggled: {
                             AdBlock.setSiteAllowed(shield.url, !shield.siteAllowed)

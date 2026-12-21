@@ -260,6 +260,16 @@ ColumnLayout {
                                 view.browser.openUrl(row.modelData.url)
                             }
                         }
+                        onActivated: {
+                            if (row.isFolder)
+                                view.openFolder(row.modelData.id)
+                            else
+                                view.browser.openUrl(row.modelData.url)
+                        }
+                        onMenuRequested: {
+                            const p = mapToItem(null, 24, height)
+                            view.showItemMenu(row.modelData, p.x, p.y)
+                        }
                     }
                     RowLayout {
                         anchors.fill: parent

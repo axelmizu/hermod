@@ -44,11 +44,12 @@ Item {
                     font.pixelSize: Theme.px(12)
                 }
             }
-            MouseArea {
+            Pressable {
+                name: "New tab"
                 id: newTabArea
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: sidebar.browser.newTab("")
+                onActivated: sidebar.browser.newTab("")
             }
         }
         IconButton {

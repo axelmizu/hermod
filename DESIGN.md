@@ -1432,3 +1432,64 @@ and prints its id, `check FILE.crx ID` checks one. For the whole thing, only on
 127.0.0.1: `HERMOD_EXTENSION_STORE` takes the update server's place and
 `HERMOD_LEAK_SERVER` (ending in `/range/`) Have I Been Pwned's. New steps:
 `extensions`, `passwordCheck`, `replaced`, `saveLogin`, `removeLogin`, `hasLogin`.
+
+## A welcome, the keyboard and screen readers, reporting a problem (0.3.4)
+
+### The welcome
+
+qml/Welcome.qml, on the new-tab page of the first window of a profile's first
+start. Six steps: hello; bring things over (each browser found, its bookmarks
+and history with Importer, then its passwords with Passwords, one button); open
+links with Hermod (left out when it already does); the search engine; the looks
+(tabs at the top or down the side, the bookmarks bar, dark mode for websites);
+and what's there but off until chosen (encrypted DNS, reading aloud, sync, Gná).
+
+- Every step can be skipped. The cross, Escape and "Not now" end it; "Show the
+  welcome again" in Settings → About starts it over.
+- The step reached is kept in the database's state table (`welcome`), so a
+  welcome left halfway, by quitting or by opening a page in its tab, comes back
+  at that step at the next start. Ended, it's `done`.
+- A profile that was used before 0.3.4 (the state table already says whether
+  the last run ended properly) never gets it by itself.
+- A Firefox locked with a Primary Password: its passwords are left for
+  Settings → Passwords → Import, which asks for it.
+- `HERMOD_TEST_WELCOME=skip` leaves it out, for tests in new profiles.
+
+### The keyboard and screen readers
+
+Qt Quick has no focus order or names for screen readers of its own: every
+control says what it is (`Accessible` role, name, state) and takes the keyboard
+focus. Shared pieces carry it, so the views stay as they were:
+
+- Btn, IconButton (named after its tip), ToggleSwitch, MenuRow, ChoiceRow (a
+  radio button), ToggleRow (a line with a switch) and Pressable, a MouseArea
+  for everything else that's clicked: Tab reaches it, Space or Enter presses
+  it, the context menu key or Shift+F10 opens its menu.
+- FocusRing draws the accent ring around the focused control, only after Tab,
+  F6, Up or Down (Backend.keyboardNavigation); a click hides it again.
+- Tabs: only the open one is a Tab stop, the arrow keys go to the others, Delete
+  closes one. F6 goes from the address bar to the page and back; Tab goes from
+  the toolbar into the page, through its links, and out again.
+- Menus and popups put the focus on their first line or control, and give it
+  back when closed with Escape. A side panel does the same, closes with Escape,
+  and scrolls to whatever has the focus.
+- Bars, warnings and notices that appear on their own are read out
+  (`Accessible.announce`, qml/Spoken.qml), and so are the suggestion or tab
+  picked with Up and Down in the address bar and tab search.
+
+Checked by reading the AT-SPI tree, what Orca reads, on a private accessibility
+bus: no control showing without a name, in a new tab, the welcome, Settings and
+the menu. Pages' own content is Chromium's and was accessible before.
+
+Not done: moving the split view's divider with the keyboard.
+
+### Reporting a problem
+
+"Report a problem…" in the menu and in Settings → About open a page in the side
+panel that shows what will be filled in: Hermod's, Qt's and the engine's
+versions, the system and the desktop (Backend.problemDetails), nothing about
+the person or the pages open. "Write the report on GitHub" opens GitHub's form
+for a new report on axelmizu/hermod (.github/ISSUE_TEMPLATE/problem.yml) in a
+tab, with that filled in. The person writes the rest and sends it there, with
+their own GitHub account; reports there are public. Nothing is sent by Hermod.
+

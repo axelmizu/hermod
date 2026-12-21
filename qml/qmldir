@@ -52,6 +52,14 @@ ProfilesView 1.0 ProfilesView.qml
 SiteAppBar 1.0 SiteAppBar.qml
 SiteAppsView 1.0 SiteAppsView.qml
 SyncView 1.0 SyncView.qml
+ReportView 1.0 ReportView.qml
+FocusRing 1.0 FocusRing.qml
+Pressable 1.0 Pressable.qml
+PopupFocus 1.0 PopupFocus.qml
+Spoken 1.0 Spoken.qml
+ChoiceRow 1.0 ChoiceRow.qml
+ToggleRow 1.0 ToggleRow.qml
+Welcome 1.0 Welcome.qml
 ShareBar 1.0 ShareBar.qml
 ShareStrip 1.0 ShareStrip.qml
 GnaView 1.0 GnaView.qml

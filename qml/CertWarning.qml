@@ -47,6 +47,7 @@ Rectangle {
 
             Icon { name: "shield"; size: 46; strokeWidth: 1.6; color: Theme.danger }
             Text {
+                id: spokenText
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: "This connection isn't private"
@@ -97,4 +98,6 @@ Rectangle {
             }
         }
     }
+
+    Spoken { text: spokenText.text }
 }

@@ -1026,6 +1026,7 @@ Item {
         anchors.fill: parent
         visible: tab.isNewTab
         browser: tab.browser
+        welcome: !!tab.browser && tab.browser.app.welcomeTab === tab
     }
 
     // Its video is in the little window.

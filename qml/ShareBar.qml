@@ -79,7 +79,7 @@ Rectangle {
             color: Theme.text
             font.pixelSize: Theme.px(13)
         }
-        MouseArea { id: sourceArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: source.clicked() }
+        Pressable { id: sourceArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onActivated: source.clicked(); name: source.text }
     }
 
     visible: active
@@ -111,6 +111,7 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 3
                 Text {
+                    id: spokenText
                     Layout.fillWidth: true
                     text: "<b>" + bar.site + "</b> wants to see your screen"
                     textFormat: Text.StyledText
@@ -174,4 +175,6 @@ Rectangle {
             Btn { visible: ScreenShare.desktopAsks && bar.looked && bar.screens; text: bar.narrow ? "Screen" : "The whole screen"; onClicked: bar.answer("screen", 0) }
         }
     }
+
+    Spoken { text: spokenText.text }
 }

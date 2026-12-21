@@ -11,6 +11,8 @@ Flickable {
     property var browser
     property bool vertical: false
     property bool narrow: false
+    // A tab chosen with the arrow keys takes the keyboard focus (TabChip).
+    property bool keyMove: false
     // How far the tabs may spread, in the title bar.
     property real room: 0
 
@@ -136,6 +138,16 @@ Flickable {
                         onDropped: function (dx, dy) { strip.dropped(cell.index, dx, dy) }
                         onMenuRequested: function (x, y) { strip.browser.showTabMenu(tab, x, y) }
                         onHoverChanged: function (on) { strip.browser.tabHover(tab, this, on) }
+                        onStepRequested: function (by) {
+                            strip.keyMove = true
+                            strip.browser.cycleTab(by)
+                        }
+                        onCurrentChanged: {
+                            if (current && strip.keyMove) {
+                                strip.keyMove = false
+                                forceActiveFocus(Qt.TabFocusReason)
+                            }
+                        }
                     }
                 }
                 Component {

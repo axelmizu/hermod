@@ -145,65 +145,11 @@ Flickable {
             }
         }
     }
-    component Choice: Rectangle {
-        id: choice
-        property string text
-        property string about
-        property bool selected: false
-        signal picked()
-        Layout.fillWidth: true
-        implicitHeight: choiceWords.implicitHeight + 16
-        radius: 8
-        color: choiceArea.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
-        Rectangle {
-            id: mark
-            x: 8
-            y: 9
-            width: 16
-            height: 16
-            radius: 8
-            color: "transparent"
-            border.width: 2
-            border.color: choice.selected ? Theme.accent : Theme.subtext
-            Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: Theme.accent; visible: choice.selected }
-        }
-        ColumnLayout {
-            id: choiceWords
-            anchors.left: mark.right
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: 10
-            anchors.rightMargin: 8
-            spacing: 2
-            Text { Layout.fillWidth: true; text: choice.text; color: Theme.text; font.pixelSize: Theme.px(13) }
-            Note { text: choice.about }
-        }
-        MouseArea { id: choiceArea; anchors.fill: parent; hoverEnabled: true; onClicked: choice.picked() }
-    }
-    component Toggle: Rectangle {
-        id: toggle
+    component Choice: ChoiceRow {}
+    component Toggle: ToggleRow {
         property string what
-        property string text
-        Layout.fillWidth: true
-        implicitHeight: 34
-        radius: 8
-        color: toggleArea.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
-        Text {
-            anchors.left: parent.left
-            anchors.leftMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            text: toggle.text
-            color: Theme.text
-            font.pixelSize: Theme.px(13)
-        }
-        MouseArea { id: toggleArea; anchors.fill: parent; hoverEnabled: true; onClicked: Sync.want(toggle.what, !view.info[toggle.what]) }
-        ToggleSwitch {
-            anchors.right: parent.right
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            checked: view.info[toggle.what] === true
-            onToggled: Sync.want(toggle.what, !view.info[toggle.what])
-        }
+        checked: view.info[what] === true
+        onToggled: Sync.want(what, !view.info[what])
     }
 
     clip: true
@@ -384,12 +330,14 @@ Flickable {
                 implicitHeight: rowColumn.implicitHeight + 14
                 radius: 8
                 color: opened || rowArea.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
-                MouseArea {
+                Pressable {
+                    name: row.modelData.name
+                    description: row.opened ? "Open" : "Closed"
                     id: rowArea
                     width: parent.width
                     height: rowHead.height + 14
                     hoverEnabled: true
-                    onClicked: view.openId = row.opened ? "" : row.modelData.id
+                    onActivated: view.openId = row.opened ? "" : row.modelData.id
                 }
                 ColumnLayout {
                     id: rowColumn
@@ -446,12 +394,13 @@ Flickable {
                                 color: Theme.text
                                 font.pixelSize: Theme.px(12)
                             }
-                            MouseArea {
+                            Pressable {
+                                name: "Open " + (tabRow.modelData.title || tabRow.modelData.url) + " here"
                                 id: tabArea
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: view.browser.openInNewTab(tabRow.modelData.url)
+                                onActivated: view.browser.openInNewTab(tabRow.modelData.url)
                             }
                             Tip { shown: tabArea.containsMouse; text: tabRow.modelData.url }
                         }
@@ -510,6 +459,7 @@ Flickable {
             }
             MouseArea { id: passwordsArea; anchors.fill: parent; hoverEnabled: true; onClicked: parent.pick() }
             ToggleSwitch {
+                name: "Saved passwords"
                 anchors.right: parent.right
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter

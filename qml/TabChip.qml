@@ -24,6 +24,8 @@ Rectangle {
     signal draggedTo(real x, real y)
     // Right-click, at x, y in the window.
     signal menuRequested(real x, real y)
+    // Left or Right (Up or Down down the side) with the keyboard focus on it.
+    signal stepRequested(int by)
     // A pinned tab shows only the site's icon.
     readonly property bool pinned: tab ? tab.pinned : false
     // Down the sidebar (narrow: icons only), and its group's colour.
@@ -49,6 +51,35 @@ Rectangle {
 
     height: 32
     radius: 9
+
+    // Only the open tab is a Tab stop; the arrow keys go to the others.
+    activeFocusOnTab: current
+    Accessible.role: Accessible.PageTab
+    Accessible.name: !tab ? "" : (tab.isNewTab ? "New tab" : tab.title || Backend.displayUrl(tab.url))
+                     + (pinned ? ", pinned" : "") + (tab.asleep ? ", sleeping" : "")
+                     + (tab.sharing ? ", sharing your screen" : "") + (tab.muted ? ", muted" : view && view.recentlyAudible ? ", playing sound" : "")
+    Accessible.selected: current
+    Accessible.selectable: true
+    Accessible.onPressAction: activated()
+    Keys.onSpacePressed: activated()
+    Keys.onReturnPressed: activated()
+    Keys.onEnterPressed: activated()
+    Keys.onDeletePressed: if (!pinned) closeRequested()
+    Keys.onLeftPressed: if (!vertical) stepRequested(-1)
+    Keys.onRightPressed: if (!vertical) stepRequested(1)
+    Keys.onUpPressed: if (vertical) stepRequested(-1)
+    Keys.onDownPressed: if (vertical) stepRequested(1)
+    Keys.onMenuPressed: openMenuHere()
+    Keys.onPressed: function (event) {
+        if (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) {
+            openMenuHere()
+            event.accepted = true
+        }
+    }
+    function openMenuHere() {
+        const at = mapToItem(null, width / 2, height)
+        menuRequested(at.x, at.y)
+    }
     color: current ? Theme.raised : beside ? Theme.alpha(Theme.raised, 0.6) : area.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
     border.width: current || beside ? 1 : 0
     border.color: Theme.alpha(Theme.border, 0.9)
@@ -184,6 +215,7 @@ Rectangle {
             iconSize: 13
             iconColor: Theme.subtext
             tip: chip.tab && chip.tab.muted ? "Turn the sound on" : "Mute this tab"
+            activeFocusOnTab: chip.current
             onClicked: chip.tab.muted = !chip.tab.muted
         }
 
@@ -210,7 +242,9 @@ Rectangle {
             iconColor: Theme.subtext
             opacity: chip.current || area.containsMouse || hovered ? 1 : 0
             tip: "Close tab (Ctrl+W)"
+            activeFocusOnTab: chip.current
             onClicked: chip.closeRequested()
         }
     }
+    FocusRing {}
 }

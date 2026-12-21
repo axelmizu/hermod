@@ -24,6 +24,9 @@ class Backend : public QObject
     Q_PROPERTY(QString downloadsDir READ downloadsDir CONSTANT)
     Q_PROPERTY(QString screenshotPath READ screenshotPath CONSTANT)
     Q_PROPERTY(QString screenshotPanel READ screenshotPanel CONSTANT)
+    // True after Tab, F6, Up or Down is pressed, false after a click or
+    // touch: focus rings show only for people moving around with the keyboard.
+    Q_PROPERTY(bool keyboardNavigation READ keyboardNavigation NOTIFY keyboardNavigationChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -32,6 +35,12 @@ public:
     QVariantMap wallpaper() const;
     QString version() const;
     QString downloadsDir() const;
+    bool keyboardNavigation() const { return m_keyboardNavigation; }
+    // For a problem report: Hermod's, Qt's and the engine's versions, the
+    // system and the desktop, one per line. Nothing about the person.
+    Q_INVOKABLE QString problemDetails() const;
+    // GitHub's page for a new report on Hermod, with problemDetails filled in.
+    Q_INVOKABLE QString problemReportUrl() const;
     // For checking the look without a screen: HERMOD_SCREENSHOT=file.png
     // saves the first window and quits; HERMOD_SCREENSHOT_PANEL opens a
     // panel (history, bookmarks, downloads, settings or menu) first, or
@@ -48,6 +57,8 @@ public:
     Q_INVOKABLE int screenshotTab() const;
     Q_INVOKABLE QStringList testGrants() const;
     Q_INVOKABLE QString importAtStartup() const;
+    // HERMOD_TEST_WELCOME=skip: no welcome on a new profile.
+    Q_INVOKABLE QString testWelcome() const;
     // HERMOD_TEST_STEPS="ms:action:argument;...": things the first window
     // does that many ms after it opens (zoom:1, printPage, moveCurrentTab:1,
     // selectTab:2, click:x,y, drag:x1,y1,x2,y2, ...) as [{ at, action, argument }].
@@ -132,6 +143,7 @@ signals:
     // its WebEngineView, which gets it right after this.
     void pagePressed(QObject *view);
     void osSettingsChanged();
+    void keyboardNavigationChanged();
     void wallpaperChanged();
     void storeDownloadFinished(const QString &storeId, const QString &path, const QString &error);
     // From a second start: open these URLs. mode is "tab",
@@ -146,6 +158,7 @@ private:
     void updateWallpaper();
 
     QString m_path;
+    bool m_keyboardNavigation = false;
     QFileSystemWatcher m_watcher;
     QVariantMap m_os;
     QStringList m_wallpaperFolders; // wallpaper_folder may repeat

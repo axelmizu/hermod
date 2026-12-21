@@ -40,6 +40,7 @@ Rectangle {
 
             Icon { name: "lock"; size: 46; strokeWidth: 1.6; color: Theme.warning }
             Text {
+                id: spokenText
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: "This site doesn't offer a secure connection"
@@ -95,4 +96,6 @@ Rectangle {
             }
         }
     }
+
+    Spoken { text: spokenText.text }
 }

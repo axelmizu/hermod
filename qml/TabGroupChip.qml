@@ -29,6 +29,25 @@ Rectangle {
 
     height: vertical ? 28 : 24
     radius: 8
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: "Tab group " + (group && group.name !== "" ? group.name : label) + ", " + count + (count === 1 ? " tab" : " tabs")
+                     + (group && group.collapsed ? ", folded" : "")
+    Accessible.onPressAction: toggled()
+    Keys.onSpacePressed: toggled()
+    Keys.onReturnPressed: toggled()
+    Keys.onEnterPressed: toggled()
+    Keys.onMenuPressed: openMenuHere()
+    Keys.onPressed: function (event) {
+        if (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) {
+            openMenuHere()
+            event.accepted = true
+        }
+    }
+    function openMenuHere() {
+        const at = mapToItem(null, width / 2, height)
+        menuRequested(at.x, at.y)
+    }
     color: vertical ? (area.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent")
                     : Theme.alpha(tint, area.containsMouse ? 0.95 : 0.8)
 
@@ -126,4 +145,5 @@ Rectangle {
             color: Theme.subtext
         }
     }
+    FocusRing {}
 }

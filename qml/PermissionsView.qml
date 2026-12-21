@@ -131,6 +131,7 @@ Flickable {
                             }
                         }
                         ToggleSwitch {
+                            name: view.label(row.modelData.permissionType) + " for " + row.modelData.origin
                             checked: row.allowed
                             onToggled: {
                                 const p = view.profile.queryPermission(row.modelData.origin, row.modelData.permissionType)
