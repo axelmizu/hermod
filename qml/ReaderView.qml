@@ -115,11 +115,12 @@ Rectangle {
             size: 15
             color: Theme.text
         }
-        MouseArea {
+        Pressable {
+            name: button.tip || button.label
             id: area
             anchors.fill: parent
             hoverEnabled: true
-            onClicked: button.clicked()
+            onActivated: button.clicked()
         }
         Tip { text: button.tip; shown: area.containsMouse }
     }

@@ -601,6 +601,7 @@ Item {
                     font.pixelSize: Theme.px(13)
                 }
                 ToggleSwitch {
+                    name: "Let phones connect"
                     checked: Gna.on
                     onToggled: Gna.on = !Gna.on
                 }

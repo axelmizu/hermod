@@ -74,18 +74,23 @@ ColumnLayout {
             radius: 8
             color: rowArea.containsMouse || readButton.hovered || moreButton.hovered ? Theme.alpha(Theme.text, 0.06) : "transparent"
 
-            MouseArea {
+            Pressable {
                 id: rowArea
-                anchors.fill: parent
-                hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                name: row.modelData.title || row.modelData.url
+                description: Backend.displayUrl(row.modelData.url)
                 onClicked: function (mouse) {
                     if (mouse.button === Qt.RightButton) {
                         const p = mapToItem(null, mouse.x, mouse.y)
                         view.showItemMenu(row.modelData, p.x, p.y)
-                    } else {
-                        view.open(row.modelData, mouse.button === Qt.MiddleButton)
+                    } else if (mouse.button === Qt.MiddleButton) {
+                        view.open(row.modelData, true)
                     }
+                }
+                onActivated: view.open(row.modelData, false)
+                onMenuRequested: {
+                    const p = mapToItem(null, 24, height)
+                    view.showItemMenu(row.modelData, p.x, p.y)
                 }
             }
             RowLayout {

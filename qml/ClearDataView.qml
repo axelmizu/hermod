@@ -51,15 +51,19 @@ Flickable {
                 font.pixelSize: Theme.px(11)
             }
         }
-        MouseArea {
+        Pressable {
             id: kindArea
-            anchors.fill: parent
-            hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: kind.clicked()
+            role: Accessible.CheckBox
+            checkable: true
+            checked: view.chosen[kind.what] === true
+            name: kind.text
+            description: kind.about
+            onActivated: kind.clicked()
         }
         ToggleSwitch {
             id: mark
+            focusable: false
             anchors.right: parent.right
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter

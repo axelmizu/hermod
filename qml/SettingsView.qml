@@ -17,92 +17,8 @@ Flickable {
         font.capitalization: Font.AllUppercase
         font.letterSpacing: 1
     }
-    component Choice: Rectangle {
-        id: choice
-        property string text
-        property bool selected: false
-        signal picked()
-        Layout.fillWidth: true
-        implicitHeight: 34
-        radius: 8
-        color: choiceArea.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            spacing: 10
-            Rectangle {
-                implicitWidth: 16
-                implicitHeight: 16
-                radius: 8
-                color: "transparent"
-                border.width: 2
-                border.color: choice.selected ? Theme.accent : Theme.subtext
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 8
-                    height: 8
-                    radius: 4
-                    color: Theme.accent
-                    visible: choice.selected
-                }
-            }
-            Text {
-                Layout.fillWidth: true
-                text: choice.text
-                color: Theme.text
-                font.pixelSize: Theme.px(13)
-            }
-        }
-        MouseArea {
-            id: choiceArea
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: choice.picked()
-        }
-    }
-    component Toggle: Rectangle {
-        id: toggle
-        property string text
-        property bool checked: false
-        signal toggled()
-        Layout.fillWidth: true
-        implicitHeight: 36
-        radius: 8
-        color: toggleArea.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
-        opacity: enabled ? 1 : 0.5
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            Text {
-                Layout.fillWidth: true
-                text: toggle.text
-                color: Theme.text
-                font.pixelSize: Theme.px(13)
-            }
-            Rectangle {
-                implicitWidth: 36
-                implicitHeight: 20
-                radius: 10
-                color: toggle.checked ? Theme.accent : Theme.alpha(Theme.text, 0.18)
-                Rectangle {
-                    width: 16
-                    height: 16
-                    radius: 8
-                    y: 2
-                    x: toggle.checked ? parent.width - width - 2 : 2
-                    color: toggle.checked ? Theme.accentInk : Theme.text
-                    Behavior on x { NumberAnimation { duration: Theme.animFast } }
-                }
-            }
-        }
-        MouseArea {
-            id: toggleArea
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: toggle.toggled()
-        }
-    }
+    component Choice: ChoiceRow {}
+    component Toggle: ToggleRow {}
 
     // Spell checking: the languages ticked (none ticked yet: the system's).
     readonly property var spellChosen: {
@@ -146,6 +62,25 @@ Flickable {
         Speech.refresh()
         if (Prefs.values.secureDns !== "")
             browser.app.checkSecureDns()
+        Qt.callLater(revealSection)
+    }
+    // BrowserWindow.openSettings(name): scrolled to the item of that objectName.
+    function revealSection() {
+        const name = browser.settingsSection
+        if (name === "")
+            return
+        browser.settingsSection = ""
+        const item = column.children.find(c => c.objectName === name)
+        if (!item)
+            return
+        contentY = Math.max(0, Math.min(contentHeight - height, item.y - 8))
+        const first = item.nextItemInFocusChain(true)
+        if (first)
+            first.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    Connections {
+        target: view.browser
+        function onSettingsSectionChanged() { if (view.browser.settingsSection !== "") Qt.callLater(view.revealSection) }
     }
 
     clip: true
@@ -645,6 +580,7 @@ Flickable {
             font.pixelSize: Theme.px(12)
         }
         Text {
+            objectName: "dns"
             Layout.fillWidth: true
             Layout.leftMargin: 8
             Layout.topMargin: 6
@@ -815,7 +751,7 @@ Flickable {
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 8
-            Layout.bottomMargin: 12
+            Layout.bottomMargin: 4
             spacing: 14
             Text {
                 text: "ᚼ"
@@ -838,6 +774,20 @@ Flickable {
                     color: Theme.subtext
                     font.pixelSize: Theme.px(12)
                 }
+            }
+        }
+        RowLayout {
+            Layout.leftMargin: 8
+            Layout.bottomMargin: 12
+            spacing: 8
+            Btn {
+                text: "Show the welcome again"
+                visible: view.browser.ordinary
+                onClicked: view.browser.app.showWelcome(view.browser)
+            }
+            Btn {
+                text: "Report a problem…"
+                onClicked: view.browser.panelPage = "report"
             }
         }
     }

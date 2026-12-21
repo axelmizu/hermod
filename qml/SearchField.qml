@@ -50,6 +50,8 @@ Rectangle {
             selectedTextColor: Theme.text
             selectByMouse: true
             font.pixelSize: Theme.px(field.fontSize)
+            activeFocusOnTab: true
+            Accessible.name: field.placeholder
             onAccepted: field.accepted()
             onTextEdited: field.edited()
             Keys.onEscapePressed: function (event) {
@@ -74,6 +76,7 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
                 visible: input.text === ""
                 text: field.placeholder
+                Accessible.ignored: true
                 color: Theme.subtext
                 elide: Text.ElideRight
                 font: input.font

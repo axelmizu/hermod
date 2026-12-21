@@ -70,6 +70,7 @@ Flickable {
                 }
             }
             ToggleSwitch {
+                name: "Ad blocking"
                 checked: AdBlock.enabled
                 onToggled: AdBlock.enabled = !AdBlock.enabled
             }
@@ -89,11 +90,13 @@ Flickable {
                 implicitHeight: listRow.implicitHeight + 16
                 radius: 8
                 color: listArea.containsMouse ? Theme.alpha(Theme.text, 0.05) : "transparent"
-                MouseArea {
+                Pressable {
                     id: listArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: AdBlock.setListEnabled(modelData.id, !modelData.enabled)
+                    role: Accessible.CheckBox
+                    checkable: true
+                    checked: modelData.enabled
+                    name: modelData.name || modelData.id
+                    onActivated: AdBlock.setListEnabled(modelData.id, !modelData.enabled)
                 }
                 RowLayout {
                     id: listRow
@@ -122,6 +125,7 @@ Flickable {
                         }
                     }
                     ToggleSwitch {
+                        focusable: false
                         checked: modelData.enabled
                         onToggled: AdBlock.setListEnabled(modelData.id, !modelData.enabled)
                     }

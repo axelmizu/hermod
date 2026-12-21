@@ -97,10 +97,14 @@ Popup {
                         radius: 7
                         color: Theme.groupColor(modelData)
                     }
-                    MouseArea {
+                    Pressable {
+                        role: Accessible.RadioButton
+                        checkable: true
+                        checked: !!editor.group && editor.group.color === modelData
+                        name: modelData
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: editor.browser.changeGroup(editor.groupId, { color: modelData })
+                        onActivated: editor.browser.changeGroup(editor.groupId, { color: modelData })
                     }
                 }
             }

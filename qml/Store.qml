@@ -174,6 +174,16 @@ QtObject {
         return crashed
     }
     function endRun() { _setState("running", "0") }
+    // The welcome (Welcome.qml): "" on a profile that's never been started,
+    // the step it was left at, or "done". Called before startRun.
+    function welcomeStep() {
+        const step = _state("welcome")
+        if (step !== "")
+            return step
+        // A profile in use before the welcome existed doesn't get it.
+        return _state("running") === "" ? "hello" : "done"
+    }
+    function setWelcomeStep(step) { _setState("welcome", step) }
 
     function db() { return _db }
 

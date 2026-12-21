@@ -43,6 +43,7 @@ IconButton {
 
     Popup {
         id: popup
+        property PopupFocus popupFocus: PopupFocus { popup: popup }
         y: button.height + 6
         x: button.width - width
         width: 330
@@ -148,6 +149,7 @@ IconButton {
                             font.pixelSize: Theme.px(13)
                         }
                         ToggleSwitch {
+                            name: choice.modelData.text + Translator.name(choices.language)
                             checked: Prefs.listed(choice.modelData.list, choices.language)
                             onToggled: {
                                 const on = !checked

@@ -10,6 +10,8 @@ Item {
 
     property var browser
     property var tiles: []
+    // The welcome shows here instead of the search box and sites.
+    property bool welcome: false
     readonly property bool isPrivate: browser ? browser.privateMode : false
 
     function refresh() {
@@ -87,7 +89,17 @@ Item {
         }
     }
 
+    Loader {
+        anchors.fill: parent
+        active: page.welcome
+        sourceComponent: Welcome {
+            browser: page.browser
+            Component.onCompleted: begin(Store.welcomeStep())
+        }
+    }
+
     ColumnLayout {
+        visible: !page.welcome
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.max(24, parent.height * 0.18)
         width: Math.min(620, parent.width - 48)
@@ -174,17 +186,16 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.px(11)
                     }
-                    MouseArea {
+                    Pressable {
                         id: tileArea
-                        anchors.fill: parent
-                        hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                        name: modelData.title || Backend.host(modelData.url)
+                        description: Backend.displayUrl(modelData.url)
                         onClicked: function (mouse) {
                             if (mouse.button === Qt.MiddleButton)
                                 page.browser.openInNewTab(modelData.url, true)
-                            else
-                                page.browser.openUrl(modelData.url)
                         }
+                        onActivated: page.browser.openUrl(modelData.url)
                     }
                     Tip { text: modelData.url; shown: tileArea.containsMouse }
                 }

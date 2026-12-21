@@ -91,6 +91,7 @@ ColumnLayout {
                 font.weight: Font.DemiBold
             }
             ToggleSwitch {
+                name: "Keep extensions up to date"
                 checked: Prefs.values.updateExtensions
                 onToggled: Prefs.values.updateExtensions = !Prefs.values.updateExtensions
             }
@@ -189,6 +190,7 @@ ColumnLayout {
                         }
                     }
                     ToggleSwitch {
+                        name: modelData.name
                         checked: modelData.enabled
                         onToggled: view.app.setExtensionEnabled(modelData, !modelData.enabled)
                     }

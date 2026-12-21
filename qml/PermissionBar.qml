@@ -66,6 +66,7 @@ Rectangle {
 
         Icon { name: "shield"; size: 18; color: Theme.accent }
         Text {
+            id: spokenText
             Layout.fillWidth: true
             text: bar.active ? "<b>" + Backend.host(bar.queue[0].origin.toString()) + "</b> wants to " + bar.what(bar.queue[0]) : ""
             textFormat: Text.StyledText
@@ -81,4 +82,6 @@ Rectangle {
             Btn { text: "Allow"; primary: true; onClicked: bar.answer(true) }
         }
     }
+
+    Spoken { text: spokenText.text }
 }

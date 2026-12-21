@@ -13,6 +13,12 @@ Popup {
     property var browser
     property var entries: []
     property int highlighted: 0
+    // A screen reader hears the tab picked with Up and Down.
+    onHighlightedChanged: {
+        const e = matches[highlighted]
+        if (e && opened)
+            Accessible.announce(e.title + (e.url ? ", " + e.url : ""))
+    }
     readonly property var matches: {
         const words = field.text.toLowerCase().split(/\s+/).filter(w => w !== "")
         return entries.filter(e => {

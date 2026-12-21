@@ -27,6 +27,7 @@ Rectangle {
         anchors.rightMargin: 8
         spacing: 4
         Text {
+            id: chosenText
             Layout.fillWidth: true
             elide: Text.ElideRight
             text: picker.code !== "" ? (picker.languages.find(l => l.code === picker.code) || { name: Translator.name(picker.code) }).name : picker.automatic || picker.placeholder
@@ -35,11 +36,14 @@ Rectangle {
         }
         Icon { name: "down"; size: 12; color: Theme.subtext }
     }
-    MouseArea {
+    Pressable {
+        role: Accessible.ComboBox
         id: area
+        name: chosenText.text
+        description: "Language"
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: list.opened ? list.close() : list.open()
+        onActivated: list.opened ? list.close() : list.open()
     }
 
     Controls.Popup {
@@ -103,11 +107,13 @@ Rectangle {
                         // Already here: works without fetching anything.
                         Icon { visible: row.modelData.installed > 0; name: "check"; size: 12; color: Theme.subtext }
                     }
-                    MouseArea {
+                    Pressable {
+                        name: row.modelData.name
+                        selected: row.modelData.code === picker.code
                         id: rowArea
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: list.choose(row.modelData.code)
+                        onActivated: list.choose(row.modelData.code)
                     }
                 }
             }

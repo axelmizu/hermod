@@ -22,6 +22,7 @@ Popup {
     }
 
     function run(fn) {
+        focusBefore = null
         close()
         fn()
     }
@@ -36,10 +37,43 @@ Popup {
     }
 
     height: Math.min(implicitHeight, (browser ? browser.height : 800) - 100)
-    onOpened: rows.contentY = 0
+    // Opened from the keyboard or not, the first line takes the focus, so
+    // Up, Down, Enter and Escape work; closed, the focus goes back.
+    focus: true
+    property Item focusBefore: null
+    onAboutToShow: focusBefore = browser ? browser.activeFocusItem : null
+    onOpened: {
+        rows.contentY = 0
+        const first = column.children.find(c => c.visible && c.enabled && c.activeFocusOnTab)
+        if (first)
+            first.forceActiveFocus(Qt.PopupFocusReason)
+    }
+    // Closed with Escape or a click outside (run() forgets focusBefore).
+    onClosed: {
+        if (focusBefore && focusBefore.visible)
+            focusBefore.forceActiveFocus(Qt.PopupFocusReason)
+        focusBefore = null
+    }
+
+    // Up and Down past the edge scroll the menu along.
+    Connections {
+        target: menu.browser
+        enabled: menu.opened
+        function onActiveFocusItemChanged() {
+            const item = menu.browser.activeFocusItem
+            if (!item || item.parent !== column)
+                return
+            if (item.y < rows.contentY)
+                rows.contentY = item.y
+            else if (item.y + item.height > rows.contentY + rows.height)
+                rows.contentY = Math.min(rows.contentHeight - rows.height, item.y + item.height - rows.height)
+        }
+    }
 
     contentItem: Flickable {
         id: rows
+        Accessible.role: Accessible.PopupMenu
+        Accessible.name: "Hermod menu"
         implicitHeight: column.implicitHeight
         contentHeight: column.implicitHeight
         clip: true
@@ -100,6 +134,7 @@ Popup {
                     font.pixelSize: Theme.px(13)
                 }
                 ToggleSwitch {
+                    name: "Dark mode on this site"
                     checked: menu.tab ? menu.tab.darkMode : false
                     onToggled: menu.browser.toggleSiteDark()
                 }
@@ -130,6 +165,7 @@ Popup {
             MenuRow { Layout.fillWidth: true; icon: "puzzle"; text: "Extensions"; shortcut: "Ctrl+Shift+E"; onTriggered: menu.run(() => menu.browser.togglePanel("extensions")) }
             MenuRow { Layout.fillWidth: true; visible: menu.browser ? !menu.browser.privateMode : false; icon: "external"; text: "Chrome Web Store"; onTriggered: menu.run(() => menu.browser.newTab(menu.browser.app.chromeWebStoreUrl)) }
             MenuRow { Layout.fillWidth: true; icon: "sliders"; text: "Settings"; shortcut: "Ctrl+,"; onTriggered: menu.run(() => menu.browser.togglePanel("settings")) }
+            MenuRow { Layout.fillWidth: true; icon: "warning"; text: "Report a problem…"; onTriggered: menu.run(() => menu.browser.togglePanel("report")) }
         }
     }
 }

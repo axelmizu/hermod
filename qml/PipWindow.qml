@@ -192,8 +192,6 @@ Window {
                 height: 30
                 radius: width / 2
                 color: area.pressed ? "#59FFFFFF" : area.containsMouse ? "#33FFFFFF" : "transparent"
-                Accessible.role: Accessible.Button
-                Accessible.name: tip
                 Icon {
                     anchors.centerIn: parent
                     name: button.icon
@@ -201,11 +199,10 @@ Window {
                     filled: button.filled
                     color: "#FFFFFF"
                 }
-                MouseArea {
+                Pressable {
                     id: area
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: button.clicked()
+                    name: button.tip
+                    onActivated: button.clicked()
                 }
             }
 

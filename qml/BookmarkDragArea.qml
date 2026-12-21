@@ -18,6 +18,30 @@ MouseArea {
     // The bar and panel scroll with the wheel; a pull moves the item.
     preventStealing: true
 
+    // From the keyboard or a screen reader: what a left click does, and what
+    // a right click opens (the context menu key or Shift+F10).
+    signal activated()
+    signal menuRequested()
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: !item ? "" : item.kind === "folder" ? "Folder " + item.name : (item.title || Backend.host(item.url))
+    Accessible.description: item && item.kind !== "folder" ? Backend.displayUrl(item.url) : ""
+    Accessible.onPressAction: activated()
+    Keys.onSpacePressed: activated()
+    Keys.onReturnPressed: activated()
+    Keys.onEnterPressed: activated()
+    Keys.onMenuPressed: menuRequested()
+    Keys.onPressed: function (event) {
+        if (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) {
+            menuRequested()
+            event.accepted = true
+        }
+    }
+    FocusRing {
+        target: area
+        cornerRadius: area.parent && area.parent.radius !== undefined ? area.parent.radius : 5
+    }
+
     onPressed: function (mouse) {
         pressedAt = Qt.point(mouse.x, mouse.y)
         dragged = false

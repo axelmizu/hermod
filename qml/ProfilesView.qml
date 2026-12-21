@@ -77,10 +77,14 @@ Flickable {
                     radius: 8
                     color: Theme.groupColor(modelData)
                 }
-                MouseArea {
+                Pressable {
+                    role: Accessible.RadioButton
+                    checkable: true
+                    checked: colors.chosen === modelData
+                    name: modelData
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: colors.picked(modelData)
+                    onActivated: colors.picked(modelData)
                 }
             }
         }
@@ -119,12 +123,14 @@ Flickable {
                 implicitHeight: rowColumn.implicitHeight + 14
                 radius: 8
                 color: opened || rowArea.containsMouse ? Theme.alpha(Theme.text, 0.06) : "transparent"
-                MouseArea {
+                Pressable {
+                    name: row.modelData.name
+                    description: row.opened ? "Open" : "Closed"
                     id: rowArea
                     width: parent.width
                     height: 46
                     hoverEnabled: true
-                    onClicked: {
+                    onActivated: {
                         view.problem = ""
                         view.openId = row.opened ? "none" : row.modelData.id
                     }

@@ -54,6 +54,7 @@ Rectangle {
             spacing: 8
             Icon { name: "key"; size: 16; color: Theme.accent }
             Text {
+                id: spokenText
                 Layout.fillWidth: true
                 text: "A strong password"
                 elide: Text.ElideRight
@@ -110,4 +111,6 @@ Rectangle {
             Btn { text: "Choose my own"; onClicked: card.declined() }
         }
     }
+
+    Spoken { text: spokenText.text }
 }

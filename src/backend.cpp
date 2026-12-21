@@ -35,6 +35,7 @@ Q_GUI_EXPORT void qt_handleKeyEvent(QWindow *window, QEvent::Type type, int key,
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QStyleHints>
+#include <QSysInfo>
 #include <QUrl>
 #include <QtWebEngineCore/QWebEngineCookieStore>
 #include <QtWebEngineCore/qtwebenginecoreglobal.h>
@@ -127,6 +128,28 @@ QVariantMap Backend::wallpaper() const
 QString Backend::version() const
 {
     return QStringLiteral(HERMOD_VERSION);
+}
+
+QString Backend::problemDetails() const
+{
+    const QString platform = QGuiApplication::platformName();
+    const QString session = platform.startsWith(QLatin1String("wayland")) ? QStringLiteral("Wayland")
+            : platform == QLatin1String("xcb") ? QStringLiteral("X11") : platform;
+    const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP").replace(QLatin1Char(':'), QLatin1String(", "));
+    return QStringLiteral("Hermod %1\nQt %2, Qt WebEngine %3 (Chromium %4)\n%5 (Linux %6, %7)\nDesktop: %8")
+            .arg(version(), QString::fromLatin1(qVersion()), QString::fromLatin1(qWebEngineVersion()),
+                 QString::fromLatin1(qWebEngineChromiumVersion()), QSysInfo::prettyProductName(),
+                 QSysInfo::kernelVersion(), QSysInfo::currentCpuArchitecture(),
+                 (desktop.isEmpty() ? QStringLiteral("unknown") : desktop) + QStringLiteral(", ") + session);
+}
+
+QString Backend::problemReportUrl() const
+{
+    QUrl url(QStringLiteral("https://github.com/axelmizu/hermod/issues/new"));
+    url.setQuery(QStringLiteral("template=problem.yml&system=")
+                         + QString::fromLatin1(QUrl::toPercentEncoding(problemDetails())),
+                 QUrl::StrictMode);
+    return url.toString(QUrl::FullyEncoded);
 }
 
 QString Backend::downloadsDir() const
@@ -232,6 +255,11 @@ QStringList Backend::testGrants() const
     return qEnvironmentVariable("HERMOD_TEST_GRANT").split(QLatin1Char(','), Qt::SkipEmptyParts);
 }
 
+QString Backend::testWelcome() const
+{
+    return qEnvironmentVariable("HERMOD_TEST_WELCOME");
+}
+
 QString Backend::importAtStartup() const
 {
     return qEnvironmentVariable("HERMOD_IMPORT");
@@ -316,6 +344,17 @@ void Backend::pressForPage(QObject *view) const
 bool Backend::eventFilter(QObject *object, QEvent *event)
 {
     const auto type = event->type();
+    if (type == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        if ((key == Qt::Key_Tab || key == Qt::Key_Backtab || key == Qt::Key_F6 || key == Qt::Key_Up || key == Qt::Key_Down)
+            && !m_keyboardNavigation) {
+            m_keyboardNavigation = true;
+            emit keyboardNavigationChanged();
+        }
+    } else if ((type == QEvent::MouseButtonPress || type == QEvent::TouchBegin) && m_keyboardNavigation) {
+        m_keyboardNavigation = false;
+        emit keyboardNavigationChanged();
+    }
     if (type == QEvent::MouseButtonPress || type == QEvent::KeyPress || type == QEvent::TouchEnd) {
         // The engine's own item inside the view, as in pressForPage.
         if (QByteArrayView(object->metaObject()->className()).contains("RenderWidgetHostView")) {

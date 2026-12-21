@@ -30,9 +30,16 @@ Rectangle {
     readonly property color securityColor: scheme === "http" ? Theme.warning : Theme.subtext
     property var suggestions: []
     property int highlighted: -1
+    // A screen reader hears the suggestion picked with Up and Down.
+    onHighlightedChanged: {
+        const s = suggestions[highlighted]
+        if (s)
+            Accessible.announce((s.kind === "go" ? Backend.displayUrl(s.url) : s.text) + (s.kind === "bookmark" ? ", bookmark" : s.kind === "history" ? ", visited" : ""))
+    }
 
     readonly property alias translateButton: translate
 
+    readonly property bool editing: input.activeFocus
     function focusAndSelect() {
         input.forceActiveFocus()
         input.selectAll()
@@ -110,12 +117,11 @@ Rectangle {
                     font.pixelSize: Theme.px(12)
                 }
             }
-            MouseArea {
+            Pressable {
                 id: securityArea
-                anchors.fill: parent
-                hoverEnabled: true
                 enabled: bar.url !== ""
-                onClicked: siteInfo.open()
+                name: (bar.scheme === "http" ? "Not secure, " : "") + "Site information and permissions"
+                onActivated: siteInfo.open()
             }
         }
 
@@ -130,10 +136,14 @@ Rectangle {
             selectedTextColor: Theme.text
             selectByMouse: true
             font.pixelSize: Theme.px(13)
+            activeFocusOnTab: true
+            Accessible.name: "Address and search"
+            Accessible.description: "Search with " + Prefs.engine().name + " or type a web address"
 
             Text {
                 anchors.fill: parent
                 verticalAlignment: Text.AlignVCenter
+                Accessible.ignored: true
                 visible: input.text === ""
                 text: "Search with " + Prefs.engine().name + " or type a web address"
                 color: Theme.subtext
@@ -179,11 +189,10 @@ Rectangle {
                 color: Theme.subtext
                 font.pixelSize: Theme.px(11)
             }
-            MouseArea {
+            Pressable {
                 id: zoomArea
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: bar.browser.zoom(0)
+                name: "Zoomed to " + zoomText.text + ", back to 100%"
+                onActivated: bar.browser.zoom(0)
             }
             Tip { text: "Back to 100% (Ctrl+0)"; shown: zoomArea.containsMouse }
         }
@@ -314,6 +323,7 @@ Rectangle {
 
     Popup {
         id: siteInfo
+        property PopupFocus popupFocus: PopupFocus { popup: siteInfo }
         y: bar.height + 6
         width: 340
         padding: 16
@@ -372,6 +382,7 @@ Rectangle {
                     font.pixelSize: Theme.px(13)
                 }
                 ToggleSwitch {
+                    name: "Dark mode on this site"
                     checked: bar.tab ? bar.tab.darkMode : false
                     onToggled: bar.browser.toggleSiteDark()
                 }
@@ -402,6 +413,7 @@ Rectangle {
                     }
                 }
                 ToggleSwitch {
+                    name: "Let videos start with sound on " + SiteData.siteOf(Backend.host(bar.url))
                     checked: autoplayRow.allowedHere
                     onToggled: {
                         const t = bar.tab, on = !autoplayRow.allowedHere
@@ -441,6 +453,7 @@ Rectangle {
                     }
                 }
                 ToggleSwitch {
+                    name: "Block other sites' cookies on " + SiteData.siteOf(Backend.host(bar.url))
                     checked: !cookieRow.allowedHere
                     onToggled: bar.browser.app.setThirdPartyAllowed(Backend.host(bar.url), !cookieRow.allowedHere)
                 }

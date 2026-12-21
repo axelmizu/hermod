@@ -23,6 +23,16 @@ Window {
     property var currentTab: null
     property var closedTabs: []
     property string panelPage: ""
+    // openSettings: the part of Settings to scroll to (SettingsView).
+    property string settingsSection: ""
+    function focusAddressBar() {
+        if (!siteApp)
+            addressBar.focusAndSelect()
+    }
+    function openSettings(section) {
+        settingsSection = section
+        panelPage = "settings"
+    }
     property bool pageFullScreen: false
     property int visibilityBeforeFullScreen: Window.Windowed
 
@@ -938,6 +948,7 @@ Window {
         else if (action)
             notice.waiting = null
         noticeText.text = message
+        Accessible.announce(message.replace(/<[^>]+>/g, "") + (actionText ? " " + actionText + "?" : ""))
         notice.actionText = actionText || ""
         notice.action = action || null
         notice.brief = !!brief
@@ -1493,6 +1504,14 @@ Window {
                                             win.openUrl(modelData.url)
                                         }
                                     }
+                                    onActivated: {
+                                        if (modelData.kind === "folder") {
+                                            const p = parent.mapToItem(null, 0, parent.height + 4)
+                                            win.showFolderMenu(modelData.id, p.x, p.y)
+                                        } else {
+                                            win.openUrl(modelData.url)
+                                        }
+                                    }
                                 }
                                 DropArea {
                                     id: barDrop
@@ -1802,7 +1821,18 @@ Window {
     Shortcut { sequence: "Ctrl+7"; onActivated: win.selectTab(6) }
     Shortcut { sequence: "Ctrl+8"; onActivated: win.selectTab(7) }
     Shortcut { sequence: "Ctrl+9"; onActivated: win.selectTab(win.shownTabs.length - 1) }
-    Shortcut { sequences: ["Ctrl+L", "Alt+D", "F6"]; enabled: !win.siteApp; onActivated: addressBar.focusAndSelect() }
+    Shortcut { sequences: ["Ctrl+L", "Alt+D"]; enabled: !win.siteApp; onActivated: addressBar.focusAndSelect() }
+    // F6: from the address bar to the page, from anywhere else to the address bar.
+    Shortcut {
+        sequence: "F6"
+        enabled: !win.siteApp
+        onActivated: {
+            if (addressBar.editing && win.currentTab && !win.currentTab.isNewTab)
+                win.view.forceActiveFocus(Qt.TabFocusReason)
+            else
+                addressBar.focusAndSelect()
+        }
+    }
     Shortcut { sequences: ["Alt+Left", StandardKey.Back]; onActivated: if (win.view) win.view.goBack() }
     Shortcut { sequences: ["Alt+Right", StandardKey.Forward]; onActivated: if (win.view) win.view.goForward() }
     Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: if (win.view) win.view.reload() }
@@ -1879,7 +1909,20 @@ Window {
             if (!target)
                 return
         }
-        if (action === "pipShot") {
+        if (action === "shot") {
+            target.contentItem.grabToImage(result => result.saveToFile(step.argument))
+        } else if (action === "welcome") {
+            if (step.argument === "again")
+                app.showWelcome(target)
+            if (step.argument === "prefs")
+                console.log("[test] prefs", JSON.stringify({ search: Prefs.values.searchEngine, side: Prefs.values.verticalTabs, bar: Prefs.values.bookmarksBar,
+                                                             dark: Prefs.values.darkWebsites, readAloud: Prefs.values.readAloud, panel: target.panelPage }))
+            const chain = []
+            for (let p = target.activeFocusItem; p && chain.length < 6; p = p.parent)
+                chain.push(String(p).split("(")[0] + (p.objectName ? "#" + p.objectName : "") + (p.visible ? "" : "[hidden]"))
+            console.log("[test] welcome", Store.welcomeStep(), "shown:", !!app.welcomeTab,
+                        "focus:", target.activeFocusItem ? (target.activeFocusItem.Accessible.name || target.activeFocusItem.text || "") : "none", chain.join(" < "))
+        } else if (action === "pipShot") {
             if (app.pipWindow)
                 app.pipWindow.contentItem.grabToImage(result => result.saveToFile(step.argument))
         } else if (action === "openPrivate") {

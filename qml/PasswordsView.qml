@@ -157,12 +157,14 @@ ColumnLayout {
                 nameField.text = modelData.username
             }
 
-            MouseArea {
+            Pressable {
                 id: rowArea
+                anchors.fill: undefined
                 width: parent.width
                 height: 46
-                hoverEnabled: true
-                onClicked: view.openId = row.opened ? 0 : row.modelData.id
+                name: row.modelData.site + ", " + (row.modelData.username || "no user name")
+                description: row.opened ? "Open" : "Closed"
+                onActivated: view.openId = row.opened ? 0 : row.modelData.id
             }
             ColumnLayout {
                 id: rowColumn
@@ -673,6 +675,7 @@ ColumnLayout {
                 font.pixelSize: Theme.px(13)
             }
             ToggleSwitch {
+                name: "Look for leaked ones"
                 checked: view.leaks
                 onToggled: view.leaks = !view.leaks
             }

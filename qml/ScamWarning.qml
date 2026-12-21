@@ -43,6 +43,7 @@ Rectangle {
 
             Icon { name: "warning"; size: 46; strokeWidth: 1.6; color: Theme.danger }
             Text {
+                id: spokenText
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: warning.kind === "malware" ? "This site is known for harmful downloads" : "This site is known as a scam"
@@ -105,4 +106,6 @@ Rectangle {
             }
         }
     }
+
+    Spoken { text: spokenText.text }
 }
