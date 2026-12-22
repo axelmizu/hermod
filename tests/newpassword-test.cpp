@@ -121,6 +121,9 @@ int main()
     check(fits({}, "[A-Za-z0-9]{8,12}"), "letters and digits, at most 12");
     check(fits({}, "(?=.*\\d)(?=.*[a-z])(?=.*[A-Z]).{8,}"), "the usual one");
     check(fits({}, "(?=.*[!@#$%^&*])[A-Za-z0-9!@#$%^&*]{8,20}"), "with a mark, and not just any");
+    check(fits({}, "(?=.*_)[A-Za-z0-9_]{8,16}"), "only _ as a mark, and it's needed");
+    check(fits({}, "(?=.*[.])[A-Za-z0-9.]{12}"), "only . as a mark, exactly 12");
+    check(fits({}, "(?=.*[?])(?=.*\\d)[A-Za-z0-9?]{8,10}"), "only ? as a mark, at most 10");
     check(fits({}, "\\S{8,10}"), "at most 10");
     check(!fits({}, "\\d{6}"), "a PIN: none");
 

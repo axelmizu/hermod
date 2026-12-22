@@ -96,20 +96,43 @@ QString random(int length, const QString &from, const QStringList &needs, int ma
 {
     auto *source = QRandomGenerator::system();
     const bool letters = !both(from, lower + upper).isEmpty();
+    // The random numbers for a whole try at once: asking the system for each
+    // character was most of the time. Scaled as QRandomGenerator::bounded does.
+    QList<quint32> numbers(length);
+    // Which of the needed sets each character is in, as bits (up to 31 sets,
+    // more than any page has; past that, each set is looked at as before).
+    const bool bits = needs.size() < 32;
+    QList<quint32> setsOf(from.size(), 0);
+    quint32 every = 0;
+    for (qsizetype n = 0; bits && n < needs.size(); ++n) {
+        every |= 1u << n;
+        for (qsizetype k = 0; k < from.size(); ++k)
+            if (needs.at(n).contains(from.at(k)))
+                setsOf[k] |= 1u << n;
+    }
     for (int tries = 0; tries < 5000; ++tries) {
+        source->fillRange(numbers.data(), numbers.size());
         QString out;
+        out.reserve(length);
         int run = 0;
+        quint32 have = 0;
         bool ok = true;
         for (int i = 0; i < length; ++i) {
-            const QChar c = from.at(source->bounded(int(from.size())));
+            const qsizetype k = qsizetype((quint64(numbers.at(i)) * quint64(from.size())) >> 32);
+            const QChar c = from.at(k);
             run = i > 0 && out.at(i - 1) == c ? run + 1 : 1;
             ok = ok && (maxConsecutive == 0 || run <= maxConsecutive);
+            have |= setsOf.at(k);
             out += c;
         }
         // Some pages want a letter first.
         ok = ok && (!letters || out.at(0).isLetter());
-        for (const QString &set : needs)
-            ok = ok && !both(set, out).isEmpty();
+        if (bits) {
+            ok = ok && (have & every) == every;
+        } else {
+            for (const QString &set : needs)
+                ok = ok && !both(set, out).isEmpty();
+        }
         if (ok)
             return out;
     }
@@ -234,6 +257,20 @@ QStringList NewPassword::make(const Rules &rules)
         if (!marksNeeded && strong(length, simple)) {
             for (int i = 0; i < ofEach; ++i)
                 add(random(length, simple, needs, rules.maxConsecutive));
+        }
+    }
+    // A page whose pattern takes only some marks ("[!@#$%^&*]") may fit none of
+    // those, as their marks come from all of them: so also one with a single
+    // kind of mark, for every mark and length. Last, so the first ones stay.
+    for (const int length : std::as_const(lengths)) {
+        for (const QChar mark : marks) {
+            const QString from = unique(simple + mark + own);
+            if (!strong(length, from))
+                continue;
+            const bool possible = std::all_of(needs.begin(), needs.end(),
+                                              [&](const QString &set) { return !both(set, from).isEmpty(); });
+            if (possible)
+                add(random(length, from, needs + QStringList { QString(mark) }, rules.maxConsecutive));
         }
     }
     return out;
