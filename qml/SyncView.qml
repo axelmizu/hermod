@@ -1,7 +1,6 @@
 // Sync (Sync, in C++): choosing a place, starting or joining with a code,
 // what's kept the same, and the other computers with their open tabs.
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import Hermod
 
@@ -544,8 +543,9 @@ Flickable {
         Note { visible: view.restoredText !== ""; color: Theme.success; text: view.restoredText }
     }
 
-    FolderDialog {
+    FilePicker {
         id: folderDialog
+        mode: "folder"
         title: "Where to keep the sync"
         onAccepted: {
             view.folder = Backend.localPath(selectedFolder.toString())

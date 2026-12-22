@@ -911,6 +911,7 @@ QtObject {
         const welcome = Store.welcomeStep()
         Store.setWelcomeStep(welcome)
         const crashed = Store.startRun()
+        listUnfinishedDownloads()
         if (Backend.debugConsole())
             console.log("[session] saved:", JSON.stringify(previousSession.map(tabs => tabs.map(t => (t.pinned ? "*" : "") + (t.active ? ">" : "") + t.url))),
                         "crashed:", crashed)
@@ -1151,6 +1152,7 @@ QtObject {
     property Connections quitConnections: Connections {
         target: Qt.application
         function onAboutToQuit() {
+            app.keepUnfinishedDownloads()
             if (!app.quitting)
                 app.saveSessionNow()
             // Without a normal window the last session, and how it ended,
@@ -1314,14 +1316,21 @@ QtObject {
         if (Backend.debugConsole())
             console.log("[scam] refused a download from", Backend.host(url))
         const reason = Backend.host(url) + (listed === "malware" ? " is known for harmful downloads" : " is known as a scam")
-        downloads.insert(0, {
-            did: nextDownloadId++, fileName: fileName, dir: "", received: 0, total: 0, status: "failed", reason: reason,
-            session: session || 0, when: Date.now()
-        })
+        downloads.insert(0, downloadEntry({ did: nextDownloadId++, fileName: fileName, status: "failed", reason: reason, session: session || 0 }))
         if (lastActiveWindow)
             lastActiveWindow.showNotice("Didn't download " + fileName + ": " + reason)
         return true
     }
+    // An entry of the list, with every role (a ListModel takes the first one's).
+    // status: progress, paused, done, failed, cancelled, or cut (stopped when
+    // Hermod closed, or a continued one that stopped: DownloadFiles).
+    function downloadEntry(e) {
+        return Object.assign({ did: 0, fileName: "", dir: "", received: 0, total: 0, status: "progress", reason: "",
+                               session: 0, when: Date.now(), url: "", referrer: "", job: 0, asking: false, moveTo: "",
+                               note: "" }, e)
+    }
+    // The folder downloads go to: the one chosen in Settings, if it's there.
+    readonly property string downloadFolder: Prefs.values.downloadFolder !== "" ? Prefs.values.downloadFolder : Backend.downloadsDir
     // session: the private session it belongs to, 0 for normal windows.
     function startDownload(d, session) {
         if (Backend.debugConsole())
@@ -1330,14 +1339,35 @@ QtObject {
             d.cancel()
             return
         }
+        // Another folder than Downloads: if it's gone or can't be written
+        // to, Downloads it is, and the notice says so.
+        let folderTrouble = ""
+        const wanted = Prefs.values.downloadFolder
+        if (wanted !== "" && wanted !== d.downloadDirectory) {
+            const problem = DownloadFiles.folderProblem(wanted)
+            if (problem === "") {
+                const path = DownloadFiles.uniquePath(wanted + "/" + d.downloadFileName)
+                d.downloadDirectory = wanted
+                d.downloadFileName = path.substring(path.lastIndexOf("/") + 1)
+            } else {
+                folderTrouble = Backend.displayPath(wanted) + (problem === "missing" ? " isn't there" : " can't be written to")
+            }
+        }
         const id = nextDownloadId++
         d.accept()
         downloadObjects[id] = d
-        downloads.insert(0, {
+        const referrer = d.view && d.view.url ? d.view.url.toString() : ""
+        downloads.insert(0, downloadEntry({
             did: id, fileName: d.downloadFileName, dir: d.downloadDirectory,
             received: Number(d.receivedBytes), total: Number(d.totalBytes),
-            status: "progress", reason: "", session: session || 0, when: Date.now()
-        })
+            session: session || 0, url: d.url.toString(), referrer: referrer, note: folderTrouble
+        }))
+        // Kept in the list of unfinished ones until it ends, so it can be
+        // continued after a restart (never a private window's).
+        if (!session)
+            Store.noteUnfinished(d.downloadDirectory + "/" + d.downloadFileName, d.url.toString(), Number(d.totalBytes), referrer)
+        if (Prefs.values.askWhereToSave)
+            askWhereToSave(id)
         const update = function () {
             const i = downloadIndex(id)
             if (i < 0)
@@ -1364,12 +1394,23 @@ QtObject {
             told = true
             if (Backend.debugConsole())
                 console.log("[downloads]", ok ? "done" : "failed", d.downloadFileName, ok ? "" : d.interruptReason)
+            if (ok && !session)
+                Store.forgetUnfinished(d.downloadDirectory + "/" + d.downloadFileName)
+            // Still waiting to be told where it goes: told once it's there.
+            const i = downloadIndex(id)
+            if (ok && i >= 0 && downloads.get(i).asking)
+                return
+            if (ok && i >= 0 && downloads.get(i).moveTo !== "" && !moveFinished(id))
+                return
+            const e = i >= 0 ? downloads.get(i) : null
+            const where = e ? e.dir + "/" + e.fileName : d.downloadDirectory + "/" + d.downloadFileName
             if (ok && lastActiveWindow)
-                lastActiveWindow.showNotice("Downloaded " + d.downloadFileName)
+                lastActiveWindow.showNotice("Downloaded " + (e ? e.fileName : d.downloadFileName)
+                                            + (e && e.note !== "" ? " to Downloads, because " + e.note : ""))
             // On the desktop when Hermod isn't in front (cancelled ones aren't news).
             const away = !windows.some(w => w.active) || Backend.testGrants().indexOf("download-notifications") >= 0
             if (away)
-                Notifier.downloadFinished(d.downloadDirectory + "/" + d.downloadFileName, ok, ok ? "" : failureText(d.interruptReason))
+                Notifier.downloadFinished(where, ok, ok ? "" : failureText(d.interruptReason))
             // The last download of an ended private session lets it go.
             if (endedPrivateSessions.length > 0)
                 disposeTimer.restart()
@@ -1385,19 +1426,219 @@ QtObject {
             update()
             ended()
         })
+        d.stateChanged.connect(function () {
+            if (d.state === WebEngineDownloadRequest.DownloadCancelled && !session)
+                Store.forgetUnfinished(d.downloadDirectory + "/" + d.downloadFileName)
+        })
         refreshDownloadStats()
         if (lastActiveWindow)
-            lastActiveWindow.showNotice("Downloading " + d.downloadFileName)
+            lastActiveWindow.showNotice(folderTrouble !== "" ? folderTrouble + ": downloading " + d.downloadFileName + " to Downloads"
+                                                             : "Downloading " + d.downloadFileName)
     }
-    function pauseDownload(id) { if (downloadObjects[id]) downloadObjects[id].pause() }
-    function resumeDownload(id) { if (downloadObjects[id]) downloadObjects[id].resume() }
-    function cancelDownload(id) { if (downloadObjects[id]) downloadObjects[id].cancel() }
+
+    // ---- asking where each download goes (Prefs askWhereToSave). The
+    // engine wants an answer at once, so it starts in the usual folder and
+    // goes where it was asked to when it's done; cancelling the question
+    // cancels the download.
+    function askWhereToSave(id) {
+        const i = downloadIndex(id)
+        const host = lastActiveWindow
+        if (i < 0 || !host)
+            return
+        const e = downloads.get(i)
+        downloads.setProperty(i, "asking", true)
+        const picker = Qt.createComponent("FilePicker.qml").createObject(host.contentItem, {
+            title: "Save " + e.fileName, mode: "save", currentName: e.fileName,
+            currentFolder: "file://" + e.dir
+        })
+        picker.accepted.connect(function () {
+            const j = downloadIndex(id)
+            if (j >= 0) {
+                downloads.setProperty(j, "asking", false)
+                downloads.setProperty(j, "moveTo", Backend.localPath(picker.selectedFile.toString()))
+                if (downloads.get(j).status === "done" && moveFinished(id) && lastActiveWindow)
+                    lastActiveWindow.showNotice("Downloaded " + downloads.get(downloadIndex(id)).fileName)
+            }
+            picker.destroy()
+        })
+        picker.rejected.connect(function () {
+            const j = downloadIndex(id)
+            if (j >= 0) {
+                downloads.setProperty(j, "asking", false)
+                const done = downloads.get(j).status === "done"
+                if (done) {
+                    // Too late to cancel: it stays in the usual folder.
+                    if (lastActiveWindow)
+                        lastActiveWindow.showNotice("Downloaded " + downloads.get(j).fileName + " to " + Backend.displayPath(downloads.get(j).dir))
+                } else {
+                    cancelDownload(id)
+                }
+            }
+            picker.destroy()
+        })
+        picker.open()
+    }
+    // A finished download goes where it was asked to. Returns whether it did.
+    function moveFinished(id) {
+        const i = downloadIndex(id)
+        if (i < 0)
+            return false
+        const e = downloads.get(i)
+        const from = e.dir + "/" + e.fileName
+        const to = e.moveTo
+        downloads.setProperty(i, "moveTo", "")
+        if (to === "" || to === from)
+            return true
+        const trouble = DownloadFiles.move(from, to)
+        if (Backend.debugConsole())
+            console.log("[downloads] moved", from, "to", to, trouble)
+        if (trouble !== "") {
+            if (lastActiveWindow)
+                lastActiveWindow.showNotice(trouble + ": " + e.fileName + " stays in " + Backend.displayPath(e.dir))
+            return true
+        }
+        downloads.setProperty(i, "dir", to.substring(0, to.lastIndexOf("/")))
+        downloads.setProperty(i, "fileName", to.substring(to.lastIndexOf("/") + 1))
+        return true
+    }
+
+    // ---- downloads that hadn't ended when Hermod closed (or crashed): the
+    // engine forgets them and deletes what it had, so keepUnfinished gives
+    // that a name of its own first (DownloadFiles.keep), and the next start
+    // lists them to continue (DownloadFiles.resume). Continued ones are
+    // DownloadFiles' jobs, not the engine's.
+    property var downloadJobs: ({})     // DownloadFiles job -> entry's did
+    function listUnfinishedDownloads() {
+        for (const row of Store.unfinished()) {
+            if (downloads.count > 0 && [...Array(downloads.count).keys()].some(k => downloads.get(k).dir + "/" + downloads.get(k).fileName === row.path))
+                continue
+            const kept = DownloadFiles.kept(row.path)
+            const slash = row.path.lastIndexOf("/")
+            downloads.append(downloadEntry({
+                did: nextDownloadId++, fileName: row.path.substring(slash + 1), dir: row.path.substring(0, slash),
+                received: Math.max(0, kept), total: row.total, status: "cut", when: row.started, url: row.url,
+                referrer: row.referrer, reason: kept > 0 ? "" : "Nothing was kept of it"
+            }))
+            if (Backend.debugConsole())
+                console.log("[downloads] unfinished:", row.path, "kept:", kept, "of", row.total)
+        }
+        refreshDownloadStats()
+    }
+    function keepUnfinishedDownloads() {
+        for (let i = 0; i < downloads.count; i++) {
+            const e = downloads.get(i)
+            if (e.session !== 0)
+                continue
+            const path = e.dir + "/" + e.fileName
+            if (e.job) {
+                DownloadFiles.stop(e.job, true)
+                Store.updateUnfinished(path, e.received, e.total)
+            } else if (e.status === "progress" || e.status === "paused" || (e.status === "failed" && e.url !== "" && downloadObjects[e.did])) {
+                const kept = DownloadFiles.keep(path)
+                Store.updateUnfinished(path, Math.max(0, kept), e.total)
+                if (Backend.debugConsole())
+                    console.log("[downloads] kept for next time:", path, kept)
+            }
+        }
+    }
+    function continueDownload(i) {
+        const e = downloads.get(i)
+        const job = DownloadFiles.resume({
+            url: e.url, path: e.dir + "/" + e.fileName, total: e.total, referrer: e.referrer,
+            userAgent: persistentProfile ? persistentProfile.httpUserAgent : "",
+            cookies: persistentProfile ? SiteData.cookieHeader(persistentProfile, e.url) : ""
+        })
+        downloadJobs[job] = e.did
+        downloads.setProperty(i, "job", job)
+        downloads.setProperty(i, "status", "progress")
+        downloads.setProperty(i, "reason", "")
+        refreshDownloadStats()
+    }
+    property Connections downloadFilesConnections: Connections {
+        target: DownloadFiles
+        function onProgress(job, received, total) {
+            const i = app.downloadIndex(app.downloadJobs[job])
+            if (i < 0)
+                return
+            app.downloads.setProperty(i, "received", Number(received))
+            if (total > 0)
+                app.downloads.setProperty(i, "total", Number(total))
+            app.refreshDownloadStats()
+        }
+        function onRestarted(job) {
+            const i = app.downloadIndex(app.downloadJobs[job])
+            if (i >= 0)
+                app.downloads.setProperty(i, "reason", "The file had changed on the site, so it's downloading from the start")
+        }
+        function onFinished(job, path) {
+            const i = app.downloadIndex(app.downloadJobs[job])
+            delete app.downloadJobs[job]
+            if (i < 0)
+                return
+            const e = app.downloads.get(i)
+            Store.forgetUnfinished(e.dir + "/" + e.fileName)
+            app.downloads.set(i, { job: 0, status: "done", reason: "", dir: path.substring(0, path.lastIndexOf("/")),
+                                   fileName: path.substring(path.lastIndexOf("/") + 1) })
+            if (app.lastActiveWindow)
+                app.lastActiveWindow.showNotice("Downloaded " + path.substring(path.lastIndexOf("/") + 1))
+            if (!app.windows.some(w => w.active))
+                Notifier.downloadFinished(path, true, "")
+            app.refreshDownloadStats()
+        }
+        function onFailed(job, reason, kept) {
+            const i = app.downloadIndex(app.downloadJobs[job])
+            delete app.downloadJobs[job]
+            if (i < 0)
+                return
+            app.downloads.set(i, { job: 0, status: "cut", reason: reason, received: Number(kept) })
+            const e = app.downloads.get(i)
+            Store.updateUnfinished(e.dir + "/" + e.fileName, Number(kept), e.total)
+            app.refreshDownloadStats()
+        }
+    }
+
+    function pauseDownload(id) {
+        const i = downloadIndex(id)
+        const e = i >= 0 ? downloads.get(i) : null
+        if (e && e.job) {
+            DownloadFiles.stop(e.job, true)
+            delete downloadJobs[e.job]
+            downloads.set(i, { job: 0, status: "cut", reason: "", received: Math.max(0, DownloadFiles.kept(e.dir + "/" + e.fileName)) })
+            Store.updateUnfinished(e.dir + "/" + e.fileName, downloads.get(i).received, e.total)
+            refreshDownloadStats()
+        } else if (downloadObjects[id]) {
+            downloadObjects[id].pause()
+        }
+    }
+    function resumeDownload(id) {
+        const i = downloadIndex(id)
+        if (i >= 0 && downloads.get(i).status === "cut")
+            continueDownload(i)
+        else if (downloadObjects[id])
+            downloadObjects[id].resume()
+    }
+    function cancelDownload(id) {
+        const i = downloadIndex(id)
+        const e = i >= 0 ? downloads.get(i) : null
+        if (e && (e.job || e.status === "cut")) {
+            if (e.job) {
+                DownloadFiles.stop(e.job, false)
+                delete downloadJobs[e.job]
+            }
+            DownloadFiles.forget(e.dir + "/" + e.fileName)
+            Store.forgetUnfinished(e.dir + "/" + e.fileName)
+            downloads.set(i, { job: 0, status: "cancelled", reason: "" })
+            refreshDownloadStats()
+        } else if (downloadObjects[id]) {
+            downloadObjects[id].cancel()
+        }
+    }
     // since: those started at or after it (ms since 1970); 0 for all.
     function clearFinishedDownloads(since) {
         let count = 0
         for (let i = downloads.count - 1; i >= 0; i--) {
             const e = downloads.get(i)
-            if (e.status !== "progress" && e.status !== "paused" && e.when >= (since || 0)) {
+            if (e.status !== "progress" && e.status !== "paused" && e.status !== "cut" && e.when >= (since || 0)) {
                 delete downloadObjects[e.did]
                 downloads.remove(i)
                 count++

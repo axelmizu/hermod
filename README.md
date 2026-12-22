@@ -58,7 +58,17 @@ step can be skipped. Every button and panel can be reached with the keyboard
 (Tab, the arrow keys, F6 between the address bar and the page), and screen
 readers like Orca are told what each one is. "Report a problem" in the menu
 opens a report on GitHub with Hermod's version and the system filled in, for
-you to finish and send.
+you to finish and send. Two fingers sideways on the touchpad go back and forward,
+with an arrow at the side of the page that shows it's about to happen; pages
+and parts of them that scroll sideways keep the movement. Downloads can go to
+another folder than Downloads, or Hermod can ask where to save each one, and a
+download cut off by quitting or a crash can be continued at the next start.
+Every keyboard shortcut can be changed or switched off in Settings, and things
+that have none can be given one. "Memory and processor" in the menu (Shift+Esc)
+shows what each tab and extension uses, with buttons to put a tab to sleep or
+close it. The tab menu can duplicate a tab or bookmark all tabs at once, file
+dialogs are the desktop's own, and with a wallpaper of its own on each screen,
+the new-tab page shows the one of the screen it's on.
 
 Named after Hermóðr, the messenger of the gods, who rode between the worlds.
 Until 0.1.0 it was called Heimdall, which is also the name of the ValkyrieOS

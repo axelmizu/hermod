@@ -318,9 +318,15 @@ QString thumbnailPlace(const QString &path, const QString &thumbnails)
 }
 
 Wallpaper resolveWallpaper(const QVariantMap &settings, const QStringList &folders,
-                           const WallpaperPlaces &places, qint64 unixSeconds, int hour)
+                           const WallpaperPlaces &places, qint64 unixSeconds, int hour,
+                           const QString &screen)
 {
-    const Source source = forAll(settings, places);
+    Source source = forAll(settings, places);
+    if (!screen.isEmpty()) {
+        const Source own = decode(settingString(settings, QStringLiteral("wallpaper_screen_") + screen));
+        if (own.kind != Source::None)
+            source = own;
+    }
     Wallpaper result;
 
     // The still picture (wallpaper.rs Source::still).

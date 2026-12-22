@@ -337,11 +337,73 @@ Window {
         else
             items.push({ text: "Split view with a new tab", icon: "split", action: () => win.toggleSplit() })
         items.push({ text: "Move to a new window", icon: "window", enabled: tabs.length > 1, action: () => win.app.moveTabToNewWindow(t, win) })
+        if (!siteApp) {
+            items.push({ text: "Duplicate tab", icon: "copy", enabled: !t.isNewTab, action: () => win.duplicateTab(t) })
+            items.push({ text: "Bookmark all tabs…", icon: "star", enabled: tabs.some(x => !x.isNewTab), action: () => win.bookmarkAllTabs() })
+        }
         items.push({ separator: true })
         items.push({ text: "Close tab", icon: "close", action: () => win.closeTab(t) })
         showMenu(x, y, items)
     }
     function showTabSearch() { tabSearch.show() }
+
+    // The same page again, beside it. A pinned tab's copy is pinned too; a
+    // grouped one's joins the group. Without its back and forward history:
+    // Qt restores a saved history only into its widgets' QWebEnginePage, and
+    // crashes doing it into a Qt Quick view (6.12).
+    function duplicateTab(t) {
+        if (!t || siteApp)
+            return null
+        if (t.isNewTab)
+            return newTab("")
+        const d = tabComponent.createObject(content, { browser: win, profile: win.profile, initialUrl: t.url.toString() })
+        d.pinned = t.pinned
+        d.group = t.pinned ? 0 : t.group
+        d.muted = t.muted
+        const list = tabs.slice()
+        let pos = list.indexOf(t) + 1
+        // Not between the two of a split view.
+        if (pos < list.length && list[pos].partner === t)
+            pos++
+        list.splice(pos, 0, d)
+        tabs = list
+        activate(d)
+        if (Backend.debugConsole())
+            console.log("[tabs] duplicated", t.url)
+        return d
+    }
+    // Every page open in this window, in a new bookmark folder ("Tabs, 22
+    // December"). A page bookmarked already stays where it is (one bookmark
+    // per address). Returns the folder's id.
+    function bookmarkAllTabs() {
+        const pages = []
+        for (const t of tabs)
+            if (!t.isNewTab && pages.indexOf(t.url.toString()) < 0)
+                pages.push(t.url.toString())
+        if (pages.length === 0) {
+            showNotice("There are no pages to bookmark in this window")
+            return 0
+        }
+        let name = "Tabs, " + Qt.formatDate(new Date(), "d MMMM")
+        if (Store.allFolders().some(f => f.name === name))
+            name += " " + Qt.formatTime(new Date(), "hh:mm")
+        const folder = Store.addFolder(name, 0)
+        let added = 0
+        for (const url of pages) {
+            if (Store.isBookmarked(url))
+                continue
+            const t = tabs.find(x => x.url.toString() === url)
+            Store.addBookmark(url, t ? t.title : url, folder)
+            added++
+        }
+        const kept = pages.length - added
+        showNotice((added === 1 ? "1 page" : added + " pages") + " bookmarked in “" + name + "”"
+                   + (kept === 0 ? "" : kept === 1 ? ". 1 was bookmarked already and stays where it is"
+                                                   : ". " + kept + " were bookmarked already and stay where they are"))
+        if (Backend.debugConsole())
+            console.log("[bookmarks] all tabs in", folder, name, "added:", added, "kept:", kept)
+        return folder
+    }
 
     // ---- the current site: dark mode, cookies and stored data
     function toggleSiteDark() {
@@ -1211,13 +1273,13 @@ Window {
                     }
                     IconButton {
                         icon: "plus"
-                        tip: "New tab (Ctrl+T)"
+                        tip: KeyMap.tip("New tab", "newTab")
                         onClicked: win.newTab("")
                     }
                     IconButton {
                         icon: "search"
                         iconSize: 14
-                        tip: "Search tabs (Ctrl+Shift+A)"
+                        tip: KeyMap.tip("Search tabs", "searchTabs")
                         onClicked: win.showTabSearch()
                     }
                     Item {
@@ -1266,20 +1328,20 @@ Window {
                     IconButton {
                         icon: "back"
                         enabled: win.view ? win.view.canGoBack : false
-                        tip: "Back (Alt+Left)"
+                        tip: KeyMap.tip("Back", "back")
                         onClicked: win.view.goBack()
                     }
                     IconButton {
                         icon: "forward"
                         enabled: win.view ? win.view.canGoForward : false
-                        tip: "Forward (Alt+Right)"
+                        tip: KeyMap.tip("Forward", "forward")
                         onClicked: win.view.goForward()
                     }
                     IconButton {
                         icon: win.view && win.view.loading ? "close" : "reload"
                         iconSize: win.view && win.view.loading ? 14 : 16
                         enabled: win.currentTab ? !win.currentTab.isNewTab : false
-                        tip: win.view && win.view.loading ? "Stop" : "Reload (F5)"
+                        tip: win.view && win.view.loading ? "Stop" : KeyMap.tip("Reload", "reload")
                         onClicked: win.view.loading ? win.view.stop() : win.view.reload()
                     }
                     AddressBar {
@@ -1326,7 +1388,7 @@ Window {
                         icon: "download"
                         checked: win.panelPage === "downloads"
                         iconColor: win.app.activeDownloads > 0 ? Theme.accent : Theme.text
-                        tip: "Downloads (Ctrl+J)"
+                        tip: KeyMap.tip("Downloads", "downloads")
                         onClicked: win.togglePanel("downloads")
                         Rectangle {
                             visible: win.app.activeDownloads > 0
@@ -1637,6 +1699,169 @@ Window {
         z: 19
     }
 
+    // ---- swiping with two fingers on a touchpad to go back and forward
+    // (src/swipe.cpp). The page has the wheel events too: the arrow shows only
+    // when nothing under the pointer can scroll that way and the page didn't
+    // take the movement itself (a map, a slider).
+    readonly property string swipeCheck: "(function (x, y, back, since) {"
+        + "const used = (window.__hermodWheelPrevented || -1) >= since;"
+        + "const can = function (el) {"
+        + "  const s = getComputedStyle(el), room = el.scrollWidth - el.clientWidth;"
+        + "  if (room <= 1) return false;"
+        + "  const page = el === document.scrollingElement || el === document.documentElement || el === document.body;"
+        + "  if (!page && s.overflowX !== 'auto' && s.overflowX !== 'scroll') return false;"
+        + "  if (page && s.overflowX === 'hidden') return false;"
+        + "  const left = s.direction === 'rtl' ? room + el.scrollLeft : el.scrollLeft;"
+        + "  return back ? left > 0.5 : left < room - 0.5; };"
+        + "let el = document.elementFromPoint(x, y);"
+        + "for (; el; el = el.parentElement) if (can(el)) return { scroll: true, used: used, at: el.tagName };"
+        + "const d = document.scrollingElement;"
+        + "return { scroll: !!d && can(d), used: used, at: '' }; })"
+    property var swipeTab: null
+    property bool swipeAllowed: false
+    property real swipeProgress: 0
+    property int swipeDirection: 0
+    property real swipeSince: 0
+    function swipeTabAt(x, y) {
+        const list = [currentTab, currentTab ? currentTab.partner : null]
+        for (const t of list) {
+            if (!t || !t.visible || !t.view)
+                continue
+            const p = t.view.mapFromItem(null, x, y)
+            if (p.x >= 0 && p.y >= 0 && p.x < t.view.width && p.y < t.view.height)
+                return { tab: t, x: p.x, y: p.y }
+        }
+        return null
+    }
+    function swipeEnd() {
+        swipeTab = null
+        swipeAllowed = false
+        swipeProgress = 0
+        swipePoll.stop()
+    }
+    SwipeWatcher {
+        id: swipe
+        window: win
+        enabled: Prefs.values.swipeToNavigate
+        onStarted: (x, y, direction) => {
+            win.swipeEnd()
+            const at = win.swipeTabAt(x, y)
+            const view = at ? at.tab.view : null
+            if (!view || at.tab.crashed || (direction > 0 ? !view.canGoBack : !view.canGoForward)) {
+                if (Backend.debugConsole())
+                    console.log("[swipe] nowhere to go", direction > 0 ? "back" : "forward", "at", x, y, at ? at.tab.url : "no tab there",
+                                view ? view.canGoBack + "/" + view.canGoForward : "")
+                swipe.cancel()
+                return
+            }
+            win.swipeTab = at.tab
+            win.swipeDirection = direction
+            const since = Date.now()
+            win.swipeSince = since
+            const zoom = view.zoomFactor || 1
+            view.runJavaScript(win.swipeCheck + "(" + at.x / zoom + "," + at.y / zoom + "," + (direction > 0) + ",performance.now() - " + (Date.now() - since + 50) + ")",
+                               WebEngineScript.ApplicationWorld, function (r) {
+                if (win.swipeTab !== at.tab || win.swipeSince !== since)
+                    return
+                if (Backend.debugConsole())
+                    console.log("[swipe] page:", JSON.stringify(r))
+                if (!r || r.scroll || r.used) {
+                    swipe.cancel()
+                    return
+                }
+                win.swipeAllowed = true
+                swipePoll.restart()
+            })
+        }
+        onMoved: progress => win.swipeProgress = progress
+        onCancelled: win.swipeEnd()
+        onFinished: go => {
+            const t = win.swipeTab, allowed = win.swipeAllowed, direction = win.swipeDirection
+            const elapsed = Date.now() - win.swipeSince
+            win.swipeEnd()
+            if (!go || !allowed || !t || !t.view)
+                return
+            // A last look: did the page take the movement meanwhile?
+            t.view.runJavaScript("(window.__hermodWheelPrevented || -1) >= performance.now() - " + (elapsed + 50), WebEngineScript.ApplicationWorld, function (used) {
+                if (used === true) {
+                    if (Backend.debugConsole())
+                        console.log("[swipe] the page took it at the end")
+                    return
+                }
+                if (Backend.debugConsole())
+                    console.log("[swipe] going", direction > 0 ? "back" : "forward")
+                swipeFlash.direction = direction
+                swipeFlash.restart()
+                direction > 0 ? t.view.goBack() : t.view.goForward()
+            })
+        }
+    }
+    // While swiping: the page may take the movement after it started.
+    Timer {
+        id: swipePoll
+        interval: 150
+        repeat: true
+        onTriggered: {
+            const t = win.swipeTab
+            if (!t || !t.view)
+                return stop()
+            const since = win.swipeSince
+            t.view.runJavaScript("(window.__hermodWheelPrevented || -1) >= performance.now() - " + (Date.now() - since + 50), WebEngineScript.ApplicationWorld, function (used) {
+                if (used === true && win.swipeSince === since && win.swipeTab === t) {
+                    if (Backend.debugConsole())
+                        console.log("[swipe] the page took it")
+                    swipe.cancel()
+                }
+            })
+        }
+    }
+    // The arrow at the side of the page: it slides in with the fingers and
+    // fills in when letting go would go back (or forward).
+    Item {
+        id: swipeArrow
+        readonly property bool shown: win.swipeAllowed && win.swipeTab !== null && win.swipeProgress > 0.05
+        readonly property bool ready: win.swipeProgress >= 1
+        readonly property var area: win.swipeTab && win.swipeTab.view ? win.swipeTab.view.mapToItem(win.contentItem, 0, 0) : Qt.point(0, 0)
+        parent: win.contentItem
+        z: 60
+        width: 48
+        height: 48
+        visible: shown || swipeFlash.running
+        y: win.swipeTab && win.swipeTab.view ? area.y + win.swipeTab.view.height / 2 - height / 2 : parent.height / 2
+        x: {
+            const tabView = win.swipeTab ? win.swipeTab.view : null
+            const left = tabView ? area.x : 0, right = tabView ? area.x + tabView.width : parent.width
+            const travel = Math.min(1, win.swipeProgress) * (width + 24)
+            return win.swipeDirection > 0 ? left - width + travel : right - travel
+        }
+        opacity: swipeFlash.running ? swipeFlash.fade : Math.min(1, win.swipeProgress * 2)
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: swipeArrow.ready || swipeFlash.running ? Theme.accent : Theme.surface
+            border.color: Theme.alpha(Theme.border, 0.9)
+            scale: swipeArrow.ready ? 1.08 : 1
+            Behavior on scale { NumberAnimation { duration: 120 } }
+            Behavior on color { ColorAnimation { duration: 120 } }
+            Icon {
+                anchors.centerIn: parent
+                name: win.swipeDirection > 0 ? "back" : "forward"
+                size: 22
+                color: swipeArrow.ready || swipeFlash.running ? Theme.accentInk : Theme.text
+            }
+        }
+    }
+    NumberAnimation {
+        id: swipeFlash
+        property int direction: 0
+        property real fade: 1
+        target: swipeFlash
+        property: "fade"
+        from: 1
+        to: 0
+        duration: 220
+    }
+
     // Short messages at the bottom ("Bookmarked", downloads, …)
     Rectangle {
         id: notice
@@ -1805,26 +2030,26 @@ Window {
 
     // ---- keyboard shortcuts
 
-    Shortcut { sequence: "Ctrl+T"; onActivated: win.newTab("") }
-    Shortcut { sequences: ["Ctrl+W", "Ctrl+F4"]; onActivated: if (win.currentTab) win.closeTab(win.currentTab) }
-    Shortcut { sequence: "Ctrl+Shift+T"; enabled: !win.siteApp; onActivated: win.reopenClosedTab() }
-    Shortcut { sequence: "Ctrl+N"; onActivated: win.app.newWindow([], false) }
-    Shortcut { sequence: "Ctrl+Shift+N"; onActivated: win.app.newWindow([], true) }
-    Shortcut { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; onActivated: win.cycleTab(1) }
-    Shortcut { sequences: ["Ctrl+Shift+Tab", "Ctrl+Backtab", "Ctrl+PgUp"]; onActivated: win.cycleTab(-1) }
-    Shortcut { sequence: "Ctrl+1"; onActivated: win.selectTab(0) }
-    Shortcut { sequence: "Ctrl+2"; onActivated: win.selectTab(1) }
-    Shortcut { sequence: "Ctrl+3"; onActivated: win.selectTab(2) }
-    Shortcut { sequence: "Ctrl+4"; onActivated: win.selectTab(3) }
-    Shortcut { sequence: "Ctrl+5"; onActivated: win.selectTab(4) }
-    Shortcut { sequence: "Ctrl+6"; onActivated: win.selectTab(5) }
-    Shortcut { sequence: "Ctrl+7"; onActivated: win.selectTab(6) }
-    Shortcut { sequence: "Ctrl+8"; onActivated: win.selectTab(7) }
-    Shortcut { sequence: "Ctrl+9"; onActivated: win.selectTab(win.shownTabs.length - 1) }
-    Shortcut { sequences: ["Ctrl+L", "Alt+D"]; enabled: !win.siteApp; onActivated: addressBar.focusAndSelect() }
+    Shortcut { sequences: KeyMap.map.newTab; onActivated: win.newTab("") }
+    Shortcut { sequences: KeyMap.map.closeTab; onActivated: if (win.currentTab) win.closeTab(win.currentTab) }
+    Shortcut { sequences: KeyMap.map.reopenTab; enabled: !win.siteApp; onActivated: win.reopenClosedTab() }
+    Shortcut { sequences: KeyMap.map.newWindow; onActivated: win.app.newWindow([], false) }
+    Shortcut { sequences: KeyMap.map.newPrivateWindow; onActivated: win.app.newWindow([], true) }
+    Shortcut { sequences: KeyMap.map.nextTab; onActivated: win.cycleTab(1) }
+    Shortcut { sequences: KeyMap.map.previousTab; onActivated: win.cycleTab(-1) }
+    Shortcut { sequences: KeyMap.map.tab1; onActivated: win.selectTab(0) }
+    Shortcut { sequences: KeyMap.map.tab2; onActivated: win.selectTab(1) }
+    Shortcut { sequences: KeyMap.map.tab3; onActivated: win.selectTab(2) }
+    Shortcut { sequences: KeyMap.map.tab4; onActivated: win.selectTab(3) }
+    Shortcut { sequences: KeyMap.map.tab5; onActivated: win.selectTab(4) }
+    Shortcut { sequences: KeyMap.map.tab6; onActivated: win.selectTab(5) }
+    Shortcut { sequences: KeyMap.map.tab7; onActivated: win.selectTab(6) }
+    Shortcut { sequences: KeyMap.map.tab8; onActivated: win.selectTab(7) }
+    Shortcut { sequences: KeyMap.map.lastTab; onActivated: win.selectTab(win.shownTabs.length - 1) }
+    Shortcut { sequences: KeyMap.map.addressBar; enabled: !win.siteApp; onActivated: addressBar.focusAndSelect() }
     // F6: from the address bar to the page, from anywhere else to the address bar.
     Shortcut {
-        sequence: "F6"
+        sequences: KeyMap.map.switchFocus
         enabled: !win.siteApp
         onActivated: {
             if (addressBar.editing && win.currentTab && !win.currentTab.isNewTab)
@@ -1833,37 +2058,43 @@ Window {
                 addressBar.focusAndSelect()
         }
     }
-    Shortcut { sequences: ["Alt+Left", StandardKey.Back]; onActivated: if (win.view) win.view.goBack() }
-    Shortcut { sequences: ["Alt+Right", StandardKey.Forward]; onActivated: if (win.view) win.view.goForward() }
-    Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: if (win.view) win.view.reload() }
-    Shortcut { sequences: ["Ctrl+Shift+R", "Shift+F5"]; onActivated: if (win.view) win.view.triggerWebAction(WebEngineView.ReloadAndBypassCache) }
-    Shortcut { sequence: "Ctrl+D"; enabled: !win.siteApp; onActivated: win.bookmarkPage() }
-    Shortcut { sequences: ["F9", "Ctrl+Alt+R"]; onActivated: win.toggleReader() }
-    Shortcut { sequence: "Ctrl+Alt+P"; onActivated: win.togglePip() }
-    Shortcut { sequence: "Ctrl+Alt+A"; enabled: Prefs.values.readAloud; onActivated: win.readAloud() }
-    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.takeScreenshot() }
-    Shortcut { sequence: "Ctrl+Alt+S"; enabled: !win.siteApp; onActivated: win.toggleSplit() }
-    Shortcut { sequence: "Ctrl+H"; onActivated: win.togglePanel("history") }
-    Shortcut { sequence: "Ctrl+Shift+O"; onActivated: win.togglePanel("bookmarks") }
-    Shortcut { sequence: "Ctrl+J"; onActivated: win.togglePanel("downloads") }
-    Shortcut { sequence: "Ctrl+Shift+Del"; onActivated: win.togglePanel("cleardata") }
-    Shortcut { sequence: "Ctrl+,"; onActivated: win.togglePanel("settings") }
-    Shortcut { sequence: "Ctrl+Shift+E"; onActivated: win.togglePanel("extensions") }
-    Shortcut { sequence: "Ctrl+Shift+B"; enabled: !win.siteApp; onActivated: Prefs.values.bookmarksBar = !Prefs.values.bookmarksBar }
-    Shortcut { sequence: "Ctrl+F"; onActivated: win.openFind() }
-    Shortcut { sequences: ["F3", "Ctrl+G"]; onActivated: findBar.visible ? findBar.search(false) : win.openFind() }
-    Shortcut { sequences: ["Shift+F3", "Ctrl+Shift+G"]; onActivated: if (findBar.visible) findBar.search(true) }
-    Shortcut { sequences: ["Ctrl+=", "Ctrl++", StandardKey.ZoomIn]; onActivated: win.zoom(1) }
-    Shortcut { sequences: ["Ctrl+-", StandardKey.ZoomOut]; onActivated: win.zoom(-1) }
-    Shortcut { sequence: "Ctrl+0"; onActivated: win.zoom(0) }
-    Shortcut { sequence: "F11"; onActivated: win.toggleFullScreen() }
-    Shortcut { sequence: "Ctrl+P"; onActivated: win.printPage() }
-    Shortcut { sequence: "Ctrl+Shift+PgUp"; onActivated: win.moveCurrentTab(-1) }
-    Shortcut { sequence: "Ctrl+Shift+PgDown"; onActivated: win.moveCurrentTab(1) }
-    Shortcut { sequence: "Ctrl+Shift+A"; enabled: !win.siteApp; onActivated: win.showTabSearch() }
-    Shortcut { sequence: "Ctrl+U"; onActivated: if (win.currentTab && !win.currentTab.isNewTab) win.openInNewTab("view-source:" + win.currentTab.url, false) }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: win.app.quit() }
-    Shortcut { sequences: ["F12", "Ctrl+Shift+I"]; onActivated: win.toggleDevTools() }
+    Shortcut { sequences: KeyMap.map.back; onActivated: if (win.view) win.view.goBack() }
+    Shortcut { sequences: KeyMap.map.forward; onActivated: if (win.view) win.view.goForward() }
+    Shortcut { sequences: KeyMap.map.reload; onActivated: if (win.view) win.view.reload() }
+    Shortcut { sequences: KeyMap.map.hardReload; onActivated: if (win.view) win.view.triggerWebAction(WebEngineView.ReloadAndBypassCache) }
+    Shortcut { sequences: KeyMap.map.bookmark; enabled: !win.siteApp; onActivated: win.bookmarkPage() }
+    Shortcut { sequences: KeyMap.map.reader; onActivated: win.toggleReader() }
+    Shortcut { sequences: KeyMap.map.pip; onActivated: win.togglePip() }
+    Shortcut { sequences: KeyMap.map.readAloud; enabled: Prefs.values.readAloud; onActivated: win.readAloud() }
+    Shortcut { sequences: KeyMap.map.screenshot; onActivated: win.takeScreenshot() }
+    Shortcut { sequences: KeyMap.map.splitView; enabled: !win.siteApp; onActivated: win.toggleSplit() }
+    Shortcut { sequences: KeyMap.map.history; onActivated: win.togglePanel("history") }
+    Shortcut { sequences: KeyMap.map.bookmarks; onActivated: win.togglePanel("bookmarks") }
+    Shortcut { sequences: KeyMap.map.downloads; onActivated: win.togglePanel("downloads") }
+    Shortcut { sequences: KeyMap.map.clearData; onActivated: win.togglePanel("cleardata") }
+    Shortcut { sequences: KeyMap.map.settings; onActivated: win.togglePanel("settings") }
+    Shortcut { sequences: KeyMap.map.extensions; onActivated: win.togglePanel("extensions") }
+    Shortcut { sequences: KeyMap.map.usage; onActivated: win.togglePanel("usage") }
+    Shortcut { sequences: KeyMap.map.bookmarksBar; enabled: !win.siteApp; onActivated: Prefs.values.bookmarksBar = !Prefs.values.bookmarksBar }
+    Shortcut { sequences: KeyMap.map.find; onActivated: win.openFind() }
+    Shortcut { sequences: KeyMap.map.findNext; onActivated: findBar.visible ? findBar.search(false) : win.openFind() }
+    Shortcut { sequences: KeyMap.map.findPrevious; onActivated: if (findBar.visible) findBar.search(true) }
+    Shortcut { sequences: KeyMap.map.zoomIn; onActivated: win.zoom(1) }
+    Shortcut { sequences: KeyMap.map.zoomOut; onActivated: win.zoom(-1) }
+    Shortcut { sequences: KeyMap.map.zoomReset; onActivated: win.zoom(0) }
+    Shortcut { sequences: KeyMap.map.fullScreen; onActivated: win.toggleFullScreen() }
+    Shortcut { sequences: KeyMap.map.print; onActivated: win.printPage() }
+    Shortcut { sequences: KeyMap.map.moveTabLeft; onActivated: win.moveCurrentTab(-1) }
+    Shortcut { sequences: KeyMap.map.moveTabRight; onActivated: win.moveCurrentTab(1) }
+    Shortcut { sequences: KeyMap.map.searchTabs; enabled: !win.siteApp; onActivated: win.showTabSearch() }
+    Shortcut { sequences: KeyMap.map.viewSource; onActivated: if (win.currentTab && !win.currentTab.isNewTab) win.openInNewTab("view-source:" + win.currentTab.url, false) }
+    Shortcut { sequences: KeyMap.map.quit; onActivated: win.app.quit() }
+    Shortcut { sequences: KeyMap.map.devTools; onActivated: win.toggleDevTools() }
+    // Without keys at first: given some in Settings, they work.
+    Shortcut { sequences: KeyMap.map.duplicateTab; enabled: !win.siteApp; onActivated: win.duplicateTab(win.currentTab) }
+    Shortcut { sequences: KeyMap.map.pinTab; enabled: !win.siteApp; onActivated: win.togglePin() }
+    Shortcut { sequences: KeyMap.map.muteTab; onActivated: if (win.currentTab) win.currentTab.muted = !win.currentTab.muted }
+    Shortcut { sequences: KeyMap.map.bookmarkAllTabs; enabled: !win.siteApp; onActivated: win.bookmarkAllTabs() }
     // Esc leaves a page's full screen (a video, say); otherwise it belongs to the page.
     Shortcut { sequence: "Escape"; enabled: win.pageFullScreen; onActivated: win.view.triggerWebAction(WebEngineView.ExitFullScreen) }
 
@@ -2121,7 +2352,7 @@ Window {
                     const c = item.children[i]
                     if (!c.visible)
                         continue
-                    if (c.text === step.argument && (typeof c.clicked === "function" || typeof c.triggered === "function") && c.width > 0)
+                    if ((c.text === step.argument || c.tip === step.argument || c.name === step.argument) && (typeof c.clicked === "function" || typeof c.triggered === "function") && c.width > 0)
                         return c
                     const inside = find(c)
                     if (inside)
@@ -2129,12 +2360,37 @@ Window {
                 }
                 return null
             }
-            const button = find(target.contentItem)
+            // Menus and popups are in the window's overlay.
+            const overlay = target.contentItem.Overlay.overlay
+            const button = (overlay ? find(overlay) : null) || find(target.contentItem)
             console.log("[test] press", step.argument, button ? (button.enabled ? "" : "(disabled)") : "(not found)")
             if (button) {
+                // In a list scrolled away from it: scroll it into sight first.
+                for (let p = button.parent; p; p = p.parent) {
+                    if (p.contentY !== undefined && p.contentHeight !== undefined && p.height > 0) {
+                        const y = button.mapToItem(p.contentItem, 0, 0).y
+                        if (y < p.contentY || y + button.height > p.contentY + p.height)
+                            p.contentY = Math.max(0, Math.min(p.contentHeight - p.height, y - p.height / 2))
+                        break
+                    }
+                }
                 const at = button.mapToItem(null, button.width / 2, button.height / 2)
                 Backend.dragForTest(target, at.x, at.y, at.x, at.y)
             }
+        } else if (action === "swipe") {
+            // swipe:dx,dy,steps,ms[,back[,stay]]: made-up touchpad movement over the
+            // middle of the page; back: taken back that far at the end; stay: no lifting.
+            const a = step.argument.split(",").map(Number)
+            const v = target.currentTab ? target.currentTab.view : null
+            const mid = v ? v.mapToItem(null, v.width / 2, v.height / 2) : Qt.point(target.width / 2, target.height / 2)
+            swipe.swipeForTest(mid.x, mid.y, a[0], a[1], a[2], a[3], a[4] || 0, a[5] !== 1)
+            console.log("[test] swipe", step.argument)
+        } else if (action === "recordKeys") {
+            // recordKeys:<action id>: Settings' keyboard shortcuts wait for new keys for it.
+            // recordKeys:stop: it stops waiting.
+            if (sidePanel.pageItem && sidePanel.pageItem.record)
+                step.argument === "stop" ? sidePanel.pageItem.stop() : sidePanel.pageItem.record(step.argument)
+            console.log("[test] keys", Prefs.values.keyboardShortcuts)
         } else if (action === "securityKey") {
             // securityKey:<file>,<state>: a made-up request (tests/security-key.qml).
             const p = step.argument.split(",")

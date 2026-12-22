@@ -42,7 +42,7 @@ Rectangle {
             IconButton {
                 visible: !bar.reader.needsVoice
                 icon: bar.reader.paused || bar.reader.problem !== "" ? "play" : "pause"
-                tip: bar.reader.problem !== "" ? "Try again" : bar.reader.paused ? "Go on (Ctrl+Alt+A)" : "Pause (Ctrl+Alt+A)"
+                tip: bar.reader.problem !== "" ? "Try again" : KeyMap.tip(bar.reader.paused ? "Go on" : "Pause", "readAloud")
                 onClicked: bar.reader.toggle()
             }
             IconButton { visible: !bar.reader.needsVoice; icon: "next"; tip: "Next sentence"; onClicked: bar.reader.next() }

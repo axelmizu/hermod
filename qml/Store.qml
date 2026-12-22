@@ -57,6 +57,9 @@ QtObject {
             tx.executeSql("CREATE TABLE IF NOT EXISTS reading (url TEXT PRIMARY KEY, title TEXT, added INTEGER, read INTEGER DEFAULT 0)")
             tx.executeSql("CREATE TABLE IF NOT EXISTS dark (host TEXT PRIMARY KEY, dark INTEGER)")
             tx.executeSql("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT)")
+            // Downloads that haven't ended, so they can be continued after a
+            // restart (DownloadFiles); never those of private windows.
+            tx.executeSql("CREATE TABLE IF NOT EXISTS unfinished (path TEXT PRIMARY KEY, url TEXT, total INTEGER, received INTEGER, started INTEGER, referrer TEXT)")
         })
         return d
     }
@@ -151,6 +154,31 @@ QtObject {
     }
 
     // ---- whether Hermod closed properly last time
+
+    // ---- downloads that haven't ended (Main.startDownload, keepUnfinishedDownloads)
+    function noteUnfinished(path, url, total, referrer) {
+        db().transaction(function (tx) {
+            tx.executeSql("INSERT OR REPLACE INTO unfinished (path, url, total, received, started, referrer) VALUES (?, ?, ?, 0, ?, ?)",
+                          [path, url, total || 0, Date.now(), referrer || ""])
+        })
+    }
+    function updateUnfinished(path, received, total) {
+        db().transaction(function (tx) {
+            tx.executeSql("UPDATE unfinished SET received = ?, total = ? WHERE path = ?", [received, total || 0, path])
+        })
+    }
+    function forgetUnfinished(path) {
+        db().transaction(function (tx) { tx.executeSql("DELETE FROM unfinished WHERE path = ?", [path]) })
+    }
+    function unfinished() {
+        const out = []
+        db().readTransaction(function (tx) {
+            const rs = tx.executeSql("SELECT * FROM unfinished ORDER BY started DESC")
+            for (let i = 0; i < rs.rows.length; i++)
+                out.push(rs.rows.item(i))
+        })
+        return out
+    }
 
     function _state(key) {
         let value = ""

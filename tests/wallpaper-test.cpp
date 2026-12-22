@@ -67,6 +67,23 @@ int main(int argc, char **argv)
                   == places.defaultPicture, "missing picture -> default");
     check(resolve({}).still == places.defaultPicture, "no setting -> default");
 
+    // A screen's own wallpaper wins on that screen only (wallpaper.rs for_screen).
+    {
+        const QString hill = touch(t + QStringLiteral("/pics/hill.png"));
+        const QVariantMap s = settings({ { "wallpaper", picture },
+                                         { "wallpaper_screen_HDMI-A-1", QStringLiteral("picture:") + hill } });
+        const auto on = [&](const QString &screen) { return resolveWallpaper(s, {}, places, 0, 12, screen).still; };
+        check(on(QStringLiteral("HDMI-A-1")) == hill, "the screen with its own wallpaper shows it");
+        check(on(QStringLiteral("eDP-1")) == picture, "another screen shows the one of every screen");
+        check(on(QString()) == picture, "no screen named: the one of every screen");
+        check(resolveWallpaper(settings({ { "wallpaper", picture }, { "wallpaper_screen_eDP-1", QStringLiteral("nonsense") } }),
+                               {}, places, 0, 12, QStringLiteral("eDP-1")).still == picture,
+              "a screen's setting that makes no sense: the one of every screen");
+        check(resolveWallpaper(settings({ { "wallpaper", picture }, { "wallpaper_screen_eDP-1", QStringLiteral("time-of-day") } }),
+                               {}, places, 0, 7, QStringLiteral("eDP-1")).still.endsWith(QLatin1String("midnight-pine.jpg")),
+              "a screen with the time-of-day wallpaper of its own");
+    }
+
     // Time of day, which wins over the wallpaper key.
     const auto atHour = [&](int hour) {
         return QFileInfo(resolve(settings({ { "dynamic_wallpaper", QStringLiteral("true") },

@@ -49,14 +49,14 @@ ColumnLayout {
                     }
                     Rectangle {
                         Layout.fillWidth: true
-                        visible: model.status === "progress" || model.status === "paused"
+                        visible: model.status === "progress" || model.status === "paused" || (model.status === "cut" && model.received > 0)
                         implicitHeight: 4
                         radius: 2
                         color: Theme.alpha(Theme.text, 0.1)
                         Rectangle {
                             height: parent.height
                             radius: 2
-                            color: model.status === "paused" ? Theme.subtext : Theme.accent
+                            color: model.status === "paused" || model.status === "cut" ? Theme.subtext : Theme.accent
                             width: model.total > 0 ? parent.width * Math.min(1, model.received / model.total) : 0
                         }
                     }
@@ -65,11 +65,13 @@ ColumnLayout {
                         elide: Text.ElideRight
                         color: model.status === "failed" ? Theme.danger : Theme.subtext
                         font.pixelSize: Theme.px(11)
+                        readonly property string amount: view.app.formatBytes(model.received) + (model.total > 0 ? " of " + view.app.formatBytes(model.total) : "")
                         text: model.status === "done" ? view.app.formatBytes(model.total || model.received) + " · Done"
                             : model.status === "cancelled" ? "Cancelled"
                             : model.status === "failed" ? (model.reason ? "Failed: " + model.reason : "Failed")
-                            : view.app.formatBytes(model.received) + (model.total > 0 ? " of " + view.app.formatBytes(model.total) : "")
-                              + (model.status === "paused" ? " · Paused" : "")
+                            : model.status === "cut" ? (model.reason !== "" ? model.reason : "Stopped at " + amount)
+                            : model.asking ? amount + " · Choose where to save it"
+                            : amount + (model.status === "paused" ? " · Paused" : "") + (model.reason !== "" ? " · " + model.reason : "")
                     }
                 }
 
@@ -91,11 +93,25 @@ ColumnLayout {
                     tip: model.status === "paused" ? "Resume" : "Pause"
                     onClicked: model.status === "paused" ? view.app.resumeDownload(model.did) : view.app.pauseDownload(model.did)
                 }
+                // Stopped when Hermod closed, or a continued one that stopped.
                 IconButton {
-                    visible: model.status === "progress" || model.status === "paused"
+                    visible: model.status === "cut"
+                    icon: "play"
+                    tip: model.received > 0 ? "Continue" : "Download again"
+                    onClicked: view.app.resumeDownload(model.did)
+                }
+                // Cut off by the connection: the engine can try again.
+                IconButton {
+                    visible: model.status === "failed" && model.url !== "" && model.job === 0
+                    icon: "reload"
+                    tip: "Try again"
+                    onClicked: view.app.resumeDownload(model.did)
+                }
+                IconButton {
+                    visible: model.status === "progress" || model.status === "paused" || model.status === "cut"
                     icon: "close"
                     iconSize: 13
-                    tip: "Cancel"
+                    tip: model.status === "cut" ? "Remove" : "Cancel"
                     onClicked: view.app.cancelDownload(model.did)
                 }
             }
@@ -115,8 +131,8 @@ ColumnLayout {
         spacing: 8
         Btn {
             Layout.fillWidth: true
-            text: "Open Downloads folder"
-            onClicked: Qt.openUrlExternally("file://" + Backend.downloadsDir)
+            text: Prefs.values.downloadFolder !== "" ? "Open the downloads folder" : "Open Downloads folder"
+            onClicked: Qt.openUrlExternally("file://" + view.app.downloadFolder)
         }
         Btn {
             text: "Clear list"

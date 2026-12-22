@@ -36,8 +36,11 @@ struct WallpaperPlaces
 
 // settings: the key=value pairs of ~/.config/valkyrie/settings.conf.
 // folders: every wallpaper_folder line (the key may repeat).
+// screen: the screen's name ("eDP-1", "HDMI-A-1"): its own wallpaper
+// (wallpaper_screen_<name>) when it has one (wallpaper.rs own_on).
 Wallpaper resolveWallpaper(const QVariantMap &settings, const QStringList &folders,
-                           const WallpaperPlaces &places, qint64 unixSeconds, int hour);
+                           const WallpaperPlaces &places, qint64 unixSeconds, int hour,
+                           const QString &screen = QString());
 
 // Where the desktop keeps a video's thumbnail: the freedesktop "large"
 // thumbnail, named after the MD5 of the file's URI.

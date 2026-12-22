@@ -65,6 +65,14 @@ QtObject {
         // Reading pages aloud (ReadAloud): off until it's wanted; the voice
         // chosen for each language (ids, comma-separated), and how fast.
         property bool readAloud: false
+        // Where downloads go ("": the Downloads folder), and whether to ask
+        // for each one (Main.startDownload).
+        property string downloadFolder: ""
+        property bool askWhereToSave: false
+        // Keyboard shortcuts changed in Settings, as JSON (qml/KeyMap.qml).
+        property string keyboardShortcuts: ""
+        // Two fingers sideways on a touchpad: back and forward.
+        property bool swipeToNavigate: true
         property string readVoices: ""
         property real readSpeed: 1
         property string translateTarget: ""

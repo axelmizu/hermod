@@ -148,9 +148,9 @@ Rectangle {
                 tip: on ? "Plain font" : "Serif font"
                 onClicked: reader.setFont(on ? "sans" : "serif")
             }
-            ToolButton { visible: Prefs.values.readAloud; icon: "speaker"; tip: "Read aloud (Ctrl+Alt+A)"; onClicked: reader.owner.browser.readAloud() }
+            ToolButton { visible: Prefs.values.readAloud; icon: "speaker"; tip: KeyMap.tip("Read aloud", "readAloud"); onClicked: reader.owner.browser.readAloud() }
             Rectangle { width: 1; height: 20; color: Theme.border; anchors.verticalCenter: parent.verticalCenter }
-            ToolButton { icon: "close"; tip: "Close reader view (F9)"; onClicked: reader.owner.closeReader() }
+            ToolButton { icon: "close"; tip: KeyMap.tip("Close reader view", "reader"); onClicked: reader.owner.closeReader() }
         }
     }
 }

@@ -38,7 +38,13 @@ Item {
     // The desktop wallpaper, whatever kind it is (Backend.wallpaper): a still
     // picture or an animated GIF (a Wallpaper Engine preview) underneath, and
     // a live video wallpaper on top, muted, playing only while this page shows.
-    readonly property var wallpaper: Backend.wallpaper
+    // The screen's own wallpaper when it has one (each screen can have its own).
+    readonly property string screenName: Window.window && Window.window.screen ? Window.window.screen.name : ""
+    readonly property var wallpaper: {
+        Backend.wallpaper       // changes to any screen's come with it
+        return Backend.wallpaperFor(screenName)
+    }
+    onWallpaperChanged: if (Backend.debugConsole()) console.log("[wallpaper] screen", screenName, wallpaper.still)
     readonly property bool showing: visible && Window.window !== null
                                     && Window.window.visibility !== Window.Minimized
                                     && Window.window.visibility !== Window.Hidden
