@@ -1,7 +1,6 @@
 // Import: bookmarks and history from the other browsers on this computer,
 // or from a bookmarks file any browser can export (Importer, in C++).
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import Hermod
 
@@ -218,7 +217,7 @@ Flickable {
         }
     }
 
-    FileDialog {
+    FilePicker {
         id: fileDialog
         title: "Import bookmarks from a file"
         nameFilters: ["Bookmarks files (*.html *.htm *.xbel *.xml)", "All files (*)"]

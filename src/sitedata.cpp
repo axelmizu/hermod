@@ -1,5 +1,8 @@
 #include "sitedata.h"
 
+#include <QNetworkCookieJar>
+#include <QTimeZone>
+
 #include <QDateTime>
 #include <QFile>
 #include <QHostAddress>
@@ -100,12 +103,14 @@ bool SiteData::readCookies(const QString &file, QList<Made> *cookies)
         db.setDatabaseName(file);
         if (QFile::exists(file) && db.open()) {
             QSqlQuery q(db);
-            ok = q.exec(QStringLiteral("SELECT host_key, name, path, is_secure, creation_utc FROM cookies"));
+            ok = q.exec(QStringLiteral("SELECT host_key, name, path, is_secure, creation_utc, value, expires_utc FROM cookies"));
             while (ok && q.next()) {
-                QNetworkCookie cookie(q.value(1).toString().toUtf8());
+                QNetworkCookie cookie(q.value(1).toString().toUtf8(), q.value(5).toString().toUtf8());
                 cookie.setDomain(q.value(0).toString());
                 cookie.setPath(q.value(2).toString());
                 cookie.setSecure(q.value(3).toBool());
+                if (const qint64 expires = q.value(6).toLongLong(); expires > 0)
+                    cookie.setExpirationDate(QDateTime::fromMSecsSinceEpoch(expires / 1000 - 11644473600000LL, QTimeZone::UTC));
                 // Chromium counts microseconds from 1601.
                 cookies->append({ cookie, q.value(4).toLongLong() / 1000 - 11644473600000LL });
             }
@@ -186,4 +191,34 @@ int SiteData::clearCookiesSince(QObject *object, double since)
         }
     }
     return count;
+}
+
+namespace {
+// QNetworkCookieJar knows which cookies go where; its list is protected.
+struct Jar : QNetworkCookieJar {
+    using QNetworkCookieJar::setAllCookies;
+};
+}
+
+QString SiteData::headerFor(const QList<Made> &cookies, const QUrl &url)
+{
+    Jar jar;
+    QList<QNetworkCookie> list;
+    for (const Made &m : cookies)
+        list << m.cookie;
+    jar.setAllCookies(list);
+    QStringList parts;
+    for (const QNetworkCookie &c : jar.cookiesForUrl(url))
+        parts << QString::fromUtf8(c.name() + '=' + c.value());
+    return parts.join(QLatin1String("; "));
+}
+
+QString SiteData::cookieHeader(QObject *object, const QString &address) const
+{
+    auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);
+    if (!profile)
+        return QString();
+    QList<Made> cookies;
+    allCookies(profile, &cookies);
+    return headerFor(cookies, QUrl(address));
 }

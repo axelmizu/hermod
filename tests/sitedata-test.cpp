@@ -10,6 +10,8 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTimeZone>
+#include <QUrl>
+#include <QNetworkCookie>
 
 #include <cstdio>
 
@@ -90,10 +92,10 @@ int main(int argc, char **argv)
         db.setDatabaseName(file);
         check(db.open(), "made-up cookie file");
         QSqlQuery q(db);
-        check(q.exec(QStringLiteral("CREATE TABLE cookies (creation_utc INTEGER, host_key TEXT, name TEXT, path TEXT, value TEXT, is_secure INTEGER)")), "its table");
-        // 2026-12-19 00:00:00 UTC, in microseconds since 1601.
-        check(q.exec(QStringLiteral("INSERT INTO cookies VALUES (13442112000000000, '.Example.com', 'id', '/', 'x', 1), "
-                                    "(13442112000000000, 'www.example.com', 'id', '/shop', 'y', 0)")), "its cookies");
+        check(q.exec(QStringLiteral("CREATE TABLE cookies (creation_utc INTEGER, host_key TEXT, name TEXT, path TEXT, value TEXT, is_secure INTEGER, expires_utc INTEGER)")), "its table");
+        // 2026-12-19 00:00:00 UTC, in microseconds since 1601; the second ends then.
+        check(q.exec(QStringLiteral("INSERT INTO cookies VALUES (13442112000000000, '.Example.com', 'id', '/', 'x', 1, 0), "
+                                    "(13442112000000000, 'www.example.com', 'id', '/shop', 'y', 0, 13442112000000000)")), "its cookies");
     }
     QSqlDatabase::removeDatabase(QStringLiteral("made"));
     QList<SiteData::Made> made;
@@ -101,7 +103,9 @@ int main(int argc, char **argv)
     if (made.size() == 2) {
         check(made[0].time == QDateTime(QDate(2026, 12, 19), QTime(0, 0), QTimeZone::UTC).toMSecsSinceEpoch(), "the time is right", QString::number(made[0].time));
         check(made[0].cookie.isSecure() && !made[1].cookie.isSecure() && made[1].cookie.path() == QStringLiteral("/shop"), "with what's needed to delete it");
-        check(made[0].cookie.value().isEmpty() && made[1].cookie.value().isEmpty(), "and without its value");
+        check(made[0].cookie.value() == "x" && made[1].cookie.value() == "y", "and with its value");
+        check(made[0].cookie.isSessionCookie() && made[1].cookie.expirationDate() == QDateTime(QDate(2026, 12, 19), QTime(0, 0), QTimeZone::UTC),
+              "and when it ends");
         check(SiteData::cookieKey(made[0].cookie) != SiteData::cookieKey(made[1].cookie), "two different cookies");
     }
     made.clear();
@@ -110,6 +114,28 @@ int main(int argc, char **argv)
     check(junk.open(QIODevice::WriteOnly) && junk.write(QByteArray(5000, 'j')) == 5000, "a damaged file is made");
     junk.close();
     check(!SiteData::readCookies(junk.fileName(), &made), "a damaged file");
+
+    // Which cookies a request carries (a download continued outside the engine).
+    {
+        auto cookie = [](const char *name, const char *value, const char *domain, const char *path, bool secure, int days) {
+            QNetworkCookie c(name, value);
+            c.setDomain(QString::fromLatin1(domain));
+            c.setPath(QString::fromLatin1(path));
+            c.setSecure(secure);
+            if (days != 0)
+                c.setExpirationDate(QDateTime::currentDateTimeUtc().addDays(days));
+            return SiteData::Made { c, 0 };
+        };
+        const QList<SiteData::Made> jar { cookie("site", "1", ".example.com", "/", true, 0),
+                                          cookie("shop", "2", "www.example.com", "/shop", false, 30),
+                                          cookie("old", "3", ".example.com", "/", false, -1),
+                                          cookie("other", "4", ".example.org", "/", false, 0) };
+        const QString shop = SiteData::headerFor(jar, QUrl(QStringLiteral("https://www.example.com/shop/file.zip")));
+        check(shop.contains(QStringLiteral("site=1")) && shop.contains(QStringLiteral("shop=2")) && !shop.contains(QStringLiteral("old"))
+                  && !shop.contains(QStringLiteral("other")), "the site's and the shop's, not expired or other sites' ones", shop);
+        check(SiteData::headerFor(jar, QUrl(QStringLiteral("http://www.example.com/"))).isEmpty(), "a secure one only over https");
+        check(SiteData::headerFor(jar, QUrl(QStringLiteral("https://example.com/a"))) == QStringLiteral("site=1"), "a host's own only for it");
+    }
 
     if (failures)
         std::fprintf(stderr, "%d failed\n", failures);

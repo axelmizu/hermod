@@ -538,6 +538,20 @@ Item {
         + "    } return false; } };"
         + "Object.defineProperty(window, '__hermodMedia', { value: Object.freeze(api) });"
         + "})();"
+    // For swiping back and forward (BrowserWindow): when the page itself took
+    // a sideways wheel movement (a map, a slider), it keeps it.
+    function applySwipeScript() {
+        const script = WebEngine.script()
+        script.name = "hermod-swipe"
+        script.sourceCode = "window.addEventListener('wheel', function (e) {"
+            + " if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;"
+            + " setTimeout(function () { if (e.defaultPrevented) window.__hermodWheelPrevented = performance.now(); }, 0);"
+            + "}, { capture: true, passive: true });"
+        script.injectionPoint = WebEngineScript.DocumentCreation
+        script.worldId = WebEngineScript.ApplicationWorld
+        script.runsOnSubFrames = false
+        web.userScripts.insert(script)
+    }
     function applyMediaScript() {
         if (isPrivate)
             return
@@ -637,6 +651,29 @@ Item {
                 console.log("[sleep]", url, "->", want === WebEngineView.LifecycleState.Discarded ? "unloaded" : "frozen")
             web.lifecycleState = want
         }
+    }
+
+    // Asked for on the memory page (UsageView): unloaded now, or only paused
+    // when text is typed in it. done("unloaded" / "typed" / "") says which.
+    function sleepNow(done) {
+        const finish = r => { if (done) done(r) }
+        if (visible || inPip || isNewTab || web.lifecycleState === WebEngineView.LifecycleState.Discarded)
+            return finish("")
+        const put = function () {
+            if (tab.visible)
+                return finish("")
+            web.lifecycleState = tab.keepLoaded ? WebEngineView.LifecycleState.Frozen : WebEngineView.LifecycleState.Discarded
+            if (Backend.debugConsole())
+                console.log("[sleep] asked:", tab.url, "->", tab.keepLoaded ? "frozen (has typed text)" : "unloaded")
+            finish(tab.keepLoaded ? "typed" : "unloaded")
+        }
+        // A paused page runs no scripts: what it had typed was looked at when it paused.
+        if (web.lifecycleState === WebEngineView.LifecycleState.Frozen)
+            return put()
+        web.runJavaScript(unsentTextCheck, WebEngineScript.ApplicationWorld, function (unsent) {
+            tab.keepLoaded = unsent === true
+            put()
+        })
     }
 
     // ---- sharing the screen: ShareBar asks what to share, before the engine
@@ -1012,6 +1049,7 @@ Item {
         Component.onCompleted: {
             tab.applyGpc()
             tab.applyMediaScript()
+            tab.applySwipeScript()
             tab.applyPasswordScript()
             autoplayGuard.begin()
             if (tab.initialUrl !== "") {

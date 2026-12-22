@@ -1,7 +1,6 @@
 // The Extensions panel: install from a file, switch on and off, options,
 // remove.
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import Hermod
 
@@ -342,14 +341,15 @@ ColumnLayout {
         font.pixelSize: Theme.px(11)
     }
 
-    FileDialog {
+    FilePicker {
         id: fileDialog
         title: "Install an extension"
         nameFilters: ["Chrome extensions (*.zip *.crx)", "All files (*)"]
         onAccepted: view.app.installExtension(selectedFile.toString())
     }
-    FolderDialog {
+    FilePicker {
         id: folderDialog
+        mode: "folder"
         title: "Install an unpacked extension"
         onAccepted: view.app.installExtension(selectedFolder.toString())
     }

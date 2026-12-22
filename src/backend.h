@@ -5,6 +5,8 @@
 
 #include "wallpaper.h"
 
+#include <QHash>
+
 #include <QFileSystemWatcher>
 #include <QObject>
 #include <QTimer>
@@ -33,6 +35,9 @@ public:
 
     QVariantMap osSettings() const { return m_os; }
     QVariantMap wallpaper() const;
+    // The wallpaper of one screen, by its name (QScreen::name): its own, or
+    // the one of every screen. Changes come with wallpaperChanged too.
+    Q_INVOKABLE QVariantMap wallpaperFor(const QString &screen) const;
     QString version() const;
     QString downloadsDir() const;
     bool keyboardNavigation() const { return m_keyboardNavigation; }
@@ -96,6 +101,14 @@ public:
     // (for tests).
     Q_INVOKABLE int tabSleepAfter(const QString &step) const;
     Q_INVOKABLE QString localPath(const QString &url) const;
+    // Keyboard shortcuts (qml/KeyMap.qml): keys as people read them, written
+    // one way however they came ("ctrl+t" -> "Ctrl+T"), and from a key press
+    // ("" while only Ctrl, Shift, Alt or Super is down).
+    Q_INVOKABLE QString keysText(const QString &keys) const;
+    Q_INVOKABLE QString normalKeys(const QString &keys) const;
+    Q_INVOKABLE QString keysFromPress(int key, int modifiers) const;
+    // A folder or file as people read it: ~/Downloads for /home/name/Downloads.
+    Q_INVOKABLE QString displayPath(const QString &path) const;
     Q_INVOKABLE QString searchUrl(const QString &text, const QString &searchTemplate) const;
 
     Q_INVOKABLE bool isDefaultBrowser() const;
@@ -163,6 +176,7 @@ private:
     QVariantMap m_os;
     QStringList m_wallpaperFolders; // wallpaper_folder may repeat
     Wallpaper m_wallpaper;
+    QHash<QString, Wallpaper> m_screenWallpapers;
     // Time of day, slideshows and thumbnails the desktop makes later change
     // the wallpaper without a settings change.
     QTimer m_wallpaperTimer;

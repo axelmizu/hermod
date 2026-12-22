@@ -344,7 +344,10 @@ HERMOD_TEST_STEPS="ms:action:argument;..." runs actions in the first window
 at set times (click:x,y, drag:x1,y1,x2,y2, zoom:1, printPage,
 moveCurrentTab:-1, selectTab:n, togglePanel:<page>, navigate:<url>,
 openPrivate:<url>, closePrivate, and private.<action> for the newest
-private window); mouse
+private window; press:<label> clicks the button with that text, tip or name,
+scrolling it into sight first; swipe:dx,dy,steps,ms[,back[,stay]] is a made-up
+touchpad movement over the page, and recordKeys:<action> makes Settings'
+keyboard shortcuts wait for keys); mouse
 input goes through qt_handleMouseEvent, as Qt's own tests do (events sent
 straight to the window lose the moves). HERMOD_TEST_GRANT=download-
 notifications notifies even with Hermod in front. HERMOD_DEBUG_CONSOLE=1 logs
@@ -1492,4 +1495,144 @@ the person or the pages open. "Write the report on GitHub" opens GitHub's form
 for a new report on axelmizu/hermod (.github/ISSUE_TEMPLATE/problem.yml) in a
 tab, with that filled in. The person writes the rest and sends it there, with
 their own GitHub account; reports there are public. Nothing is sent by Hermod.
+
+## Swiping, downloads, your own shortcuts, what tabs use (0.3.5)
+
+### Swiping back and forward
+
+src/swipe.cpp. On Wayland a touchpad's two-finger scrolling comes as wheel
+events with phases: the compositor says the source is a finger, sends the
+movement in pixels and a stop when the fingers lift (Odin forwards all three,
+odin-wm/src/input.rs), and Qt makes them ScrollBegin, ScrollUpdate and
+ScrollEnd. A mouse wheel's events have no phase and are never a swipe.
+
+- SwipeWatcher filters one window's wheel events and passes every one on: the
+  page always gets them. SwipeTracker decides from them alone: after 12 px it's
+  sideways when it went more than twice as far sideways as up or down, and
+  stays a scroll otherwise for the whole gesture. Scrolling left (a positive
+  x, toward the start of the page) goes back, right goes forward, whichever
+  way the touchpad is set to scroll, as in Chrome.
+- 240 px goes; less than that goes only as a quick flick (a third of the way,
+  at 1 px/ms or more over the last 100 ms). Moving back before lifting makes
+  it less; lifting short of the line does nothing. A compositor that never
+  sends the stop: 400 ms of nothing ends it the same way.
+- Before the arrow shows, the window asks the page (ApplicationWorld) whether
+  anything under the pointer, or the page itself, can still scroll that way
+  (overflow-x auto or scroll and room left, right-to-left pages too). A script
+  in every page (Tab.applySwipeScript) notes when the page itself prevented a
+  sideways wheel event (a map that pans, a slider): asked every 150 ms during
+  the swipe and once more at the end. Either one means the page keeps it, and
+  the swipe is dropped. No arrow either when there's nowhere to go (Chromium
+  skips pages that went on without the person doing anything).
+- The arrow slides in from the side of the page with the fingers and fills in
+  with the accent colour once letting go would go.
+- Settings → Touchpad switches it off. HERMOD_DEBUG_CONSOLE=1 logs every
+  touchpad wheel event ([swipe] wheel phase …), to see what a touchpad sends.
+
+### Where downloads go, and continuing them
+
+- Settings → Downloads: another folder (Prefs downloadFolder), or ask where
+  to save each file (askWhereToSave). A folder that's gone or can't be written
+  to: the download goes to Downloads and the notice says why.
+- Asking: the engine wants an answer at once, so the file starts downloading
+  into the usual folder while the desktop's file chooser asks, and is moved
+  where it was told when it's done (or at once if it already was). Cancelling
+  the question cancels the download.
+- Cut off: Chromium writes a download to <name>.download and deletes it when
+  Hermod quits. Before that (onAboutToQuit) Hermod keeps a hard link (or a
+  copy) as <name>.part, and the Store's unfinished table has its address,
+  size and the page it came from (private windows' downloads are never kept).
+  After a crash the .download itself is still there and becomes the .part.
+- At the next start these are in Downloads as "Stopped at … of …", with
+  Continue. src/downloadfiles.cpp asks the site for the rest from 64 KB before
+  the end of what it has, with the site's cookies (SiteData.cookieHeader, from
+  the profile's Cookies file, whose values are now read too), and compares
+  those 64 KB: a file that changed meanwhile, a site that sends all of it or
+  ignores the range starts again from the beginning. A page instead of the
+  file, a refusal (401, 403) or a file that's gone (404, 410) leave the .part
+  and say so; a full disk too. Cookies set just before a crash may not be in
+  the Cookies file yet (Chromium writes it now and then).
+
+### The desktop's file chooser
+
+src/filechooser.cpp and qml/FilePicker.qml: every file and folder dialog
+(import, extensions, Gná, passwords, sync, downloads) asks the desktop through
+the org.freedesktop.portal.FileChooser portal (OpenFile, SaveFile; folders,
+filters, a name and a folder to start in). Without the portal, or when it
+fails, Qt's own dialog is used as before. HERMOD_FILE_DIALOG=qt always uses
+Qt's.
+
+### Your own keyboard shortcuts
+
+qml/KeyMap.qml lists every shortcut (53 at present) with the keys it starts
+with; the window's Shortcut items, the menu's hints and buttons' tips all take
+their keys from it. Changes are kept in Prefs keyboardShortcuts as JSON
+(id → keys, [] for one switched off), only for the ones changed.
+
+- Settings → Keyboard shortcuts (qml/KeysView.qml): Change waits for keys
+  (Keys.onShortcutOverride takes them before the window's shortcuts), the
+  cross switches one off, the arrow puts it back. "Duplicate the tab", "Pin or
+  unpin the tab", "Mute the tab" and "Bookmark all tabs" have none at first.
+- New keys need Ctrl, Alt or Super, or are a function key. Tab, Escape, Enter,
+  Space, the arrows, Delete and Backspace stay as they are.
+- Keys another shortcut has: it says which, with "Use it here" (taken from
+  there) or "Keep it there". Putting one back takes its keys from whichever
+  has them now, and says so under it.
+
+### Memory and processor
+
+The menu and Shift+Esc open a page in the side panel (qml/UsageView.qml).
+src/usage.cpp reads /proc: Hermod's process and every one under it, the kind
+of each from its command line (Chromium rewrites it as one line with spaces),
+its memory as PSS (smaps_rollup: memory shared between processes is split
+between them, statm's resident pages without it) and processor time between
+two samples (as top counts it: 100% is one core).
+
+- Tabs are grouped by their page's process (WebEngineView.renderProcessPid):
+  pages of one site can share one, and the system can only count them
+  together. Every two seconds the numbers change in place; what's listed is
+  made again when tabs come or go, and sorted again at most every 10 s, not
+  while the pointer or the focus is on it.
+- QtWebEngine doesn't mark extensions' processes: they are the page processes
+  no tab has, counted together with service workers and developer tools in one
+  line, with each extension that's on and a button to turn it off.
+- Sleep unloads a tab (Tab.sleepNow), or only pauses it when it has text typed
+  in it; a tab in sight can't sleep. Memory shared with other tabs is freed
+  when they sleep too, and the note says so. Close closes the tab.
+- Checked against top and smaps_rollup over the same ten seconds, with a page
+  holding 300 MB and one keeping a core busy: the same within 1 MB and 1%.
+
+### Duplicate a tab, bookmark all tabs
+
+Two lines in the tab menu. The copy opens next to the tab (after both halves
+of a split view), in its group, pinned if it was, muted if it was; it loads the
+address again without the tab's history, since QtWebEngine crashes when a
+QWebEngineHistory is read into a view made in QML. "Bookmark all tabs…" puts
+every open page without a bookmark in a new folder "Tabs, 22 December" (with
+the time when that name is taken); pages already bookmarked stay where they
+are, and the notice says how many.
+
+### Each screen's wallpaper
+
+ValkyrieOS can give each screen a wallpaper of its own (wallpaper_screen_<name>
+in settings.conf, the screen's connector name). The new-tab page shows the one
+of the screen its window is on (QScreen::name), else the one of every screen,
+and follows changes while it shows.
+
+### Tests
+
+- tests/filechooser-test.cpp: the portal's requests and answers, with a stand-in
+  portal on a private bus; no portal, cancelling, the desktop failing.
+- tests/downloadfiles-test.cpp: keeping parts, crash leftovers, free names, and
+  continuing from a little server in the test: unchanged, changed, no ranges,
+  a name taken meanwhile, refusals and a page instead of the file.
+- tests/usage-test.cpp: a made-up /proc with Hermod's processes and others.
+- tests/swipe-test.cpp: made-up touchpad movements: slow, a quick flick, taken
+  back, up and down, diagonal, a mouse wheel, momentum, no end.
+- In the browser, headless: swipes on plain, wide, carousel and map pages;
+  downloads to another folder, a missing one, asked with a stand-in portal,
+  quit or killed halfway and continued; shortcuts changed, clashing, put back;
+  the memory page against top with heavy pages, sleeping, closing, an extension
+  turned off; duplicates in groups, pinned, split and private windows.
+- Not tried: a real touchpad (only made-up wheel events), a full disk.
 

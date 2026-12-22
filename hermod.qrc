@@ -62,6 +62,10 @@
         <file>qml/SiteAppsView.qml</file>
         <file>qml/SyncView.qml</file>
         <file>qml/ReportView.qml</file>
+        <file>qml/FilePicker.qml</file>
+        <file>qml/KeyMap.qml</file>
+        <file>qml/KeysView.qml</file>
+        <file>qml/UsageView.qml</file>
         <file>qml/FocusRing.qml</file>
         <file>qml/Pressable.qml</file>
         <file>qml/PopupFocus.qml</file>

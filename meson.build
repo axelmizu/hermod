@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.3.4',
+  version: '0.3.5',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -25,7 +25,7 @@ archive_dep = dependency('libarchive')
 app_id = 'org.valkyrieos.Browser'
 
 moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h', 'src/profiles.h', 'src/siteapps.h',
-                                'src/gna.h', 'src/gnawire.h', 'src/networks.h', 'src/pip.h', 'src/translator.h', 'src/scamcheck.h', 'src/securedns.h', 'src/speech.h', 'src/sync.h', 'src/screenshare.h',
+                                'src/gna.h', 'src/gnawire.h', 'src/networks.h', 'src/pip.h', 'src/translator.h', 'src/scamcheck.h', 'src/securedns.h', 'src/speech.h', 'src/sync.h', 'src/screenshare.h', 'src/filechooser.h', 'src/downloadfiles.h', 'src/usage.h', 'src/swipe.h',
                                 'src/passwordcheck.h', 'src/extensionupdates.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
@@ -36,7 +36,7 @@ executable('valkyrie-browser',
   'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/newpassword.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
   'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp',
   'src/translator.cpp', 'src/langguess.cpp', 'src/scamlist.cpp', 'src/scamcheck.cpp', 'src/securedns.cpp', 'src/speech.cpp',
-  'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', 'src/screenshare.cpp', 'src/loginseal.cpp', 'src/synclogins.cpp',
+  'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', 'src/screenshare.cpp', 'src/filechooser.cpp', 'src/downloadfiles.cpp', 'src/usage.cpp', 'src/swipe.cpp', 'src/loginseal.cpp', 'src/synclogins.cpp',
   'src/passwordcheck.cpp', 'src/extensionpackage.cpp', 'src/extensionupdates.cpp', moc, resources,
   dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep, qr_dep, zstd_dep, gio_dep, archive_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
@@ -219,6 +219,41 @@ screenshare_test = executable('screenshare-test',
   dependencies: [dependency('qt6', modules: ['Core', 'DBus']), gio_dep],
   cpp_args: '-DQT_NO_CAST_FROM_ASCII')
 test('screenshare', screenshare_test)
+
+# The desktop's file chooser (src/filechooser.cpp), with a stand-in for its
+# portal on a bus of its own.
+filechooser_test = executable('filechooser-test',
+  'tests/filechooser-test.cpp', 'src/filechooser.cpp',
+  qt6.compile_moc(headers: 'src/filechooser.h', sources: 'tests/filechooser-test.cpp',
+                  dependencies: dependency('qt6', modules: ['Core', 'DBus', 'Gui'])),
+  dependencies: [dependency('qt6', modules: ['Core', 'DBus', 'Gui']), gio_dep],
+  cpp_args: '-DQT_NO_CAST_FROM_ASCII')
+test('filechooser', filechooser_test)
+
+# Keeping and continuing downloads (src/downloadfiles.cpp), from a little web
+# server in the test.
+downloadfiles_test = executable('downloadfiles-test',
+  'tests/downloadfiles-test.cpp', 'src/downloadfiles.cpp',
+  qt6.compile_moc(headers: 'src/downloadfiles.h', dependencies: dependency('qt6', modules: ['Core', 'Network'])),
+  dependencies: dependency('qt6', modules: ['Core', 'Network']),
+  cpp_args: '-DQT_NO_CAST_FROM_ASCII')
+test('downloadfiles', downloadfiles_test)
+
+# What Hermod's processes use (src/usage.cpp), from a made-up /proc.
+usage_test = executable('usage-test',
+  'tests/usage-test.cpp', 'src/usage.cpp',
+  qt6.compile_moc(headers: 'src/usage.h', dependencies: dependency('qt6', modules: ['Core'])),
+  dependencies: dependency('qt6', modules: ['Core']),
+  cpp_args: '-DQT_NO_CAST_FROM_ASCII')
+test('usage', usage_test)
+
+# Swiping to go back and forward (src/swipe.cpp): made-up touchpad movements.
+swipe_test = executable('swipe-test',
+  'tests/swipe-test.cpp', 'src/swipe.cpp',
+  qt6.compile_moc(headers: 'src/swipe.h', dependencies: dependency('qt6', modules: ['Core', 'Gui'])),
+  dependencies: dependency('qt6', modules: ['Core', 'Gui']),
+  cpp_args: '-DQT_NO_CAST_FROM_ASCII')
+test('swipe', swipe_test)
 
 # Moving bookmarks and saving the session (qml/Store.qml), in a throwaway database.
 store_test = executable('store-test', 'tests/store-test.cpp',

@@ -194,7 +194,7 @@ Rectangle {
                 name: "Zoomed to " + zoomText.text + ", back to 100%"
                 onActivated: bar.browser.zoom(0)
             }
-            Tip { text: "Back to 100% (Ctrl+0)"; shown: zoomArea.containsMouse }
+            Tip { text: KeyMap.tip("Back to 100%", "zoomReset"); shown: zoomArea.containsMouse }
         }
 
         IconButton {
@@ -203,7 +203,7 @@ Rectangle {
             implicitHeight: 28
             icon: "book"
             iconColor: bar.tab && bar.tab.readerOpen ? Theme.accent : Theme.subtext
-            tip: bar.tab && bar.tab.readerOpen ? "Close reader view (F9)" : "Reader view (F9)"
+            tip: KeyMap.tip(bar.tab && bar.tab.readerOpen ? "Close reader view" : "Reader view", "reader")
             onClicked: bar.tab.toggleReader()
         }
 
@@ -220,7 +220,7 @@ Rectangle {
             implicitHeight: 28
             icon: "pip"
             iconColor: bar.tab && bar.tab.inPip ? Theme.accent : Theme.subtext
-            tip: bar.tab && bar.tab.inPip ? "Bring the video back (Ctrl+Alt+P)" : "Picture-in-picture (Ctrl+Alt+P)"
+            tip: KeyMap.tip(bar.tab && bar.tab.inPip ? "Bring the video back" : "Picture-in-picture", "pip")
             onClicked: bar.browser.togglePip()
         }
 
@@ -247,7 +247,7 @@ Rectangle {
             icon: "star"
             filled: bar.bookmarked
             iconColor: bar.bookmarked ? Theme.accent : Theme.subtext
-            tip: bar.bookmarked ? "Edit the bookmark (Ctrl+D)" : "Bookmark this page (Ctrl+D)"
+            tip: KeyMap.tip(bar.bookmarked ? "Edit the bookmark" : "Bookmark this page", "bookmark")
             onClicked: bar.browser.bookmarkPage()
         }
     }

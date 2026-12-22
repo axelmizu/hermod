@@ -27,6 +27,10 @@
 #include "speech.h"
 #include "sync.h"
 #include "screenshare.h"
+#include "filechooser.h"
+#include "downloadfiles.h"
+#include "usage.h"
+#include "swipe.h"
 #include "translator.h"
 
 #include <QCommandLineParser>
@@ -325,6 +329,9 @@ int main(int argc, char *argv[])
     ExtensionUpdates extensionUpdates(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/extension-updates"));
 
     ScreenShare screenShare;
+    FileChooser fileChooser;
+    DownloadFiles downloadFiles;
+    Usage usage;
     Sync sync(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/bookmark-copies"),
               SafeStorage::hermodSecret);
 
@@ -349,6 +356,10 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SecureDns", &secureDns);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Sync", &sync);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "ScreenShare", &screenShare);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "FileChooser", &fileChooser);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "DownloadFiles", &downloadFiles);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Usage", &usage);
+    qmlRegisterType<SwipeWatcher>("Hermod", 1, 0, "SwipeWatcher");
 
     QQmlApplicationEngine engine;
     // Store.qml's database (QtQuick.LocalStorage names its file after the

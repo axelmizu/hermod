@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QScreen>
 #include <QTimer>
 #include <QMimeData>
 #include <QImage>
@@ -63,6 +64,11 @@ Backend::Backend(QObject *parent)
     m_wallpaperTimer.setInterval(60 * 1000);
     connect(&m_wallpaperTimer, &QTimer::timeout, this, &Backend::updateWallpaper);
     m_wallpaperTimer.start();
+    // A screen plugged in may have a wallpaper of its own.
+    if (auto *gui = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+        connect(gui, &QGuiApplication::screenAdded, this, &Backend::updateWallpaper);
+        connect(gui, &QGuiApplication::screenRemoved, this, &Backend::updateWallpaper);
+    }
     updateWallpaper();
 }
 
@@ -106,23 +112,45 @@ void Backend::reload()
 void Backend::updateWallpaper()
 {
     const QDateTime now = QDateTime::currentDateTime();
-    const Wallpaper wallpaper = resolveWallpaper(m_os, m_wallpaperFolders, WallpaperPlaces::standard(),
+    const WallpaperPlaces places = WallpaperPlaces::standard();
+    const Wallpaper wallpaper = resolveWallpaper(m_os, m_wallpaperFolders, places,
                                                  now.toSecsSinceEpoch(), now.time().hour());
-    if (wallpaper == m_wallpaper)
+    // Every screen with a wallpaper of its own.
+    QHash<QString, Wallpaper> screens;
+    for (const QScreen *screen : QGuiApplication::screens()) {
+        const QString name = screen->name();
+        if (name.isEmpty() || !m_os.contains(QStringLiteral("wallpaper_screen_") + name))
+            continue;
+        const Wallpaper own = resolveWallpaper(m_os, m_wallpaperFolders, places, now.toSecsSinceEpoch(),
+                                               now.time().hour(), name);
+        if (own != wallpaper)
+            screens.insert(name, own);
+    }
+    if (wallpaper == m_wallpaper && screens == m_screenWallpapers)
         return;
     m_wallpaper = wallpaper;
+    m_screenWallpapers = screens;
     emit wallpaperChanged();
 }
 
-QVariantMap Backend::wallpaper() const
+static QVariantMap wallpaperMap(const Wallpaper &w)
 {
     const auto url = [](const QString &path) {
         return path.isEmpty() ? QString() : QUrl::fromLocalFile(path).toString();
     };
-    return { { QStringLiteral("still"), url(m_wallpaper.still) },
-             { QStringLiteral("animated"),
-               m_wallpaper.still.endsWith(QLatin1String(".gif"), Qt::CaseInsensitive) },
-             { QStringLiteral("video"), url(m_wallpaper.video) } };
+    return { { QStringLiteral("still"), url(w.still) },
+             { QStringLiteral("animated"), w.still.endsWith(QLatin1String(".gif"), Qt::CaseInsensitive) },
+             { QStringLiteral("video"), url(w.video) } };
+}
+
+QVariantMap Backend::wallpaper() const
+{
+    return wallpaperMap(m_wallpaper);
+}
+
+QVariantMap Backend::wallpaperFor(const QString &screen) const
+{
+    return wallpaperMap(m_screenWallpapers.value(screen, m_wallpaper));
 }
 
 QString Backend::version() const
@@ -739,4 +767,40 @@ QString Backend::storeShim(const QString &installedJson) const
     out.replace(QStringLiteral("@VERSION@"), QString::fromLatin1(qWebEngineChromiumVersion()));
     out.replace(QStringLiteral("@INSTALLED@"), installed);
     return out;
+}
+
+QString Backend::displayPath(const QString &path) const
+{
+    const QString home = QDir::homePath();
+    if (path == home)
+        return QStringLiteral("~");
+    if (path.startsWith(home + QLatin1Char('/')))
+        return QLatin1Char('~') + path.mid(home.size());
+    return path;
+}
+
+QString Backend::keysText(const QString &keys) const
+{
+    return QKeySequence::fromString(keys, QKeySequence::PortableText).toString(QKeySequence::NativeText);
+}
+
+QString Backend::normalKeys(const QString &keys) const
+{
+    return QKeySequence::fromString(keys, QKeySequence::PortableText).toString(QKeySequence::PortableText);
+}
+
+QString Backend::keysFromPress(int key, int modifiers) const
+{
+    switch (key) {
+    case Qt::Key_Control: case Qt::Key_Shift: case Qt::Key_Alt: case Qt::Key_Meta: case Qt::Key_Super_L:
+    case Qt::Key_Super_R: case Qt::Key_AltGr: case Qt::Key_Hyper_L: case Qt::Key_Hyper_R: case Qt::Key_unknown: case 0:
+        return QString();
+    default:
+        break;
+    }
+    // Keypad keys are the same keys as the others for a shortcut.
+    const auto mods = Qt::KeyboardModifiers(modifiers) & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (key == Qt::Key_Backtab)
+        return QKeySequence(QKeyCombination(mods | Qt::ShiftModifier, Qt::Key_Tab)).toString(QKeySequence::PortableText);
+    return QKeySequence(QKeyCombination(mods, Qt::Key(key))).toString(QKeySequence::PortableText);
 }

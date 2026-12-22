@@ -30,8 +30,13 @@ public:
     // Deletes the cookies made at or after since (ms since 1970; 0: all of
     // them) and returns how many, or -1 if their times can't be read.
     Q_INVOKABLE int clearCookiesSince(QObject *profile, double since);
-    // A cookie (without its value) and when it was made, ms since 1970.
+    // The Cookie header a request to `address` would carry from `profile`
+    // (continuing a download outside the engine). Expired ones are left out.
+    Q_INVOKABLE QString cookieHeader(QObject *profile, const QString &address) const;
+    // A cookie and when it was made, ms since 1970.
     struct Made { QNetworkCookie cookie; qint64 time; };
+    // The header for `url` from these cookies, by domain, path and https.
+    static QString headerFor(const QList<Made> &cookies, const QUrl &url);
     // The cookies in a copy of Chromium's cookie file. False if it can't be read.
     static bool readCookies(const QString &file, QList<Made> *cookies);
     static QString cookieKey(const QNetworkCookie &cookie);

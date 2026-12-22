@@ -6,6 +6,7 @@ import Hermod
 
 Rectangle {
     id: panel
+    readonly property alias pageItem: pageLoader.item
 
     property var browser
     readonly property string page: browser ? browser.panelPage : ""
@@ -21,6 +22,8 @@ Rectangle {
         "siteapps": "Site apps",
         "sync": "Sync",
         "report": "Report a problem",
+        "keys": "Keyboard shortcuts",
+        "usage": "Memory and processor",
         "gna": Gna.title
     })
 
@@ -155,7 +158,9 @@ Rectangle {
                            : panel.shownPage === "siteapps" ? siteAppsView
                            : panel.shownPage === "sync" ? syncView
                            : panel.shownPage === "gna" ? gnaView
-                           : panel.shownPage === "report" ? reportView : null
+                           : panel.shownPage === "report" ? reportView
+                           : panel.shownPage === "keys" ? keysView
+                           : panel.shownPage === "usage" ? usageView : null
         }
     }
 
@@ -176,4 +181,6 @@ Rectangle {
     Component { id: syncView; SyncView { browser: panel.browser } }
     Component { id: gnaView; GnaView { browser: panel.browser } }
     Component { id: reportView; ReportView { browser: panel.browser } }
+    Component { id: keysView; KeysView { browser: panel.browser } }
+    Component { id: usageView; UsageView { browser: panel.browser } }
 }

@@ -31,7 +31,7 @@ Window {
         onTitleChanged: if (Backend.debugConsole()) console.log("[devtools] title", title)
     }
 
-    Shortcut { sequences: ["F12", "Ctrl+Shift+I"]; onActivated: tools.close() }
+    Shortcut { sequences: KeyMap.map.devTools; onActivated: tools.close() }
 
     onClosing: {
         inspector.inspectedView = null

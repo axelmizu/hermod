@@ -56,7 +56,7 @@ Item {
             visible: sidebar.narrow
             Layout.alignment: Qt.AlignHCenter
             icon: "plus"
-            tip: "New tab (Ctrl+T)"
+            tip: KeyMap.tip("New tab", "newTab")
             onClicked: sidebar.browser.newTab("")
         }
         IconButton {
@@ -64,7 +64,7 @@ Item {
             icon: "search"
             iconSize: 14
             iconColor: Theme.subtext
-            tip: "Search tabs (Ctrl+Shift+A)"
+            tip: KeyMap.tip("Search tabs", "searchTabs")
             onClicked: sidebar.browser.showTabSearch()
         }
         IconButton {

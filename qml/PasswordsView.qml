@@ -2,7 +2,6 @@
 // it; bring them over from another browser or a file; save them to a file;
 // find the ones that should be changed (PasswordCheck).
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import Hermod
 
@@ -784,7 +783,7 @@ ColumnLayout {
         }
     }
 
-    FileDialog {
+    FilePicker {
         id: openDialog
         title: "Import passwords from a file"
         nameFilters: ["Password files (*.csv)", "All files (*)"]
@@ -793,10 +792,10 @@ ColumnLayout {
             Passwords.startImportFile(selectedFile.toString())
         }
     }
-    FileDialog {
+    FilePicker {
         id: saveDialog
         title: "Export passwords"
-        fileMode: FileDialog.SaveFile
+        mode: "save"
         defaultSuffix: "csv"
         nameFilters: ["Password files (*.csv)"]
         onAccepted: {

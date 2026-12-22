@@ -82,3 +82,7 @@ SpeechEngine 1.0 SpeechEngine.qml
 ReadAloud 1.0 ReadAloud.qml
 ReadAloudBar 1.0 ReadAloudBar.qml
 VoiceList 1.0 VoiceList.qml
+FilePicker 1.0 FilePicker.qml
+singleton KeyMap 1.0 KeyMap.qml
+KeysView 1.0 KeysView.qml
+UsageView 1.0 UsageView.qml

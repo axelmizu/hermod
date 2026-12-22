@@ -241,7 +241,7 @@ Rectangle {
             iconSize: 11
             iconColor: Theme.subtext
             opacity: chip.current || area.containsMouse || hovered ? 1 : 0
-            tip: "Close tab (Ctrl+W)"
+            tip: KeyMap.tip("Close tab", "closeTab")
             activeFocusOnTab: chip.current
             onClicked: chip.closeRequested()
         }

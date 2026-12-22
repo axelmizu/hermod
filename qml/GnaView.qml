@@ -2,7 +2,6 @@
 // code that connects one, and the phones and networks there are.
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import Hermod
 
@@ -781,10 +780,10 @@ Item {
         }
     }
 
-    FileDialog {
+    FilePicker {
         id: fileDialog
         title: "Send to your phone"
-        fileMode: FileDialog.OpenFiles
+        mode: "openMany"
         onAccepted: view.sendFiles(selectedFiles)
     }
 

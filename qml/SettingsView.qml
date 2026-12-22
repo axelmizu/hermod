@@ -166,6 +166,91 @@ Flickable {
             onClicked: view.browser.panelPage = "passwords"
         }
 
+        Heading { text: "Downloads" }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            spacing: 8
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text {
+                    text: "Save files in"
+                    color: Theme.text
+                    font.pixelSize: Theme.px(13)
+                }
+                Text {
+                    id: downloadFolderText
+                    Layout.fillWidth: true
+                    text: Prefs.values.downloadFolder !== "" ? Backend.displayPath(Prefs.values.downloadFolder) : "Downloads"
+                    elide: Text.ElideMiddle
+                    color: Theme.subtext
+                    font.pixelSize: Theme.px(12)
+                }
+            }
+            Btn {
+                text: "Change…"
+                onClicked: downloadFolderPicker.open()
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            visible: Prefs.values.downloadFolder !== "" && DownloadFiles.folderProblem(Prefs.values.downloadFolder) !== ""
+            wrapMode: Text.WordWrap
+            text: "This folder isn't there now, or can't be written to: files go to Downloads until it's back."
+            color: Theme.danger
+            font.pixelSize: Theme.px(12)
+        }
+        Btn {
+            Layout.leftMargin: 8
+            visible: Prefs.values.downloadFolder !== ""
+            text: "Use Downloads again"
+            onClicked: Prefs.values.downloadFolder = ""
+        }
+        Toggle {
+            text: "Ask where to save each file"
+            checked: Prefs.values.askWhereToSave
+            onToggled: Prefs.values.askWhereToSave = !Prefs.values.askWhereToSave
+        }
+        FilePicker {
+            id: downloadFolderPicker
+            title: "Where downloads go"
+            mode: "folder"
+            currentFolder: "file://" + (Prefs.values.downloadFolder !== "" ? Prefs.values.downloadFolder : Backend.downloadsDir)
+            onAccepted: Prefs.values.downloadFolder = Backend.localPath(selectedFolder.toString())
+        }
+
+        Heading { text: "Touchpad" }
+        Toggle {
+            text: "Swipe with two fingers to go back and forward"
+            checked: Prefs.values.swipeToNavigate
+            onToggled: Prefs.values.swipeToNavigate = !Prefs.values.swipeToNavigate
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Two fingers to the right go back, to the left forward (the other way round if your touchpad scrolls the other way). An arrow at the side of the page shows it's about to happen; lift your fingers to go, or move them back to stop. Pages and parts of them that scroll sideways keep the movement."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+
+        Heading { text: "Keyboard shortcuts" }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "All of Hermod's shortcuts, to change them, switch them off, or give one to something that has none."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Btn {
+            Layout.leftMargin: 8
+            text: "Keyboard shortcuts"
+            onClicked: view.browser.panelPage = "keys"
+        }
+
         Heading { text: "Spelling" }
         Toggle {
             text: "Check spelling as you type"
@@ -364,7 +449,7 @@ Flickable {
             wrapMode: Text.WordWrap
             text: !Prefs.values.readAloud ? "Adds “Read aloud” to the menu and to the right-click menu of a page. Nothing is ever read by itself."
                 : !Speech.possible() ? "Reading aloud needs the program espeak-ng, which isn't installed."
-                : "“Read aloud” is in the menu (Ctrl+Alt+A), and in the right-click menu of a page or selected text. The voices are from the Piper project: each is fetched once, and speaks on this computer, so the text isn't sent anywhere."
+                : "“Read aloud” is in the menu" + (KeyMap.label("readAloud") !== "" ? " (" + KeyMap.label("readAloud") + ")" : "") + ", and in the right-click menu of a page or selected text. The voices are from the Piper project: each is fetched once, and speaks on this computer, so the text isn't sent anywhere."
             color: Prefs.values.readAloud && !Speech.possible() ? Theme.danger : Theme.subtext
             font.pixelSize: Theme.px(12)
         }

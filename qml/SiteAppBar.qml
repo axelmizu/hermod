@@ -31,7 +31,7 @@ Item {
         IconButton {
             icon: "back"
             enabled: bar.browser.view ? bar.browser.view.canGoBack : false
-            tip: "Back (Alt+Left)"
+            tip: KeyMap.tip("Back", "back")
             onClicked: bar.browser.view.goBack()
         }
         Image {
