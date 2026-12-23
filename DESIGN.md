@@ -1636,3 +1636,45 @@ and follows changes while it shows.
   turned off; duplicates in groups, pinned, split and private windows.
 - Not tried: a real touchpad (only made-up wheel events), a full disk.
 
+
+## Passwords that fit, and Odin's window icons (0.3.6)
+
+### Passwords for pages that take only some marks
+
+src/newpassword.cpp. A page whose pattern takes only a few marks, such as
+only "_", often got no suggestion: each password with a mark drew its marks
+from the whole list, so none fitted the pattern. After the usual
+suggestions come ones with a single kind of mark, for each mark and length;
+the page's pattern (data/passwords.js `fitting`) picks the first that fits,
+so the first suggestion is the same as before. Making them all still takes
+about a millisecond: the random numbers for a try come at once (scaled as
+QRandomGenerator::bounded does, so with the same odds) and the needed sets
+are checked as bits.
+
+### Odin's window icons
+
+src/odinicon.cpp. Since odin-wm 0.7.0-31, Odin offers xdg_toplevel_icon_v1,
+and the toolkit it is made with (smithay 0.4.4) cuts off a program that
+destroys the icon object and then its picture, which Qt 6.12 does right
+after setting the icon and the protocol allows. Hermod was cut off as it
+opened its first window. On Odin, so when its runtime folder has
+odin-version (written as Odin opens its display, nested or not) or
+odin.sock (a session of its own), Hermod adds xdg_toplevel_icon_manager_v1
+to QT_WAYLAND_DISABLED_INTERFACES before Qt starts, keeping what was in it.
+The icon still comes from the desktop file (app ID org.valkyrieos.Browser).
+Programs Hermod starts inherit the variable, which keeps them from being
+cut off too. It can go once Odin is fixed.
+
+### Tests
+
+- tests/newpassword-test: three patterns with a single mark (failed every
+  time before the fix); 100 runs in a row pass.
+- tests/odinicon-test: the variable's value (empty, others kept, a comma at
+  the end, already there, a longer name) and when it's set (no Odin, the
+  version file, the socket, twice).
+- Tested: the installed odin-wm 0.7.0-31 nested in a headless Weston: Hermod
+  0.3.5 is cut off at its first window; with this, its window opens and the
+  icon interface isn't bound, also with another interface already in the
+  variable. On Weston alone the variable isn't touched.
+- Not tried: a real Odin session (only nested), Odin 0.7.0-32 (its program
+  has the same code), other desktops that offer window icons.
