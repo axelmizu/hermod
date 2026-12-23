@@ -31,6 +31,7 @@
 #include "downloadfiles.h"
 #include "usage.h"
 #include "swipe.h"
+#include "odinicon.h"
 #include "translator.h"
 
 #include <QCommandLineParser>
@@ -230,6 +231,9 @@ int main(int argc, char *argv[])
             qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
         }
     }
+
+    // Odin cuts off a window that sets its icon the way Qt does (src/odinicon.h).
+    OdinIcon::apply();
 
     Translator::registerScheme();
     Speech::registerScheme();

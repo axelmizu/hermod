@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.3.5',
+  version: '0.3.6',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -34,7 +34,7 @@ executable('valkyrie-browser',
   'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
   'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/newpassword.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
-  'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp',
+  'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp', 'src/odinicon.cpp',
   'src/translator.cpp', 'src/langguess.cpp', 'src/scamlist.cpp', 'src/scamcheck.cpp', 'src/securedns.cpp', 'src/speech.cpp',
   'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', 'src/screenshare.cpp', 'src/filechooser.cpp', 'src/downloadfiles.cpp', 'src/usage.cpp', 'src/swipe.cpp', 'src/loginseal.cpp', 'src/synclogins.cpp',
   'src/passwordcheck.cpp', 'src/extensionpackage.cpp', 'src/extensionupdates.cpp', moc, resources,
@@ -254,6 +254,12 @@ swipe_test = executable('swipe-test',
   dependencies: dependency('qt6', modules: ['Core', 'Gui']),
   cpp_args: '-DQT_NO_CAST_FROM_ASCII')
 test('swipe', swipe_test)
+
+# Leaving the window icon out on Odin, which cuts off programs that set one.
+odinicon_test = executable('odinicon-test', 'tests/odinicon-test.cpp', 'src/odinicon.cpp',
+  dependencies: dependency('qt6', modules: ['Core']),
+  cpp_args: '-DQT_NO_CAST_FROM_ASCII')
+test('odinicon', odinicon_test)
 
 # Moving bookmarks and saving the session (qml/Store.qml), in a throwaway database.
 store_test = executable('store-test', 'tests/store-test.cpp',
