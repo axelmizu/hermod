@@ -944,6 +944,18 @@ Item {
             }
             if (request.isMainFrame)
                 scamWarning.hide()
+            // A site sending the tab on to an address with tracking in it:
+            // that address without it (AdBlock takes it out of the others).
+            if (request.isMainFrame && request.navigationType === WebEngineNavigationRequest.RedirectNavigation) {
+                const clean = AdBlock.cleanRedirect(u)
+                if (clean !== u) {
+                    request.reject()
+                    if (Backend.debugConsole())
+                        console.log("[links] redirect", u, "->", clean)
+                    Qt.callLater(() => { web.url = clean })
+                    return
+                }
+            }
             if (!request.isMainFrame || !Prefs.values.httpsOnly || !/^http:\/\//i.test(u) || request.hasFormData)
                 return
             const host = Backend.host(u)

@@ -1,4 +1,6 @@
 #include "adblock.h"
+#include "linkclean.h"
+#include "sitedata.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -50,6 +52,10 @@ const ListInfo *listInfo(int id)
             return &l;
     return nullptr;
 }
+
+// AdGuard URL Tracking: its $removeparam rules take tracking out of links
+// (LinkCleaner). Not one of the lists above: it has a switch of its own.
+constexpr int kLinksList = 17;
 
 constexpr qint64 kUpdateEveryMs = 4LL * 24 * 3600 * 1000;
 
@@ -962,6 +968,7 @@ AdBlocker::AdBlocker(QObject *parent)
     m_allowedSnapshot = m_allowed;
     for (const ListInfo &l : kLists)
         m_updated[l.id] = s.value(QStringLiteral("updated/%1").arg(l.id), 0).toLongLong();
+    m_updated[kLinksList] = s.value(QStringLiteral("updated/%1").arg(kLinksList), 0).toLongLong();
     s.endGroup();
 
     m_network = new QNetworkAccessManager(this);
@@ -1085,10 +1092,18 @@ void AdBlocker::setListEnabled(int id, bool on)
 
 void AdBlocker::updateNow() { downloadLists(true); }
 
+QList<int> AdBlocker::listsToFetch() const
+{
+    QList<int> ids = m_enabledLists;
+    if (m_cleanLinks)
+        ids << kLinksList;
+    return ids;
+}
+
 void AdBlocker::downloadLists(bool force)
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    for (int id : std::as_const(m_enabledLists))
+    for (int id : listsToFetch())
         if (force || !QFile::exists(listPath(id)) || now - m_updated.value(id) > kUpdateEveryMs)
             download(id);
 }
@@ -1137,13 +1152,14 @@ void AdBlocker::rebuild()
     for (int id : std::as_const(m_enabledLists))
         if (QFile::exists(listPath(id)))
             files << qMakePair(id, listPath(id));
+    const QString linksFile = m_cleanLinks && QFile::exists(listPath(kLinksList)) ? listPath(kLinksList) : QString();
 
     {
         QMutexLocker lock(&m_mutex);
         if (!m_engine && !files.isEmpty())
             m_firstBuild = true;
     }
-    m_buildThread = QThread::create([this, files]() {
+    m_buildThread = QThread::create([this, files, linksFile]() {
         std::shared_ptr<FilterEngine> e;
         if (!files.isEmpty()) {
             e = std::make_shared<FilterEngine>();
@@ -1154,8 +1170,16 @@ void AdBlocker::rebuild()
             }
             e->finish();
         }
+        std::shared_ptr<LinkCleaner> cleaner;
+        QFile links(linksFile);
+        if (!linksFile.isEmpty() && links.open(QIODevice::ReadOnly)) {
+            cleaner = std::make_shared<LinkCleaner>();
+            cleaner->addList(links.readAll());
+        }
         QMutexLocker lock(&m_mutex);
         m_engine = e;
+        if (cleaner || linksFile.isEmpty())
+            m_cleaner = cleaner;
         m_pageFlags.clear();
         m_firstBuild = false;
         m_firstBuildDone.wakeAll();
@@ -1252,12 +1276,15 @@ void AdBlocker::interceptRequest(QWebEngineUrlRequestInfo &info)
 {
     if (m_gpc.load(std::memory_order_relaxed))
         info.setHttpHeader(QByteArrayLiteral("Sec-GPC"), QByteArrayLiteral("1"));
-    if (!m_enabledFlag.load(std::memory_order_relaxed))
-        return;
     const auto type = info.resourceType();
     if (type == QWebEngineUrlRequestInfo::ResourceTypeMainFrame
-        || type == QWebEngineUrlRequestInfo::ResourceTypeNavigationPreloadMainFrame)
+        || type == QWebEngineUrlRequestInfo::ResourceTypeNavigationPreloadMainFrame) {
+        if (type == QWebEngineUrlRequestInfo::ResourceTypeMainFrame && m_cleanFlag.load(std::memory_order_relaxed))
+            cleanNavigation(info);
         return; // never block the page itself
+    }
+    if (!m_enabledFlag.load(std::memory_order_relaxed))
+        return;
     const QUrl url = info.requestUrl();
     const QString scheme = url.scheme();
     if (scheme != QLatin1String("https") && scheme != QLatin1String("http") && scheme != QLatin1String("wss")
@@ -1316,4 +1343,116 @@ QString AdBlocker::cosmeticScript(const QString &pageUrl) const
     if ((flags & DocElemHide) == DocElemHide)
         return QString();
     return e->cosmeticScript(page.host(QUrl::FullyEncoded).toLower().toStdString(), flags);
+}
+
+// ---- tracking taken out of links (LinkCleaner)
+
+int AdBlocker::linkRules() const
+{
+    QMutexLocker lock(&m_mutex);
+    return m_cleaner ? m_cleaner->ruleCount() : 0;
+}
+
+double AdBlocker::linksUpdated() const
+{
+    return QFile::exists(listPath(kLinksList)) ? double(m_updated.value(kLinksList)) : 0;
+}
+
+void AdBlocker::setCleanLinks(bool on, const QStringList &keepSites)
+{
+    {
+        QMutexLocker lock(&m_mutex);
+        m_keepLinks = keepSites;
+    }
+    m_cleanFlag = on;
+    if (on == m_cleanLinks)
+        return;
+    m_cleanLinks = on;
+    if (!on)
+        return;
+    if (!QFile::exists(listPath(kLinksList)))
+        download(kLinksList); // rebuilds when done
+    else
+        rebuild();
+}
+
+bool AdBlocker::keepsLinks(const QUrl &url) const
+{
+    // Called with m_mutex held.
+    // Sites as the settings name them (SiteData: an address is a site of its own).
+    return !m_keepLinks.isEmpty() && m_keepLinks.contains(SiteData::siteOf(url.host()));
+}
+
+// The address a tab is about to open, without its tracking parameters: the
+// request goes to that address instead. Not a form's (its fields are the
+// user's), nor anything but GET. A server's redirect can't be sent on again
+// from here (the engine fails it); Tab does those, with cleanRedirect.
+void AdBlocker::cleanNavigation(QWebEngineUrlRequestInfo &info)
+{
+    if (info.requestMethod() != QByteArrayLiteral("GET")
+        || info.navigationType() == QWebEngineUrlRequestInfo::NavigationTypeFormSubmitted)
+        return;
+    const QUrl url = info.requestUrl();
+    if (!url.hasQuery())
+        return;
+    std::shared_ptr<const LinkCleaner> cleaner;
+    {
+        QMutexLocker lock(&m_mutex);
+        if (!m_cleaner || keepsLinks(url))
+            return;
+        cleaner = m_cleaner;
+    }
+    QStringList removed;
+    const QUrl clean = cleaner->clean(url, &removed);
+    if (removed.isEmpty())
+        return;
+    info.redirect(clean);
+    QMutexLocker lock(&m_mutex);
+    if (m_cleaned.size() > 500)
+        m_cleaned.clear();
+    m_cleaned.insert(pageKey(clean), { url.toString(QUrl::FullyEncoded), removed });
+}
+
+QString AdBlocker::cleaned(const QString &address, bool remember)
+{
+    if (!m_cleanFlag.load(std::memory_order_relaxed))
+        return address;
+    const QUrl url(address);
+    std::shared_ptr<const LinkCleaner> cleaner;
+    {
+        QMutexLocker lock(&m_mutex);
+        if (!m_cleaner || keepsLinks(url))
+            return address;
+        cleaner = m_cleaner;
+    }
+    QStringList removed;
+    const QUrl clean = cleaner->clean(url, &removed);
+    if (removed.isEmpty())
+        return address;
+    if (remember) {
+        QMutexLocker lock(&m_mutex);
+        if (m_cleaned.size() > 500)
+            m_cleaned.clear();
+        m_cleaned.insert(pageKey(clean), { url.toString(QUrl::FullyEncoded), removed });
+    }
+    return clean.toString(QUrl::FullyEncoded);
+}
+
+QString AdBlocker::cleanLink(const QString &address) const
+{
+    return const_cast<AdBlocker *>(this)->cleaned(address, false);
+}
+
+QString AdBlocker::cleanRedirect(const QString &address) { return cleaned(address, true); }
+
+QStringList AdBlocker::removedFrom(const QString &pageUrl) const
+{
+    QMutexLocker lock(&m_mutex);
+    return m_cleaned.value(pageKey(QUrl(pageUrl))).removed;
+}
+
+QString AdBlocker::originalOf(const QString &pageUrl) const
+{
+    QMutexLocker lock(&m_mutex);
+    return m_cleaned.value(pageKey(QUrl(pageUrl))).original;
 }

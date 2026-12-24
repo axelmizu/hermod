@@ -798,6 +798,47 @@ Flickable {
             font.pixelSize: Theme.px(12)
         }
         Toggle {
+            text: "Take tracking out of links"
+            checked: Prefs.values.cleanLinks
+            onToggled: Prefs.values.cleanLinks = !Prefs.values.cleanLinks
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Parts of a link that only tell a site where you came from, like utm_source and fbclid, are taken out when you open or copy it. Hermod uses AdGuard's list of them"
+                  + (!Prefs.values.cleanLinks ? "."
+                     : AdBlock.linkRules > 0 ? " (" + AdBlock.linkRules.toLocaleString(Qt.locale(), "f", 0) + " rules, updated "
+                                               + new Date(AdBlock.linksUpdated).toLocaleString(Qt.locale(), Locale.ShortFormat) + ")."
+                     : AdBlock.updating ? ", downloading it now." : ", which isn't here yet.")
+                  + " If a site doesn't work without them, switch it off there with the shield."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Flow {
+            id: keptLinks
+            readonly property var sites: Prefs.values.keepLinksSites.split(",").filter(s => s !== "")
+            visible: Prefs.values.cleanLinks && sites.length > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            spacing: 6
+            Text {
+                text: "Links to these sites stay whole:"
+                color: Theme.subtext
+                font.pixelSize: Theme.px(12)
+                height: 26
+                verticalAlignment: Text.AlignVCenter
+            }
+            Repeater {
+                model: keptLinks.sites
+                delegate: Btn {
+                    required property string modelData
+                    text: modelData + "  ✕"
+                    onClicked: view.browser.app.setKeepLinks(modelData, false)
+                }
+            }
+        }
+        Toggle {
             text: "Ask sites not to sell or share my data"
             checked: Prefs.values.gpc
             onToggled: Prefs.values.gpc = !Prefs.values.gpc

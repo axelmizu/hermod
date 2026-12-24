@@ -994,6 +994,17 @@ Window {
     // is used or closed. A short message over one with a button hides it
     // only for a moment.
     // A notice with an action stays until it's closed, unless brief.
+    // A link copied from a page, without its tracking parameters
+    // (Prefs.cleanLinks); as the engine copies it if there are none.
+    function copyLink(link, v) {
+        const clean = AdBlock.cleanLink(link)
+        if (clean === link)
+            v.triggerWebAction(WebEngineView.CopyLinkToClipboard)
+        else
+            Backend.copyText(clean, false)
+        if (Backend.debugConsole())
+            console.log("[links] copied", clean === link ? "as it is" : "without tracking:", clean)
+    }
     // Something for the phone (Gna). It waits there until the phone's page is open.
     readonly property bool hasPhone: Gna.devices.length > 0 && !privateMode
     function sendToPhone(text) {
@@ -1097,9 +1108,9 @@ Window {
             items.push(
                        { text: "Open link in new window", icon: "window", action: () => app.newWindow([link], false) },
                        { text: "Open link in private window", icon: "private", action: () => app.newWindow([link], true) },
-                       { text: "Copy link address", icon: "copy", action: () => v.triggerWebAction(WebEngineView.CopyLinkToClipboard) })
+                       { text: "Copy link address", icon: "copy", action: () => copyLink(link, v) })
             if (hasPhone && /^https?:/i.test(link))
-                items.push({ text: "Send link to phone", icon: "phone", action: () => sendToPhone(link) })
+                items.push({ text: "Send link to phone", icon: "phone", action: () => sendToPhone(AdBlock.cleanLink(link)) })
             items.push(
                        { text: "Add link to reading list", icon: "glasses", enabled: Store.recordable(link),
                          action: () => addToReadingList(link, request.linkText.trim()) },

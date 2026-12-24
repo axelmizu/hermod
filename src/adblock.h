@@ -4,7 +4,9 @@
 // request through Qt WebEngine's request interceptor; element hiding rules
 // ("example.com##.ad-banner") become a style sheet the pages get as they
 // load (see cosmeticScript). Rules that need AdGuard's own scripts
-// (scriptlets, redirects, HTML filtering) are not supported.
+// (scriptlets, redirects, HTML filtering) are not supported. It also takes
+// tracking parameters out of the addresses tabs open (LinkCleaner, with
+// AdGuard's URL Tracking filter), even with ad blocking off.
 #pragma once
 
 #include <QDateTime>
@@ -23,6 +25,7 @@
 class QNetworkAccessManager;
 class QThread;
 class FilterEngine;
+class LinkCleaner;
 
 class AdBlocker : public QWebEngineUrlRequestInterceptor
 {
@@ -38,6 +41,10 @@ class AdBlocker : public QWebEngineUrlRequestInterceptor
     Q_PROPERTY(QString lastError READ lastError NOTIFY listsChanged)
     // Raised (at most a few times a second) when blocked counts change.
     Q_PROPERTY(int countsVersion READ countsVersion NOTIFY countsChanged)
+    // Taking tracking out of links: rules read, and when the list was last
+    // downloaded (ms since 1970, 0: never).
+    Q_PROPERTY(int linkRules READ linkRules NOTIFY engineChanged)
+    Q_PROPERTY(double linksUpdated READ linksUpdated NOTIFY listsChanged)
 
 public:
     explicit AdBlocker(QObject *parent = nullptr);
@@ -55,6 +62,8 @@ public:
     int hidingRules() const;
     QString lastError() const { return m_lastError; }
     int countsVersion() const { return m_countsVersion; }
+    int linkRules() const;
+    double linksUpdated() const;
 
     // Block requests of this browser profile (a QML WebEngineProfile).
     Q_INVOKABLE void attach(QObject *profile);
@@ -73,6 +82,18 @@ public:
     // world at document creation; empty when there is nothing to hide.
     Q_INVOKABLE QString cosmeticScript(const QString &pageUrl) const;
 
+    // Tracking taken out of addresses opened in tabs (not of forms), except
+    // on the sites listed (registrable domains): links to them stay whole.
+    Q_INVOKABLE void setCleanLinks(bool on, const QStringList &keepSites);
+    // address without its tracking parameters, for copying a link; and
+    // for a redirect a tab is sent (Tab opens that address instead).
+    Q_INVOKABLE QString cleanLink(const QString &address) const;
+    Q_INVOKABLE QString cleanRedirect(const QString &address);
+    // What was taken out of the address of the page at pageUrl when it
+    // opened, and the address as it was (empty if nothing was).
+    Q_INVOKABLE QStringList removedFrom(const QString &pageUrl) const;
+    Q_INVOKABLE QString originalOf(const QString &pageUrl) const;
+
 signals:
     void enabledChanged();
     void listsChanged();
@@ -90,10 +111,16 @@ private:
     bool hostAllowed(const QString &host) const;
     std::shared_ptr<const FilterEngine> engine() const;
     quint8 pageFlags(const std::shared_ptr<const FilterEngine> &engine, const QUrl &page) const;
+    void cleanNavigation(QWebEngineUrlRequestInfo &info);
+    QString cleaned(const QString &address, bool remember);
+    bool keepsLinks(const QUrl &url) const;
+    QList<int> listsToFetch() const;
 
     bool m_enabled = true;
     std::atomic<bool> m_enabledFlag { true };
     std::atomic<bool> m_gpc { true };
+    bool m_cleanLinks = true;
+    std::atomic<bool> m_cleanFlag { true };
     QList<int> m_enabledLists;
     QStringList m_allowed;
     QHash<int, qint64> m_updated;
@@ -111,6 +138,10 @@ private:
     bool m_firstBuild = false;        // the lists are being read at startup
     QWaitCondition m_firstBuildDone;  // requests wait for that (briefly)
     QStringList m_allowedSnapshot;
+    std::shared_ptr<const LinkCleaner> m_cleaner;
+    QStringList m_keepLinks;
+    struct Cleaned { QString original; QStringList removed; };
+    QHash<QString, Cleaned> m_cleaned; // by the page's address as it opened
     QHash<QString, int> m_counts;
     mutable QHash<QString, quint8> m_pageFlags;
 

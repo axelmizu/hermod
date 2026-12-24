@@ -23,6 +23,10 @@ IconButton {
     }
 
     function openPopup() { popup.open() }
+    // "a", "a and b", "a, b and c"
+    function inWords(list) {
+        return list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]
+    }
 
     icon: "shield"
     filled: shield.active
@@ -153,6 +157,63 @@ IconButton {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                     text: "Switch it off if this site doesn't work properly or asks you to turn off your ad blocker."
+                    color: Theme.subtext
+                    font.pixelSize: Theme.px(11)
+                }
+            }
+
+            // Tracking taken out of links (Prefs.cleanLinks, AdBlock.cleanLink):
+            // links to this site can be left whole, if it needs them.
+            ColumnLayout {
+                id: linksPart
+                visible: Prefs.values.cleanLinks && shield.isWeb
+                spacing: 8
+                readonly property string site: SiteData.siteOf(shield.host)
+                readonly property bool kept: {
+                    Prefs.values.keepLinksSites
+                    return shield.browser ? shield.browser.app.keepsLinks(shield.host) : false
+                }
+                readonly property var removed: {
+                    popup.opened
+                    return AdBlock.removedFrom(shield.url)
+                }
+
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.alpha(Theme.border, 0.9) }
+
+                RowLayout {
+                    spacing: 10
+                    Text {
+                        Layout.fillWidth: true
+                        elide: Text.ElideMiddle
+                        text: "Take tracking out of links to " + linksPart.site
+                        color: Theme.text
+                        font.pixelSize: Theme.px(13)
+                    }
+                    ToggleSwitch {
+                        name: "Take tracking out of links to " + linksPart.site
+                        checked: !linksPart.kept
+                        onToggled: {
+                            const keep = !linksPart.kept
+                            const original = AdBlock.originalOf(shield.url)
+                            shield.browser.app.setKeepLinks(shield.host, keep)
+                            if (Backend.debugConsole())
+                                console.log("[links] links to", linksPart.site, keep ? "kept whole" : "cleaned", "original:", original)
+                            // The page again, as the link had it, or without its tracking.
+                            if (!shield.browser || !shield.browser.view)
+                                return
+                            if (keep && original !== "")
+                                shield.browser.view.url = original
+                            else if (!keep)
+                                shield.browser.view.reload()
+                        }
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: linksPart.kept ? "Links to " + linksPart.site + " open with their whole address, as you asked."
+                        : linksPart.removed.length > 0 ? "Took " + shield.inWords(linksPart.removed) + " out of this page's address. If the page doesn't work without " + (linksPart.removed.length > 1 ? "them" : "it") + ", switch this off."
+                        : "Parts of a link that only tell a site where you came from, like utm_source, are taken out when you open or copy it."
                     color: Theme.subtext
                     font.pixelSize: Theme.px(11)
                 }

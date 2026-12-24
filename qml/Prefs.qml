@@ -90,6 +90,11 @@ QtObject {
         // except on sites in thirdPartyCookieSites (comma-separated).
         property bool blockThirdPartyCookies: true
         property string thirdPartyCookieSites: ""
+        // Tracking taken out of links (utm_source, fbclid...; AdBlock and
+        // AdGuard's URL Tracking filter), except links to the sites in
+        // keepLinksSites (comma-separated).
+        property bool cleanLinks: true
+        property string keepLinksSites: ""
         // Ids of the extensions switched on, comma-separated. Qt loads every
         // installed extension switched off, so Hermod switches these on.
         property string enabledExtensions: ""

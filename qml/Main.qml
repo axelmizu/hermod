@@ -125,9 +125,24 @@ QtObject {
             sites.push(site)
         Prefs.values.thirdPartyCookieSites = sites.join(",")
     }
+    // Links to these sites keep their tracking parameters (Prefs.cleanLinks).
+    function keepLinksSites() {
+        return Prefs.values.keepLinksSites.split(",").filter(s => s !== "")
+    }
+    function keepsLinks(host) {
+        return keepLinksSites().indexOf(SiteData.siteOf(host)) >= 0
+    }
+    function setKeepLinks(host, keep) {
+        const site = SiteData.siteOf(host)
+        const sites = keepLinksSites().filter(s => s !== site)
+        if (keep)
+            sites.push(site)
+        Prefs.values.keepLinksSites = sites.sort().join(",")
+    }
     function applyPrivacySettings() {
         SiteData.setThirdPartyBlocked(Prefs.values.blockThirdPartyCookies, thirdPartySites())
         AdBlock.setGpc(Prefs.values.gpc)
+        AdBlock.setCleanLinks(Prefs.values.cleanLinks, keepLinksSites())
         ScamCheck.enabled = Prefs.values.scamWarnings
     }
     property Connections privacyConnections: Connections {
@@ -136,6 +151,8 @@ QtObject {
         function onScamWarningsChanged() { app.applyPrivacySettings() }
         function onThirdPartyCookieSitesChanged() { app.applyPrivacySettings() }
         function onGpcChanged() { app.applyPrivacySettings() }
+        function onCleanLinksChanged() { app.applyPrivacySettings() }
+        function onKeepLinksSitesChanged() { app.applyPrivacySettings() }
     }
 
     // HTTPS-only mode: sites the user chose to open unsecured anyway
