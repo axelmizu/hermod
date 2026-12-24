@@ -782,6 +782,85 @@ Item {
         script.runsOnSubFrames = false
         scripts.insert(script)
     }
+    // Parts of the site the user hid (AdBlock.hide), whatever ad blocking does.
+    function applyHidden(pageUrl) {
+        const scripts = web.userScripts
+        for (const old of scripts.find("hermod-hidden"))
+            scripts.remove(old)
+        const source = AdBlock.hiddenScript(pageUrl)
+        if (source === "")
+            return
+        const script = WebEngine.script()
+        script.name = "hermod-hidden"
+        script.sourceCode = source
+        script.injectionPoint = WebEngineScript.DocumentCreation
+        script.worldId = WebEngineScript.ApplicationWorld
+        script.runsOnSubFrames = false
+        scripts.insert(script)
+    }
+    // The page as it is now gets the list too (after a change, or if it was
+    // made before the script arrived).
+    function updateHidden() {
+        if (!/^https?:/.test(tab.url))
+            return
+        const some = AdBlock.hiddenOn(tab.url).length > 0
+        web.runJavaScript(some ? AdBlock.hiddenScript(tab.url) : "window.__hermodHidden && window.__hermodHidden.set([])",
+                          WebEngineScript.ApplicationWorld)
+    }
+    Connections {
+        target: AdBlock
+        function onHiddenChanged() {
+            tab.applyHidden(tab.url)
+            tab.updateHidden()
+        }
+    }
+
+    // ---- hiding a part of the page yourself (data/picker.js, HideBar)
+    property bool picking: false
+    // x, y: a point of the page in CSS pixels, whose part is chosen at once.
+    function startPicking(x, y) {
+        if (tab.isPrivate || !/^https?:/.test(tab.url))
+            return
+        const at = x === undefined ? "" : "window.__hermodPicker.start(" + Number(x) + ", " + Number(y) + ")"
+        web.runJavaScript(Backend.pickerScript() + "\n" + at, WebEngineScript.ApplicationWorld)
+        hideBar.status = null
+        hideBar.site = AdBlock.siteOfPage(tab.url)
+        picking = true
+        web.forceActiveFocus()
+        if (Backend.debugConsole())
+            console.log("[hide] choosing on", hideBar.site, x === undefined ? "" : "at " + x + "," + y)
+    }
+    function stopPicking() {
+        if (!picking)
+            return
+        picking = false
+        hideBar.status = null
+        web.runJavaScript("window.__hermodPicker && window.__hermodPicker.stop()", WebEngineScript.ApplicationWorld)
+    }
+    function hideChosen() {
+        const s = hideBar.status
+        if (!s || s.phase !== "chosen" || s.selector === "")
+            return
+        const site = hideBar.site
+        AdBlock.hide(tab.url, s.selector, s.label)
+        stopPicking()
+        if (Backend.debugConsole())
+            console.log("[hide] hid", JSON.stringify(s.selector), "on", site, "(" + s.count + ")")
+        tab.browser.showNotice("Hidden on " + site + ", also next time", "Undo", () => AdBlock.unhide(site, s.selector))
+    }
+    Timer {
+        interval: 150
+        repeat: true
+        running: tab.picking
+        onTriggered: web.runJavaScript("window.__hermodPicker ? window.__hermodPicker.status() : null", WebEngineScript.ApplicationWorld, s => {
+            if (!tab.picking)
+                return
+            if (!s || s.phase === "off")
+                tab.stopPicking()
+            else
+                hideBar.status = s
+        })
+    }
     // Chrome Web Store: a stand-in for Chrome's private store API, so the
     // store's own "Add to Chrome" button works (see data/store-shim.js).
     readonly property bool onStore: Backend.host(url) === "chromewebstore.google.com"
@@ -876,7 +955,9 @@ Item {
                 tab.leftPasswords()
                 tab.closeReader()
                 tab.applyCosmetics(info.url.toString())
+                tab.applyHidden(info.url.toString())
                 tab.applyStoreScript(info.url.toString())
+                tab.stopPicking()
                 storeBar.pageStarted()
             } else if (info.status === WebEngineView.LoadFailedStatus && tab.dnsHeld && [-105, -137, -118, -7, -21].indexOf(info.errorCode) >= 0) {
                 // The name wasn't found (or not in time), while only the
@@ -905,6 +986,7 @@ Item {
                 tab.crashed = false
                 tab.record()
                 tab.ensureCosmetics()
+                tab.updateHidden()
                 readerCheck.restart()
                 thumbnailSoon.restart()
                 if (tab.readerWanted) {
@@ -1066,6 +1148,7 @@ Item {
             autoplayGuard.begin()
             if (tab.initialUrl !== "") {
                 tab.applyCosmetics(tab.initialUrl)
+                tab.applyHidden(tab.initialUrl)
                 tab.applyStoreScript(tab.initialUrl)
                 url = tab.initialUrl
             }
@@ -1142,6 +1225,15 @@ Item {
             if (view === web)
                 newPasswordCard.close()
         }
+    }
+    HideBar {
+        id: hideBar
+        active: tab.picking
+        topMargin: permissionBar.visible ? permissionBar.height + 18 : 10
+        onHideIt: tab.hideChosen()
+        onCancel: tab.stopPicking()
+        onBigger: web.runJavaScript("window.__hermodPicker && window.__hermodPicker.bigger()", WebEngineScript.ApplicationWorld)
+        onSmaller: web.runJavaScript("window.__hermodPicker && window.__hermodPicker.smaller()", WebEngineScript.ApplicationWorld)
     }
     PasswordBar {
         id: passwordBar

@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QSaveFile>
@@ -971,6 +972,17 @@ AdBlocker::AdBlocker(QObject *parent)
     m_updated[kLinksList] = s.value(QStringLiteral("updated/%1").arg(kLinksList), 0).toLongLong();
     s.endGroup();
 
+    QFile hidden(m_dir + QStringLiteral("/hidden.json"));
+    if (hidden.open(QIODevice::ReadOnly)) {
+        for (const QJsonValue v : QJsonDocument::fromJson(hidden.readAll()).array()) {
+            const QJsonObject o = v.toObject();
+            const Hidden h { o.value(QStringLiteral("site")).toString(), o.value(QStringLiteral("selector")).toString(),
+                             o.value(QStringLiteral("label")).toString(), qint64(o.value(QStringLiteral("added")).toDouble()) };
+            if (!h.site.isEmpty() && !h.selector.isEmpty())
+                m_hidden << h;
+        }
+    }
+
     m_network = new QNetworkAccessManager(this);
     m_network->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
 
@@ -1455,4 +1467,99 @@ QString AdBlocker::originalOf(const QString &pageUrl) const
 {
     QMutexLocker lock(&m_mutex);
     return m_cleaned.value(pageKey(QUrl(pageUrl))).original;
+}
+
+// ---- parts of pages the user hid
+
+QVariantList AdBlocker::hidden() const
+{
+    QVariantList out;
+    for (const Hidden &h : m_hidden)
+        out << QVariantMap { { QStringLiteral("site"), h.site }, { QStringLiteral("selector"), h.selector },
+                             { QStringLiteral("label"), h.label }, { QStringLiteral("added"), double(h.added) } };
+    return out;
+}
+
+void AdBlocker::saveHidden() const
+{
+    QJsonArray array;
+    for (const Hidden &h : m_hidden)
+        array.append(QJsonObject { { QStringLiteral("site"), h.site }, { QStringLiteral("selector"), h.selector },
+                                   { QStringLiteral("label"), h.label }, { QStringLiteral("added"), double(h.added) } });
+    QSaveFile f(m_dir + QStringLiteral("/hidden.json"));
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(QJsonDocument(array).toJson(QJsonDocument::Indented));
+        f.commit();
+    }
+}
+
+QString AdBlocker::siteOfPage(const QString &pageUrl) const
+{
+    const QUrl page(pageUrl);
+    if (page.scheme() != QLatin1String("https") && page.scheme() != QLatin1String("http"))
+        return QString();
+    return siteHost(page.host());
+}
+
+void AdBlocker::hide(const QString &pageUrl, const QString &selector, const QString &label)
+{
+    const QString site = siteOfPage(pageUrl);
+    const QString sel = selector.trimmed();
+    // A selector is one rule's: no braces, nothing that ends the rule.
+    if (site.isEmpty() || sel.isEmpty() || sel.size() > 1000 || sel.contains(QLatin1Char('{')) || sel.contains(QLatin1Char('}'))
+        || sel.contains(QLatin1Char(';')))
+        return;
+    for (const Hidden &h : std::as_const(m_hidden))
+        if (h.site == site && h.selector == sel)
+            return;
+    m_hidden.prepend({ site, sel, label.left(120), QDateTime::currentMSecsSinceEpoch() });
+    saveHidden();
+    emit hiddenChanged();
+}
+
+void AdBlocker::unhide(const QString &site, const QString &selector)
+{
+    const qsizetype before = m_hidden.size();
+    m_hidden.removeIf([&](const Hidden &h) { return h.site == site && h.selector == selector; });
+    if (m_hidden.size() == before)
+        return;
+    saveHidden();
+    emit hiddenChanged();
+}
+
+QVariantList AdBlocker::hiddenOn(const QString &pageUrl) const
+{
+    const QString host = siteOfPage(pageUrl);
+    QVariantList out;
+    if (host.isEmpty())
+        return out;
+    for (const Hidden &h : m_hidden)
+        if (host == h.site || host.endsWith(QLatin1Char('.') + h.site))
+            out << QVariantMap { { QStringLiteral("site"), h.site }, { QStringLiteral("selector"), h.selector },
+                                 { QStringLiteral("label"), h.label }, { QStringLiteral("added"), double(h.added) } };
+    return out;
+}
+
+QString AdBlocker::hiddenScript(const QString &pageUrl, bool evenEmpty) const
+{
+    QJsonArray selectors;
+    for (const QVariant &v : hiddenOn(pageUrl))
+        selectors.append(v.toMap().value(QStringLiteral("selector")).toString());
+    if (selectors.isEmpty() && !evenEmpty)
+        return QString();
+    QByteArray js = "(() => {\n"
+                    "const list = ";
+    js += QJsonDocument(selectors).toJson(QJsonDocument::Compact);
+    js += ";\n"
+          "if (window.__hermodHidden) { window.__hermodHidden.set(list); return; }\n"
+          "const sheet = new CSSStyleSheet();\n"
+          "const set = (l) => {\n"
+          "  while (sheet.cssRules.length) sheet.deleteRule(0);\n"
+          "  for (const s of l) { try { sheet.insertRule(s + '{display:none!important}', sheet.cssRules.length); } catch (e) {} }\n"
+          "};\n"
+          "window.__hermodHidden = { set };\n"
+          "set(list);\n"
+          "document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];\n"
+          "})();\n";
+    return QString::fromUtf8(js);
 }

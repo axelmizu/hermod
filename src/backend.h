@@ -144,6 +144,9 @@ public:
     // The page's side of saved passwords (data/passwords.js), after Qt
     // WebChannel's client, which it uses.
     Q_INVOKABLE QString passwordScript() const;
+    // Choosing a part of a page to hide (data/picker.js), for the page's
+    // isolated world.
+    Q_INVOKABLE QString pickerScript() const;
     Q_INVOKABLE QString readerPage(const QVariantMap &article, const QVariantMap &look) const;
     // For HERMOD_INSTALL_EXTENSION (tests and scripts): a file to install at startup.
     Q_INVOKABLE QString installAtStartup() const;

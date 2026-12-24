@@ -994,6 +994,17 @@ Window {
     // is used or closed. A short message over one with a button hides it
     // only for a moment.
     // A notice with an action stays until it's closed, unless brief.
+    // Choosing a part of the page to hide; at x, y (CSS pixels of the page),
+    // the part there is chosen at once.
+    function hidePart(at) {
+        if (!currentTab)
+            return
+        const p = typeof at === "string" && at !== "" ? at.split(",").map(Number) : []
+        if (p.length === 2)
+            currentTab.startPicking(p[0], p[1])
+        else
+            currentTab.startPicking()
+    }
     // A link copied from a page, without its tracking parameters
     // (Prefs.cleanLinks); as the engine copies it if there are none.
     function copyLink(link, v) {
@@ -1195,6 +1206,10 @@ Window {
                        { text: "Save page as PDF", icon: "file", action: () => savePdf() },
                        { text: "View page source", icon: "", action: () => openInNewTab("view-source:" + tab.url, false) })
         }
+        // The part under the pointer, hidden for good on this site (HideBar).
+        if (!tab.isNewTab && !tab.isPrivate && !request.isContentEditable && /^https?:/.test(tab.url))
+            items.push(sep, { text: "Hide this part of the page…", icon: "eye-off",
+                              action: () => tab.startPicking(request.position.x / v.zoomFactor, request.position.y / v.zoomFactor) })
         if (!tab.isNewTab)
             items.push(sep, { text: "Inspect", icon: "", action: () => openDevTools(tab, true) })
         while (items.length && (items[0].separator || items[items.length - 1].separator)) {
@@ -2422,7 +2437,8 @@ Window {
             Backend.dragForTest(target, p[0], p[1], p.length > 2 ? p[2] : p[0], p.length > 2 ? p[3] : p[1])
         } else if (["zoom", "printPage", "moveCurrentTab", "selectTab", "togglePanel", "navigate", "togglePin", "showTabSearch",
                     "toggleSiteDark", "clearSiteData", "bookmarkPage", "toggleReader", "takeScreenshot", "togglePip", "translatePage", "readAloud",
-                    "openInNewTab", "toggleSplit", "swapSides", "openBeside", "reopenClosedTab", "cycleTab", "toggleFullScreen", "openFind", "moveGroupToNewWindow"].indexOf(action) >= 0) {
+                    "openInNewTab", "toggleSplit", "swapSides", "openBeside", "reopenClosedTab", "cycleTab", "toggleFullScreen", "openFind", "moveGroupToNewWindow",
+                    "hidePart"].indexOf(action) >= 0) {
             target[action](step.argument === "" || isNaN(n) ? (step.argument || undefined) : n)
         } else {
             console.warn("HERMOD_TEST_STEPS: unknown action", step.action)

@@ -219,6 +219,60 @@ IconButton {
                 }
             }
 
+            // Parts of this site the user hid (AdBlock.hide, HideBar).
+            ColumnLayout {
+                id: hiddenPart
+                visible: shield.isWeb
+                spacing: 8
+                readonly property var here: {
+                    AdBlock.hidden
+                    popup.opened
+                    return AdBlock.hiddenOn(shield.url)
+                }
+                readonly property bool canPick: shield.browser && shield.browser.currentTab && !shield.browser.currentTab.isPrivate
+
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.alpha(Theme.border, 0.9) }
+
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: hiddenPart.here.length === 0 ? "Something annoying on this page? Hide it yourself, and it stays hidden on this site."
+                        : "You hid " + (hiddenPart.here.length === 1 ? "one part" : hiddenPart.here.length + " parts") + " of this site:"
+                    color: Theme.subtext
+                    font.pixelSize: Theme.px(11)
+                }
+                Repeater {
+                    model: hiddenPart.here
+                    delegate: RowLayout {
+                        id: hiddenRow
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Text {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            text: hiddenRow.modelData.label || hiddenRow.modelData.selector
+                            color: Theme.text
+                            font.pixelSize: Theme.px(12)
+                        }
+                        Btn {
+                            text: "Show"
+                            onClicked: AdBlock.unhide(hiddenRow.modelData.site, hiddenRow.modelData.selector)
+                        }
+                    }
+                }
+                Btn {
+                    visible: hiddenPart.canPick
+                    Layout.fillWidth: true
+                    text: "Hide part of this page…"
+                    onClicked: {
+                        popup.close()
+                        shield.browser.hidePart("")
+                    }
+                }
+            }
+
             Btn {
                 Layout.fillWidth: true
                 text: "Ad blocking settings"

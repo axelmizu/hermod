@@ -45,6 +45,9 @@ class AdBlocker : public QWebEngineUrlRequestInterceptor
     // downloaded (ms since 1970, 0: never).
     Q_PROPERTY(int linkRules READ linkRules NOTIFY engineChanged)
     Q_PROPERTY(double linksUpdated READ linksUpdated NOTIFY listsChanged)
+    // Parts of pages the user hid (Tab's picker), by site: [{ site, selector,
+    // label, added (ms since 1970) }], newest first.
+    Q_PROPERTY(QVariantList hidden READ hidden NOTIFY hiddenChanged)
 
 public:
     explicit AdBlocker(QObject *parent = nullptr);
@@ -64,6 +67,7 @@ public:
     int countsVersion() const { return m_countsVersion; }
     int linkRules() const;
     double linksUpdated() const;
+    QVariantList hidden() const;
 
     // Block requests of this browser profile (a QML WebEngineProfile).
     Q_INVOKABLE void attach(QObject *profile);
@@ -94,6 +98,17 @@ public:
     Q_INVOKABLE QStringList removedFrom(const QString &pageUrl) const;
     Q_INVOKABLE QString originalOf(const QString &pageUrl) const;
 
+    // Hiding parts of pages for good, on the page's site (its name without
+    // "www.", and the names under it). Whatever ad blocking does, these
+    // stay hidden: the user chose each one.
+    Q_INVOKABLE void hide(const QString &pageUrl, const QString &selector, const QString &label);
+    Q_INVOKABLE void unhide(const QString &site, const QString &selector);
+    Q_INVOKABLE QVariantList hiddenOn(const QString &pageUrl) const;
+    Q_INVOKABLE QString siteOfPage(const QString &pageUrl) const;
+    // JavaScript that hides them, for the page's isolated world; run again
+    // it changes what's hidden. Empty if nothing is, unless evenEmpty.
+    Q_INVOKABLE QString hiddenScript(const QString &pageUrl, bool evenEmpty = false) const;
+
 signals:
     void enabledChanged();
     void listsChanged();
@@ -101,6 +116,7 @@ signals:
     void updatingChanged();
     void engineChanged();
     void countsChanged();
+    void hiddenChanged();
 
 private:
     void saveSettings() const;
@@ -115,6 +131,7 @@ private:
     QString cleaned(const QString &address, bool remember);
     bool keepsLinks(const QUrl &url) const;
     QList<int> listsToFetch() const;
+    void saveHidden() const;
 
     bool m_enabled = true;
     std::atomic<bool> m_enabledFlag { true };
@@ -124,6 +141,8 @@ private:
     QList<int> m_enabledLists;
     QStringList m_allowed;
     QHash<int, qint64> m_updated;
+    struct Hidden { QString site, selector, label; qint64 added; };
+    QList<Hidden> m_hidden;
     QString m_dir;
     QString m_lastError;
     QNetworkAccessManager *m_network = nullptr;
