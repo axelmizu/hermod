@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.3.7',
+  version: '0.3.8',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -31,7 +31,7 @@ moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
 executable('valkyrie-browser',
-  'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
+  'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/linkclean.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
   'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/newpassword.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
   'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp', 'src/odinicon.cpp',
@@ -86,6 +86,13 @@ https_print_test = executable('https-print-test', 'tests/https-print-test.cpp', 
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('https-print', https_print_test)
+
+# Taking tracking parameters out of addresses (src/linkclean.cpp).
+linkclean_test = executable('linkclean-test', 'tests/linkclean-test.cpp', 'src/linkclean.cpp',
+  dependencies: [qt_dep],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('linkclean', linkclean_test)
 
 # Sites, which cookies belong to one, and refusing other sites' cookies.
 sitedata_test = executable('sitedata-test', 'tests/sitedata-test.cpp', 'src/sitedata.cpp',

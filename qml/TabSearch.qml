@@ -38,8 +38,9 @@ Popup {
         }
         // This window's tabs first, then the others; recently closed last.
         out.sort((a, b) => (b.here - a.here))
-        for (const url of browser.closedTabs.slice().reverse())
-            out.push({ tab: null, window: null, title: Backend.displayUrl(url), url: "Closed lately", closedUrl: url, here: false, current: false })
+        for (const e of browser.closedTabs.slice().reverse())
+            out.push({ tab: null, window: null, title: Backend.displayUrl(e.url), url: "Closed lately", closedUrl: e.url, closedContainer: e.container,
+                       here: false, current: false })
         entries = out
         field.text = ""
         highlighted = 0
@@ -62,7 +63,7 @@ Popup {
                 e.window.requestActivate()
             }
         } else {
-            browser.newTab(e.closedUrl)
+            browser.newTab(e.closedUrl, false, false, false, e.closedContainer || "")
         }
     }
 

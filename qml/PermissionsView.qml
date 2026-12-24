@@ -13,7 +13,9 @@ Flickable {
 
     property var browser
     property int version: 0
-    readonly property var profile: browser ? browser.profile : null
+    // The open tab's: a tab of a colour (Main.containers) has its own.
+    readonly property var colour: browser && browser.currentTab ? browser.currentTab.containerInfo : null
+    readonly property var profile: browser && browser.currentTab ? browser.currentTab.profile : browser ? browser.profile : null
 
     // [{ origin, host, permissions: [WebEnginePermission] }], by site name.
     readonly property var sites: {
@@ -73,7 +75,9 @@ Flickable {
             wrapMode: Text.WordWrap
             text: view.browser && view.browser.privateMode
                   ? "Private windows' answers to sites. They're never saved, and are gone when you close the last private window."
-                  : "What you allowed or blocked for each site. Switch it here, or forget it so the site has to ask again. Camera and microphone are asked for every time."
+                  : (view.colour ? "In " + view.colour.name + " tabs: " : "")
+                    + "What you allowed or blocked for each site. Switch it here, or forget it so the site has to ask again. Camera and microphone are asked for every time."
+                    + (view.colour ? " Tabs of other colours, and those without one, have their own." : "")
             color: Theme.subtext
             font.pixelSize: Theme.px(12)
         }

@@ -68,6 +68,7 @@ Popup {
                     anchors.fill: parent
                     text: modelData.text || ""
                     icon: modelData.icon || ""
+                    tint: modelData.tint || "transparent"
                     enabled: modelData.enabled !== false
                     onTriggered: {
                         menu.focusBefore = null

@@ -168,6 +168,52 @@ Flickable {
             }
         }
 
+        Heading { text: "Parts of pages you hid" }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            visible: AdBlock.hidden.length === 0
+            wrapMode: Text.WordWrap
+            text: "None. To hide something on a page, right-click it and choose “Hide this part of the page”, or use the shield in the address bar."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Repeater {
+            model: AdBlock.hidden
+            delegate: RowLayout {
+                id: hiddenRow
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.leftMargin: 8
+                spacing: 8
+                Icon { name: "eye-off"; size: 15; color: Theme.subtext }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    Text {
+                        Layout.fillWidth: true
+                        text: hiddenRow.modelData.label || hiddenRow.modelData.selector
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: Theme.text
+                        font.pixelSize: Theme.px(13)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: hiddenRow.modelData.site + " · " + hiddenRow.modelData.selector
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: Theme.subtext
+                        font.pixelSize: Theme.px(11)
+                    }
+                }
+                Btn {
+                    text: "Show again"
+                    onClicked: AdBlock.unhide(hiddenRow.modelData.site, hiddenRow.modelData.selector)
+                }
+            }
+        }
+
         Text {
             Layout.fillWidth: true
             Layout.topMargin: 14

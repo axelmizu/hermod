@@ -1,5 +1,6 @@
 // Cookies per site: refusing other sites' cookies inside a page
-// ("third-party", mostly trackers) and deleting one site's cookies.
+// ("third-party", mostly trackers), deleting one site's cookies, and
+// forgetting the sites left (Prefs.forgetSites).
 #pragma once
 
 #include <QHash>
@@ -33,6 +34,20 @@ public:
     // The Cookie header a request to `address` would carry from `profile`
     // (continuing a download outside the engine). Expired ones are left out.
     Q_INVOKABLE QString cookieHeader(QObject *profile, const QString &address) const;
+    // Forgetting sites when their last tab closes: in mode "chosen" the
+    // sites listed, in "allBut" every site but those ("off": none). Deletes
+    // the cookies of those that aren't in openSites (sites a tab of this
+    // profile still shows) and returns the sites whose cookies went.
+    // everything: also the cookies from before this run (in the engine's
+    // file: at the start, or after the choice changed); otherwise only those
+    // made since.
+    Q_INVOKABLE QStringList forgetSites(QObject *profile, const QString &mode, const QStringList &listed,
+                                        const QStringList &openSites, bool everything);
+    // Removes what a profile named storageName (a colour's, hermod-c-...)
+    // keeps on disk: its folders beside those of profile (Hermod's own). Only
+    // while no profile of that name is in use, so at the start.
+    Q_INVOKABLE bool removeStorage(QObject *profile, const QString &storageName);
+    static bool isColourStorage(const QString &storageName);
     // A cookie and when it was made, ms since 1970.
     struct Made { QNetworkCookie cookie; qint64 time; };
     // The header for `url` from these cookies, by domain, path and https.
@@ -47,6 +62,10 @@ public:
     // The rules, for tests.
     static bool cookieBelongsTo(const QString &cookieDomain, const QString &site);
     static bool refuse(bool blocked, bool thirdParty, const QString &firstPartyHost, const QSet<QString> &allowedSites);
+    static bool forgets(const QString &mode, const QSet<QString> &listed, const QString &site);
+    // The cookies of those sites, and the sites.
+    static QList<QNetworkCookie> toForget(const QList<QNetworkCookie> &cookies, const QString &mode, const QStringList &listed,
+                                          const QStringList &openSites, QStringList *sites = nullptr);
 
 private:
     bool allCookies(QQuickWebEngineProfile *profile, QList<Made> *cookies) const;

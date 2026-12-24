@@ -137,6 +137,48 @@ int main(int argc, char **argv)
         check(SiteData::headerFor(jar, QUrl(QStringLiteral("https://example.com/a"))) == QStringLiteral("site=1"), "a host's own only for it");
     }
 
+    // A colour's folders are removed by name: only names Hermod gives them.
+    check(SiteData::isColourStorage(QStringLiteral("hermod-c-work")), "a colour's name");
+    for (const char *bad : { "hermod", "hermod-c-", "hermod-c-../x", "hermod-c-a/b", "../hermod-c-a", "hermod-c-Work", "x-hermod-c-a" })
+        check(!SiteData::isColourStorage(QString::fromUtf8(bad)), "not another folder", QString::fromUtf8(bad));
+
+    // Forgetting sites when their last tab closes.
+    {
+        const QSet<QString> listed { QStringLiteral("example.com"), QStringLiteral("bank.example") };
+        check(SiteData::forgets(QStringLiteral("chosen"), listed, QStringLiteral("example.com")), "chosen: a site listed");
+        check(!SiteData::forgets(QStringLiteral("chosen"), listed, QStringLiteral("news.example")), "chosen: not one that isn't");
+        check(!SiteData::forgets(QStringLiteral("allBut"), listed, QStringLiteral("bank.example")), "all but: not one kept");
+        check(SiteData::forgets(QStringLiteral("allBut"), listed, QStringLiteral("news.example")), "all but: every other");
+        check(!SiteData::forgets(QStringLiteral("off"), listed, QStringLiteral("example.com")), "off: none");
+        check(!SiteData::forgets(QStringLiteral("allBut"), listed, QString()), "never a cookie without a site");
+
+        auto cookie = [](const char *name, const char *domain) {
+            QNetworkCookie c(name, "1");
+            c.setDomain(QString::fromUtf8(domain));
+            return c;
+        };
+        const QList<QNetworkCookie> jar { cookie("a", ".example.com"), cookie("b", "www.example.com"), cookie("c", "shop.example.com"),
+                                          cookie("d", ".bank.example"), cookie("e", "news.example"), cookie("f", "127.0.0.1"),
+                                          cookie("g", "localhost") };
+        auto names = [](const QList<QNetworkCookie> &list) {
+            QStringList out;
+            for (const QNetworkCookie &c : list)
+                out << QString::fromUtf8(c.name());
+            return out.join(QLatin1Char(','));
+        };
+        const QStringList chosen { QStringLiteral("www.example.com"), QStringLiteral("127.0.0.1") };
+        QStringList sites;
+        QString got = names(SiteData::toForget(jar, QStringLiteral("chosen"), chosen, {}, &sites));
+        check(got == QStringLiteral("a,b,c,f"), "chosen: a site with the names under it, and an address", got);
+        check(sites.join(QLatin1Char(',')) == QStringLiteral("127.0.0.1,example.com"), "the sites that went", sites.join(QLatin1Char(',')));
+        got = names(SiteData::toForget(jar, QStringLiteral("chosen"), chosen, { QStringLiteral("shop.example.com") }));
+        check(got == QStringLiteral("f"), "not a site still open in a tab", got);
+        got = names(SiteData::toForget(jar, QStringLiteral("allBut"), { QStringLiteral("bank.example"), QStringLiteral("localhost") },
+                                       { QStringLiteral("news.example") }));
+        check(got == QStringLiteral("a,b,c,f"), "all but those kept and those open", got);
+        check(SiteData::toForget(jar, QStringLiteral("off"), chosen, {}).isEmpty(), "off: nothing");
+    }
+
     if (failures)
         std::fprintf(stderr, "%d failed\n", failures);
     else

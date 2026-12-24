@@ -90,6 +90,7 @@ Popup {
             MenuRow { Layout.fillWidth: true; icon: "window"; text: "New window"; shortcut: KeyMap.label("newWindow"); onTriggered: menu.run(() => menu.browser.app.newWindow([], false)) }
             MenuRow { Layout.fillWidth: true; icon: "private"; text: "New private window"; shortcut: KeyMap.label("newPrivateWindow"); onTriggered: menu.run(() => menu.browser.app.newWindow([], true)) }
             MenuRow { Layout.fillWidth: true; icon: "user"; text: "Profiles"; onTriggered: menu.run(() => menu.browser.togglePanel("profiles")) }
+            MenuRow { Layout.fillWidth: true; visible: !menu.browser.privateMode && !menu.browser.siteApp; icon: "user"; tint: Theme.groupColor("amber"); text: "Tabs in colours"; onTriggered: menu.run(() => menu.browser.togglePanel("colours")) }
             MenuRow { Layout.fillWidth: true; icon: "search"; text: "Search tabs"; shortcut: KeyMap.label("searchTabs"); onTriggered: menu.run(() => menu.browser.showTabSearch()) }
             Separator {}
 

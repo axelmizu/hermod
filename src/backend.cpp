@@ -732,6 +732,15 @@ void Backend::copyText(const QString &text, bool secret) const
     });
 }
 
+QString Backend::pickerScript() const
+{
+    static const QString script = [] {
+        QFile f(QStringLiteral(":/picker/picker.js"));
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    }();
+    return script;
+}
+
 QString Backend::passwordScript() const
 {
     static const QString script = [] {

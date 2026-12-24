@@ -90,6 +90,21 @@ QtObject {
         // except on sites in thirdPartyCookieSites (comma-separated).
         property bool blockThirdPartyCookies: true
         property string thirdPartyCookieSites: ""
+        // Tracking taken out of links (utm_source, fbclid...; AdBlock and
+        // AdGuard's URL Tracking filter), except links to the sites in
+        // keepLinksSites (comma-separated).
+        property bool cleanLinks: true
+        property string keepLinksSites: ""
+        // Forgetting sites when their last tab closes (Main.forgetLeftSites):
+        // "off", "chosen" (the sites in forgetChosen) or "allBut" (every site
+        // but those in forgetKept); both comma-separated.
+        property string forgetSites: "off"
+        property string forgetChosen: ""
+        property string forgetKept: ""
+        // Tabs in colours (Main.containers): [{ id, name, color }] as JSON,
+        // and the sites that always open in one, { site: id }.
+        property string containers: '[{"id":"personal","name":"Personal","color":"blue"},{"id":"work","name":"Work","color":"amber"}]'
+        property string containerSites: "{}"
         // Ids of the extensions switched on, comma-separated. Qt loads every
         // installed extension switched off, so Hermod switches these on.
         property string enabledExtensions: ""

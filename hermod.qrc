@@ -74,6 +74,8 @@
         <file>qml/ToggleRow.qml</file>
         <file>qml/Welcome.qml</file>
         <file>qml/ShareBar.qml</file>
+        <file>qml/HideBar.qml</file>
+        <file>qml/ColoursView.qml</file>
         <file>qml/ShareStrip.qml</file>
         <file>qml/GnaView.qml</file>
         <file>qml/PasswordsView.qml</file>
@@ -96,6 +98,7 @@
         <file alias="readability/Readability-readerable.js">data/readability/Readability-readerable.js</file>
         <file alias="passwords/passwords.js">data/passwords.js</file>
         <file alias="pip/pip.js">data/pip.js</file>
+        <file alias="picker/picker.js">data/picker.js</file>
         <file alias="scam/wellknown.txt">data/wellknown.txt</file>
         <file alias="translate/pairs.txt">data/translate/pairs.txt</file>
         <file alias="translate/page.js">data/translate/page.js</file>

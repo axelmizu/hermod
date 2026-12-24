@@ -798,6 +798,47 @@ Flickable {
             font.pixelSize: Theme.px(12)
         }
         Toggle {
+            text: "Take tracking out of links"
+            checked: Prefs.values.cleanLinks
+            onToggled: Prefs.values.cleanLinks = !Prefs.values.cleanLinks
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: "Parts of a link that only tell a site where you came from, like utm_source and fbclid, are taken out when you open or copy it. Hermod uses AdGuard's list of them"
+                  + (!Prefs.values.cleanLinks ? "."
+                     : AdBlock.linkRules > 0 ? " (" + AdBlock.linkRules.toLocaleString(Qt.locale(), "f", 0) + " rules, updated "
+                                               + new Date(AdBlock.linksUpdated).toLocaleString(Qt.locale(), Locale.ShortFormat) + ")."
+                     : AdBlock.updating ? ", downloading it now." : ", which isn't here yet.")
+                  + " If a site doesn't work without them, switch it off there with the shield."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Flow {
+            id: keptLinks
+            readonly property var sites: Prefs.values.keepLinksSites.split(",").filter(s => s !== "")
+            visible: Prefs.values.cleanLinks && sites.length > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            spacing: 6
+            Text {
+                text: "Links to these sites stay whole:"
+                color: Theme.subtext
+                font.pixelSize: Theme.px(12)
+                height: 26
+                verticalAlignment: Text.AlignVCenter
+            }
+            Repeater {
+                model: keptLinks.sites
+                delegate: Btn {
+                    required property string modelData
+                    text: modelData + "  ✕"
+                    onClicked: view.browser.app.setKeepLinks(modelData, false)
+                }
+            }
+        }
+        Toggle {
             text: "Ask sites not to sell or share my data"
             checked: Prefs.values.gpc
             onToggled: Prefs.values.gpc = !Prefs.values.gpc
@@ -809,6 +850,60 @@ Flickable {
             text: "Hermod sends Global Privacy Control with every visit. In some places, like California and Colorado, sites must follow it by law."
             color: Theme.subtext
             font.pixelSize: Theme.px(12)
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.topMargin: 6
+            text: "Forget sites when you close them"
+            color: Theme.text
+            font.pixelSize: Theme.px(13)
+        }
+        Repeater {
+            model: [{ id: "off", name: "Never" },
+                    { id: "chosen", name: "Only the sites I choose" },
+                    { id: "allBut", name: "Every site, except the ones I keep" }]
+            delegate: Choice {
+                required property var modelData
+                text: modelData.name
+                selected: Prefs.values.forgetSites === modelData.id
+                onPicked: Prefs.values.forgetSites = modelData.id
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: (Prefs.values.forgetSites === "off" ? "When you close the last tab of a site you chose, its cookies and what it stored on this computer go, so you're logged out of it."
+                   : Prefs.values.forgetSites === "chosen" ? "When you close the last tab of one of these sites, its cookies and what it stored on this computer go, so you're logged out of it."
+                   : "When you close the last tab of a site, its cookies and what it stored on this computer go, so you're logged out of it. Sites you've been to before go too, the next time you close a tab or start Hermod.")
+                  + " Choose a site with the button at the left of the address bar. Also when Hermod closes, unless it opens the site's tabs again, and in private windows always."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Flow {
+            id: forgetList
+            readonly property var sites: (Prefs.values.forgetSites === "allBut" ? Prefs.values.forgetKept : Prefs.values.forgetChosen)
+                                         .split(",").filter(s => s !== "")
+            visible: Prefs.values.forgetSites !== "off" && sites.length > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            spacing: 6
+            Text {
+                text: Prefs.values.forgetSites === "allBut" ? "Kept:" : "Forgotten:"
+                color: Theme.subtext
+                font.pixelSize: Theme.px(12)
+                height: 26
+                verticalAlignment: Text.AlignVCenter
+            }
+            Repeater {
+                model: forgetList.sites
+                delegate: Btn {
+                    required property string modelData
+                    text: modelData + "  ✕"
+                    onClicked: view.browser.app.setForgetsSite(modelData, Prefs.values.forgetSites === "allBut")
+                }
+            }
         }
         Flow {
             Layout.fillWidth: true

@@ -1724,3 +1724,118 @@ and what Hermod protects and doesn't, as far as it was checked against the code.
 - Not tried: installing from the store and updating in the running browser with
   this version (the same check, called from both); a file signed with ECDSA by
   the real store.
+
+## Tabs in colours, tracking out of links, hiding parts of pages, forgetting sites (0.3.8)
+
+### Tabs in colours
+
+Main.qml (`containers`), ColoursView.qml. Each colour is a WebEngineProfile of
+its own (storage name `hermod-c-<id>`, made when a tab of it first needs it,
+set up as the normal profile is: spelling, downloads, notifications,
+SiteData, AdBlock), so its cookies, site storage, cache and permissions are
+its own. A tab has a `container`; BrowserWindow.newTab gives it the colour's
+profile instead of the window's, so tabs of any colour share a window. A
+link's tab and a page's pop-up get the colour of the tab they're from (a
+pop-up has to: the engine opens it in a view of the same profile). Colours
+are in `Prefs.containers` ([{ id, name, color }], Personal and Work to start
+with); the session keeps each tab's (a column of Store's session table).
+
+A site can always open in a colour (`Prefs.containerSites`, by site as
+SiteData.siteOf gives it). Opened in a tab without a colour, Tab's
+onNavigationRequested turns the page away and BrowserWindow.reopenInContainer
+opens it in a tab of that colour, in its place; the first tab closes if it
+never showed a page (a typed address in a new tab), and stays otherwise. Tabs
+that already have a colour, and pop-ups, aren't moved: the colour was chosen,
+or the opener needs its pop-up.
+
+Deleting a colour closes its tabs and deletes its cookies and cache at once;
+its profile lives on till Hermod closes (pages being closed still use it),
+and its folders (beside the normal profile's, data and cache) are removed at
+the next start, before any profile of that name can exist
+(SiteData::removeStorage, which takes only `hermod-c-` and letters and
+digits). Ids are random, never one waiting to be removed.
+
+Shared by all colours: history, bookmarks, saved passwords (filled in and
+offered for saving in any tab), settings, zoom, the ad blocking lists.
+Clearing browsing data clears every colour's cookies and cache; the
+permissions panel shows those of the open tab's colour. Extensions work only
+in tabs without a colour: they're loaded into the normal profile, and their
+buttons work on it. Private windows and site apps have no colours.
+
+### Tracking out of links
+
+src/linkclean.cpp, AdBlock. AdGuard's URL Tracking list (list 17, downloaded
+with the ad blocking lists, 2748 rules) as AdGuard reads `$removeparam`:
+without a type, a rule is for pages only; `@@…$removeparam` turns all off for
+those addresses, `@@…$removeparam=x` only that one; a `/regex/` value is matched
+against `name=value`. Plain names that apply everywhere are a set looked up
+for each parameter; the others are kept by the host they're for. Reading the
+list takes 3 ms; an address with tracking takes 0.02 ms to clean, one without
+a parameter 14 ns.
+
+Where: AdBlock's interceptor redirects a page's GET (not a form's) to the
+clean address and remembers what went; a server's redirect to an address
+with tracking is turned away in Tab's onNavigationRequested and the clean one
+opened (redirecting there from the interceptor fails with ERR_FAILED). Copy
+link address and Send link to phone copy or send the clean link. A site in
+the shield's switch keeps its links (`keepLinksSites`); the shield says what
+was taken out of the page's address, and switching it off opens the address
+as it was.
+
+### Hiding parts of a page
+
+data/picker.js, HideBar.qml, AdBlock (`hidden.json`). "Hide this part of the
+page…" (a right click) or the shield starts the picker in an isolated world:
+the part under the pointer gets an outline in a closed shadow root, Bigger and
+Smaller pick the part around it or inside it, and nothing is hidden before
+Hide. Only events the person made count (`isTrusted`), so the page can't
+choose for them. The selector it keeps has an id, or classes that don't look
+made up, or positions, and has to match that part alone. Hidden parts are kept
+by site and hidden from the start of each page of it (a style sheet adopted at
+document creation, so parts made later are hidden too); the shield and the ad
+blocking panel list them to show again. Selectors with `{`, `}` or `;` aren't
+kept.
+
+### Forgetting sites when their last tab closes
+
+Main.qml (`forgetLeftSites`), SiteData::forgetSites. Off at first; "only the
+sites I choose" (also from the site's popup) or "every site except those I
+keep". When a tab closes, a window closes or Hermod quits, the sites no tab of
+that profile shows any more lose their cookies: those made in this run, and
+at the start or after the choice changed also those in the engine's file. Qt
+can't clear one site's storage, so the origins of a forgotten site that were
+opened (kept in Store, so a crash loses nothing) are cleared by a hidden page
+with that origin's address, made of a few words of HTML (`loadHtml`, which
+asks nothing of the site): local and session storage, IndexedDB, caches and
+service workers. What a quit or a crash left is cleared at the next start,
+before the windows open (at most 3 s), so tabs opened again come back logged
+out. Every colour's sites are forgotten in their own profile.
+
+Limits: a site inside another site's page counts as left once no tab shows it
+itself; its storage there is kept apart by the engine for that page's site and
+isn't cleared. Cookies a site sets from another site's page (third-party ones,
+when they're let through) go with that site, not the page's.
+
+### Tests
+
+- tests/linkclean-test.cpp: made-up rules (names, regex values, exceptions,
+  domains, types), and the real list's speed when given it.
+- tests/sitedata-test.cpp: which sites are forgotten in each choice, which
+  cookies go with a site still open, and which folder names a colour can have.
+- tests/store-test.qml: the session with tabs' colours.
+- In the browser, headless, with a made-up site on 127.0.0.1 and localhost:
+  - links: a click, a server's redirect, a typed address and a new tab's link
+    cleaned (the server got the clean address); a GET form, a kept site and
+    the switch off left alone;
+  - hiding: a part hidden, Bigger, Undo, a page that makes the part again,
+    a reload, Escape, and nothing else on the page hidden;
+  - forgetting: the last tab of a site closed with others open, quitting and
+    a crash then a start that opens the tabs again (logged out, storage gone),
+    a site not chosen kept, a site inside another site's page;
+  - colours: logged in as two people on one site at once and as none in a
+    third colour, a link's tab, a site that always opens in a colour, the
+    tabs and logins after a restart, ad blocking and a saved password filled
+    and a new one saved in a colour's tab, forgetting in a colour, deleting a
+    colour (its tabs closed, its folders gone at the next start).
+- Not tried: real sites with logins (only the made-up one), extensions in
+  colour tabs, a forgotten site's storage inside another site's page.
