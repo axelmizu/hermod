@@ -112,7 +112,8 @@ This installs `valkyrie-browser`, the `hermod` alias, the desktop entry
 
 Hermod's lists of scam sites catch less than Firefox's Safe Browsing, so keep
 another browser for banking. See [DESIGN.md](DESIGN.md) for how it works and what
-Qt WebEngine's extension support can and can't do.
+Qt WebEngine's extension support can and can't do, and [SECURITY.md](SECURITY.md)
+for reporting a security problem and checking that a release is signed.
 
 ## License
 
