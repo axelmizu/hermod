@@ -12,9 +12,13 @@ Rectangle {
 
     property var owner   // the Tab
     property string html
-    property string baseUrl
+    property string baseUrl     // with no html: the page to load (a kept copy, Offline.show)
     property bool loaded: false
     readonly property var view: web
+    // A copy kept to read offline (Tab.openKept): when, and whether its page
+    // couldn't be reached.
+    property real keptAt: 0
+    property bool unreachable: false
 
     // Text size: the view's zoom, kept for every page.
     readonly property var sizes: [0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 1.8]
@@ -43,7 +47,12 @@ Rectangle {
         settings.localContentCanAccessFileUrls: false
         settings.localContentCanAccessRemoteUrls: false
 
-        Component.onCompleted: loadHtml(reader.html, reader.baseUrl)
+        Component.onCompleted: {
+            if (reader.html !== "")
+                loadHtml(reader.html, reader.baseUrl)
+            else
+                url = reader.baseUrl
+        }
         onLoadingChanged: function (info) {
             if (info.status === WebEngineView.LoadSucceededStatus)
                 reader.loaded = true
@@ -123,6 +132,44 @@ Rectangle {
             onActivated: button.clicked()
         }
         Tip { text: button.tip; shown: area.containsMouse }
+    }
+
+    // A kept copy: when it was kept, and the page itself again.
+    Rectangle {
+        visible: reader.keptAt > 0
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.margins: 12
+        width: Math.min(keptRow.implicitWidth + 20, parent.width - 24 - 300)
+        height: 38
+        radius: 11
+        color: Theme.surface
+        border.color: reader.unreachable ? Theme.warning : Theme.border
+        RowLayout {
+            id: keptRow
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 4
+            spacing: 10
+            Icon { name: reader.unreachable ? "warning" : "download"; size: 15; color: reader.unreachable ? Theme.warning : Theme.subtext }
+            Text {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: (reader.unreachable ? "The page can't be reached. This is the copy kept on " : "The copy kept on ")
+                      + new Date(reader.keptAt).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+                color: Theme.text
+                font.pixelSize: Theme.px(12)
+            }
+            Btn {
+                text: reader.unreachable ? "Try again" : "Show the page"
+                onClicked: {
+                    const tab = reader.owner
+                    tab.closeReader()
+                    if (reader.unreachable)
+                        tab.view.reload()
+                }
+            }
+        }
     }
 
     // The bar at the top right: text size, the font, and back to the page.

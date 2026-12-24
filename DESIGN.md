@@ -1839,3 +1839,52 @@ when they're let through) go with that site, not the page's.
     colour (its tabs closed, its folders gone at the next start).
 - Not tried: real sites with logins (only the made-up one), extensions in
   colour tabs, a forgotten site's storage inside another site's page.
+
+## Reading the reading list offline (0.3.9)
+
+src/offline.cpp (`Offline`), Main.qml (`keepForOffline`). A page added to the
+reading list is kept on the computer as reader view finds it: the article's
+HTML (Readability, as for reader view) and its pictures, in
+`~/.local/share/valkyrieos/hermod/offline/<id>/` (`article.json`, `p/<n>`),
+with `index.json` saying what's kept, since when, its size and when it was
+read. The id is the first 32 hex digits of the address's SHA-256. A copy is
+made in `<id>.part` and takes the old one's place only when it's whole;
+`.part` folders and ones the index doesn't know go at the next start, and a
+page being kept when Hermod closed is marked as failed.
+
+The article comes from the tab when it's the page added (its page as it is,
+logged in or not), otherwise from a hidden view (in Main's `forgetterHost`
+window, never shown) with the profile of the tab it was added from: the page
+loads, has 1.5 seconds for its scripts, and Readability runs in Hermod's own
+world. The pictures (`Offline::picturesIn`: at most 60, from `src` or the
+`srcset` size closest to 1600 pixels wide, no `data:` or `javascript:`) are
+each opened on their own in that view and read there with fetch
+(`cache: 'force-cache'`), so they come as the page's did: the profile's
+cookies, ad blocking, encrypted DNS and the engine's cache. One that isn't a
+picture, is over 12 MB or doesn't come in 20 seconds is left out; the page
+keeps its text either way. Downloads the hidden view starts are cancelled,
+and its permission requests, dialogs, pop-ups and full screen are refused.
+
+Space: Settings → Reading list (100 MB to 2 GB, 500 MB to start with). When a
+copy doesn't fit, copies of read pages go, the one read longest ago first;
+unread ones are never pushed out by a new one, which then isn't kept
+("the room for kept pages is full"). Copies of pages read more than 30 days
+ago go (at start and every 6 hours), and when the room is made smaller, read
+ones go first, then the oldest unread. Nothing more is kept when the disk
+has less than 64 MB free, and a write that fails on a full disk says so
+("the disk is full"); what was written of that copy goes. Private windows
+keep nothing. Turning it off deletes every copy. Removing a page from the
+list deletes its copy; marking it read or unread is noted for the clean-up.
+
+Reading: a tab whose page can't be reached (no connection, the name not
+found, refused, timed out: Main's `offlineErrors`) shows its kept copy in
+reader view, with a bar saying when it was kept and "Try again"; the
+reading list's "Read the kept copy" opens it while online too. A kept copy
+is shown from `hermod-saved://<id>/`, a scheme of Hermod's own: the page
+there has that origin (not a local scheme's, which has none), its CSP lets
+pictures come only from it (`img-src 'self' data:`, no scripts, media,
+frames or forms), and OfflineSchemeHandler serves the page only while Hermod
+shows it and its pictures only to that same origin. A page of the web that
+asks for one is refused (it can't read it anyway: the scheme has no CORS nor
+fetch). The reading list says what's kept of each page and how much room
+they take.

@@ -14,26 +14,53 @@ ColumnLayout {
         return Store.readingList()
     }
     readonly property int unread: rows.filter(r => !r.read).length
+    readonly property var app: browser ? browser.app : null
+    // What's kept of a page to read offline (Offline), in words.
+    function keptText(url) {
+        Offline.version
+        if (app && app.isKeeping(url))
+            return "Keeping it to read offline…"
+        const st = Offline.status(url)
+        switch (st.state) {
+        case "kept": return "Kept to read offline · " + app.formatBytes(st.bytes)
+        case "keeping": return "Keeping it to read offline…"
+        case "none": return "No article in it to keep"
+        case "limit": return "Not kept: the room for kept pages is full"
+        case "disk": return "Not kept: the disk is full"
+        case "failed": return "Couldn't be kept"
+        }
+        return ""
+    }
+    function setRead(item, read) {
+        Store.setRead(item.url, read)
+        Offline.markRead(item.url, read, Date.now())
+    }
     readonly property bool canAdd: {
         Store.readingVersion
         return !!tab && !tab.isNewTab && Store.recordable(tab.url) && !Store.inReadingList(tab.url)
     }
 
     function open(item, newTab) {
-        Store.setRead(item.url, true)
+        setRead(item, true)
         if (newTab)
             browser.openInNewTab(item.url, true)
         else
             browser.openUrl(item.url)
     }
     function showItemMenu(item, px, py) {
-        browser.showMenu(px, py, [
+        const items = [
             { text: "Open in a new tab", icon: "plus", action: () => view.open(item, true) },
-            { text: "Open in reader view", icon: "book", action: () => { Store.setRead(item.url, true); view.browser.openInReader(item.url) } },
-            { text: item.read ? "Mark as unread" : "Mark as read", icon: "check", action: () => Store.setRead(item.url, !item.read) },
-            { separator: true },
-            { text: "Remove", icon: "trash", action: () => Store.removeFromReadingList(item.url) }
-        ])
+            { text: "Open in reader view", icon: "book", action: () => { view.setRead(item, true); view.browser.openInReader(item.url) } }
+        ]
+        const state = Offline.status(item.url).state
+        if (state === "kept")
+            items.push({ text: "Read the kept copy", icon: "download", action: () => { view.setRead(item, true); view.browser.openKept(item.url) } })
+        else if (Prefs.values.offlineReading && !browser.privateMode && /^https?:/i.test(item.url) && !app.isKeeping(item.url))
+            items.push({ text: "Keep it to read offline", icon: "download", action: () => app.keepForOffline(item.url, null, view.browser.profile) })
+        items.push({ text: item.read ? "Mark as unread" : "Mark as read", icon: "check", action: () => view.setRead(item, !item.read) },
+                   { separator: true },
+                   { text: "Remove", icon: "trash", action: () => { Store.removeFromReadingList(item.url); Offline.forget(item.url) } })
+        browser.showMenu(px, py, items)
     }
 
     spacing: 10
@@ -43,7 +70,7 @@ ColumnLayout {
         primary: view.canAdd
         enabled: view.canAdd
         text: view.canAdd ? "Add this page" : view.tab && Store.inReadingList(view.tab.url) ? "This page is in the list" : "Add this page"
-        onClicked: view.browser.addToReadingList(view.tab.url, view.tab.title)
+        onClicked: view.browser.addToReadingList(view.tab.url, view.tab.title, view.tab)
     }
 
     ListView {
@@ -116,8 +143,9 @@ ColumnLayout {
                         font.pixelSize: Theme.px(13)
                     }
                     Text {
+                        readonly property string kept: view.keptText(row.modelData.url)
                         Layout.fillWidth: true
-                        text: Backend.host(row.modelData.url)
+                        text: Backend.host(row.modelData.url) + (kept !== "" ? " · " + kept : "")
                         elide: Text.ElideRight
                         color: Theme.subtext
                         font.pixelSize: Theme.px(11)
@@ -131,7 +159,7 @@ ColumnLayout {
                     iconSize: 13
                     opacity: rowArea.containsMouse || hovered || moreButton.hovered ? 1 : 0
                     tip: row.modelData.read ? "Mark as unread" : "Mark as read"
-                    onClicked: Store.setRead(row.modelData.url, !row.modelData.read)
+                    onClicked: view.setRead(row.modelData, !row.modelData.read)
                 }
                 IconButton {
                     id: moreButton
@@ -159,5 +187,18 @@ ColumnLayout {
             color: Theme.subtext
             font.pixelSize: Theme.px(13)
         }
+    }
+    // The room kept copies take (Settings → Reading list).
+    Text {
+        visible: Prefs.values.offlineReading && list.count > 0
+        Layout.fillWidth: true
+        Layout.leftMargin: 8
+        wrapMode: Text.WordWrap
+        text: {
+            Offline.version
+            return "Kept to read offline: " + view.app.formatBytes(Offline.used) + " of " + view.app.formatBytes(view.app.offlineLimit)
+        }
+        color: Theme.subtext
+        font.pixelSize: Theme.px(11)
     }
 }

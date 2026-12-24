@@ -139,6 +139,245 @@ QtObject {
             sites.push(site)
         Prefs.values.keepLinksSites = sites.sort().join(",")
     }
+    // ---- reader view's article (data/readability, in a world of our own,
+    // apart from the page's scripts) and its colours.
+    readonly property string readerCall: ";(function () {"
+        + "const article = new Readability(document.cloneNode(true)).parse();"
+        + "if (!article || !article.content) return null;"
+        + "const text = (article.textContent || '').trim();"
+        + "return { title: article.title || document.title, byline: article.byline || '', siteName: article.siteName || '',"
+        + "  content: article.content, words: text ? text.split(/\\s+/).length : 0,"
+        + "  lang: article.lang || document.documentElement.lang || '', dir: article.dir || '' }; })()"
+    function readerLook() {
+        return { bg: "" + Theme.bg, surface: "" + Theme.surface, text: "" + Theme.text, subtext: "" + Theme.subtext,
+                 accent: "" + Theme.accent, border: "" + Theme.border, light: Theme.isLight, font: Prefs.values.readerFont }
+    }
+
+    // ---- reading offline: the reading list's pages kept on the computer
+    // (Offline), their article as reader view finds it and its pictures. An
+    // open page's article comes from its tab, a link's from a hidden page
+    // with the same profile. Each picture is opened on its own in a hidden
+    // page and read from there (where it's of that page's own site), so it
+    // comes through the engine as pages do: the profile's cookies, ad
+    // blocking, encrypted DNS and the cache. Nothing is kept from private
+    // windows. A tab that can't reach a page shows its copy (Tab.openKept).
+    readonly property real offlineLimit: Prefs.values.offlineSpace * 1024 * 1024
+    // Chromium's errors for no connection, the name not found, the server
+    // not answering.
+    readonly property var offlineErrors: [-7, -15, -21, -100, -101, -102, -103, -104, -105, -106, -109, -118, -130, -137]
+    property var keepQueue: []      // [{ url, tab, profile }]
+    property var keeping: null      // { url, profile, view, step, article, pictures, i }
+    function keepForOffline(url, tab, profile) {
+        if (!Prefs.values.offlineReading || !profile || profile.offTheRecord || !/^https?:\/\//i.test(url))
+            return
+        if ((keeping && keeping.url === url) || keepQueue.some(k => k.url === url))
+            return
+        keepQueue = keepQueue.concat([{ url: url, tab: tab && tab.url === url ? tab : null, profile: profile }])
+        Qt.callLater(keepNext)
+    }
+    function isKeeping(url) { return (!!keeping && keeping.url === url) || keepQueue.some(k => k.url === url) }
+    readonly property string pictureScript: "(function () { window.__hermodPicture = null;"
+        + " fetch(location.href, { cache: 'force-cache' }).then(r => r.ok ? r.blob() : null).then(b => {"
+        + "  if (!b || !/^image\\//.test(b.type) || b.size > 12000000) { window.__hermodPicture = { skip: true }; return; }"
+        + "  const f = new FileReader();"
+        + "  f.onload = () => { window.__hermodPicture = { data: f.result }; };"
+        + "  f.onerror = () => { window.__hermodPicture = { skip: true }; };"
+        + "  f.readAsDataURL(b);"
+        + " }).catch(() => { window.__hermodPicture = { skip: true }; }); })()"
+    property Component keeperComponent: Component {
+        WebEngineView {
+            readonly property bool keeper: true
+            signal loaded(bool ok)
+            visible: false
+            width: 1280
+            height: 900
+            audioMuted: true
+            settings.javascriptCanOpenWindows: false
+            settings.playbackRequiresUserGesture: true
+            onLoadingChanged: function (info) {
+                if (info.status === WebEngineView.LoadSucceededStatus)
+                    loaded(true)
+                else if (info.status === WebEngineView.LoadFailedStatus)
+                    loaded(false)
+            }
+            // Nothing a page asks for while it's kept.
+            onNavigationRequested: function (request) {
+                if (request.isMainFrame && app.listedAs(request.url.toString(), false) !== "")
+                    request.reject()
+            }
+            onNewWindowRequested: function (request) {}
+            onPermissionRequested: function (permission) { permission.deny() }
+            onJavaScriptDialogRequested: function (request) {
+                request.accepted = true
+                request.dialogReject()
+            }
+            onFileDialogRequested: function (request) {
+                request.accepted = true
+                request.dialogReject()
+            }
+            onFullScreenRequested: function (request) { request.reject() }
+            onCertificateError: function (error) { error.rejectCertificate() }
+            onRegisterProtocolHandlerRequested: function (request) { request.reject() }
+        }
+    }
+    function keepNext() {
+        if (keeping || keepQueue.length === 0)
+            return
+        const job = keepQueue[0]
+        keepQueue = keepQueue.slice(1)
+        if (!Offline.begin(job.url, offlineLimit)) {
+            if (Backend.debugConsole())
+                console.log("[offline] not kept:", job.url, Offline.status(job.url).state)
+            Qt.callLater(keepNext)
+            return
+        }
+        keeping = { url: job.url, profile: job.profile, view: null, step: "", article: null, pictures: [], i: -1 }
+        keepTimeout.restart()
+        if (job.tab && job.tab.url === job.url && !job.tab.view.loading) {
+            readArticle(job.tab.view)
+        } else {
+            keeping.step = "page"
+            keeperView().url = job.url
+        }
+    }
+    function keeperView() {
+        if (!keeping.view) {
+            keeping.view = keeperComponent.createObject(forgetterHost.contentItem, { profile: keeping.profile })
+            keeping.view.loaded.connect(ok => app.keeperLoaded(ok))
+        }
+        return keeping.view
+    }
+    function keeperLoaded(ok) {
+        const k = keeping
+        if (!k)
+            return
+        if (k.step === "page") {
+            if (!ok)
+                return keepEnd("failed", false)
+            // Pages that make their article with JavaScript.
+            k.step = "settling"
+            keepSettle.restart()
+        } else if (k.step === "picture") {
+            pictureTimeout.stop()
+            if (!ok)
+                return nextPicture()
+            k.step = "reading"
+            k.view.runJavaScript(pictureScript, WebEngineScript.ApplicationWorld)
+            pictureTimeout.restart()
+            pollPicture.start()
+        }
+    }
+    property Timer keepSettle: Timer {
+        interval: 1500
+        onTriggered: if (app.keeping && app.keeping.step === "settling") app.readArticle(app.keeping.view)
+    }
+    property Timer pollPicture: Timer {
+        interval: 100
+        repeat: true
+        onTriggered: {
+            const k = app.keeping
+            if (!k || k.step !== "reading") {
+                stop()
+                return
+            }
+            k.view.runJavaScript("window.__hermodPicture", WebEngineScript.ApplicationWorld, function (r) {
+                if (!r || app.keeping !== k || k.step !== "reading")
+                    return
+                app.pollPicture.stop()
+                app.pictureTimeout.stop()
+                k.step = "picture"
+                if (r.data) {
+                    const why = Offline.addPicture(k.url, k.i, r.data, app.offlineLimit)
+                    if (why === "limit" || why === "disk" || why === "failed")
+                        return app.keepEnd(why, false)
+                }
+                app.nextPicture()
+            })
+        }
+    }
+    // A picture that doesn't come: the next one.
+    property Timer pictureTimeout: Timer {
+        interval: 20000
+        onTriggered: {
+            app.pollPicture.stop()
+            if (app.keeping)
+                app.nextPicture()
+        }
+    }
+    property Timer keepTimeout: Timer {
+        interval: 180000
+        onTriggered: app.keepEnd("failed", false)
+    }
+    function readArticle(view) {
+        const k = keeping
+        k.step = "article"
+        view.runJavaScript(Backend.readerScript("readability") + readerCall, WebEngineScript.ApplicationWorld, function (article) {
+            if (keeping !== k)
+                return
+            if (!article)
+                return keepEnd("none", false)
+            article.url = k.url
+            k.article = article
+            k.pictures = Offline.picturesIn(article.content, k.url)
+            if (Backend.debugConsole())
+                console.log("[offline] keeping", k.url, article.words, "words,", k.pictures.length, "pictures")
+            nextPicture()
+        })
+    }
+    function nextPicture() {
+        const k = keeping
+        k.i++
+        if (k.i >= k.pictures.length) {
+            const st = Offline.finish(k.url, k.article, offlineLimit)
+            return keepEnd(st.state, true)
+        }
+        k.step = "picture"
+        pictureTimeout.restart()
+        keeperView().url = k.pictures[k.i]
+    }
+    function keepEnd(state, finished) {
+        const k = keeping
+        if (!k)
+            return
+        keeping = null
+        keepTimeout.stop()
+        keepSettle.stop()
+        pollPicture.stop()
+        pictureTimeout.stop()
+        if (!finished)
+            Offline.fail(k.url, state)
+        if (Backend.debugConsole()) {
+            const st = Offline.status(k.url)
+            console.log("[offline]", st.state === "kept" ? "kept" : "not kept:", k.url, st.state === "kept" ? st.pictures + " pictures, " + st.bytes + " bytes" : st.state)
+        }
+        if (k.view)
+            k.view.destroy()
+        Qt.callLater(keepNext)
+    }
+    function cleanOffline() {
+        const gone = Offline.cleanup(Date.now(), offlineLimit, 30)
+        if (Backend.debugConsole() && gone.length > 0)
+            console.log("[offline] copies gone:", JSON.stringify(gone))
+    }
+    property Timer offlineCleanup: Timer {
+        interval: 6 * 3600 * 1000
+        repeat: true
+        running: true
+        onTriggered: app.cleanOffline()
+    }
+    property Connections offlineConnections: Connections {
+        target: Prefs.values
+        function onOfflineSpaceChanged() { app.cleanOffline() }
+        function onOfflineReadingChanged() {
+            if (!Prefs.values.offlineReading) {
+                app.keepQueue = []
+                if (app.keeping)
+                    app.keepEnd("failed", false)
+                Offline.forgetAll()
+            }
+        }
+    }
+
     // ---- tabs in colours: the tabs of a colour have logins and site data of
     // their own (a profile each, made when it's first needed, with its data
     // in QtWebEngine/hermod-c-<id>), beside the others in any window. A link's
@@ -880,6 +1119,7 @@ QtObject {
         profile.httpUserAgent = profile.httpUserAgent.replace(/ QtWebEngine\/\S+/, "")
         applySpellCheck(profile)
         SiteData.attach(profile)
+        Offline.attach(profile)
         const isPrivate = profile.offTheRecord
         const session = isPrivate ? privateSession : 0
         profile.downloadRequested.connect(d => app.startDownload(d, session))
@@ -1688,6 +1928,11 @@ QtObject {
     readonly property string downloadFolder: Prefs.values.downloadFolder !== "" ? Prefs.values.downloadFolder : Backend.downloadsDir
     // session: the private session it belongs to, 0 for normal windows.
     function startDownload(d, session) {
+        // A picture being kept to read offline that's sent as a file instead.
+        if (d.view && d.view.keeper === true) {
+            d.cancel()
+            return
+        }
         if (Backend.debugConsole())
             console.log("[downloads] started", d.downloadFileName)
         if (refuseDownload(d.url.toString(), d.downloadFileName, session)) {
@@ -2129,6 +2374,7 @@ QtObject {
         AdBlock.attach(persistentProfile)
         setUpExtensions()
         removeGoneContainers()
+        Qt.callLater(cleanOffline)
         loadForgetState()
         startAfterWipes = true
         startWait.start()
