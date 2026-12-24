@@ -15,8 +15,10 @@ back after a crash; tabs can be pinned and searched; dark mode can be turned
 on for the websites you choose; other sites' cookies are blocked and sites
 are asked not to sell your data (Global Privacy Control). Bookmarks can be
 kept in folders; reader view (F9) shows an article alone, and a reading list
-keeps pages for later; Ctrl+Shift+S takes a screenshot of the page, and
-pointing at a tab shows a preview of it. Spelling is checked as you type, in
+keeps pages for later, text and pictures, to read without a connection too
+(in the room you choose; copies of read pages go after a month);
+Ctrl+Shift+S takes a screenshot of the page, and pointing at a tab shows a
+preview of it. Spelling is checked as you type, in
 the languages whose Hunspell dictionaries are installed, and the media keys
 and the desktop's media controls work on the tab playing sound. Bookmarks can
 be dragged to reorder them, into folders, or onto each other to make a
