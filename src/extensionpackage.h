@@ -16,9 +16,16 @@ namespace ExtensionPackage {
 // its public key, so nobody else can sign a file that has them.
 QString storeIdOf(const QByteArray &publicKey);
 
-// What's wrong with the file, or "" if it's signed by the extension with that
-// id and whole. *zipStart: where the zip in it begins.
-QString verify(const QByteArray &crx, const QString &storeId, qint64 *zipStart);
+// The Chrome Web Store's own key, as its SHA-256 (from Chromium's
+// components/crx_file/crx_verifier.cc, kPublisherKeyHash). The store signs
+// every file it gives out with it, besides the extension's own signature.
+QByteArray webStoreKey();
+
+// What's wrong with the file, or "" if it's whole and signed both by the
+// extension with that id and by the store whose key has the SHA-256 storeKey.
+// As in Chrome, every signature in it has to be right. *zipStart: where the
+// zip in it begins.
+QString verify(const QByteArray &crx, const QString &storeId, qint64 *zipStart, const QByteArray &storeKey = webStoreKey());
 
 // Unpacks a zip into a new folder; what went wrong, or "". Names that would
 // end up outside of it, links and absurd sizes are refused.

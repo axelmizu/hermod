@@ -1,7 +1,11 @@
 // Extensions from the Chrome Web Store: files signed with made-up keys,
 // rights, and updates from a small made-up store.
 //   extensions-test make <folder> <key.pem> <file.crx>: signs a folder (and
-//   makes the key if there's none); prints its store id. For trying Hermod.
+//   makes the key if there's none), and signs it as a made-up store with
+//   store.pem next to key.pem; prints its store id and the store's key for
+//   HERMOD_EXTENSION_STORE_KEY. For trying Hermod.
+//   extensions-test check <file.crx> <store id>: whether a real file from the
+//   Chrome Web Store passes.
 #include "../src/extensionupdates.h"
 
 #include <QCoreApplication>
@@ -95,23 +99,35 @@ static QByteArray zipOf(const Files &files, int type = AE_IFREG)
     return out;
 }
 
-// As the store signs: its own key too, before the extension's.
-static QByteArray crxOf(EVP_PKEY *key, const QByteArray &zip, EVP_PKEY *also = nullptr, const QByteArray &id = {})
+// The made-up store's key: it signs every file, as the Chrome Web Store does.
+static EVP_PKEY *shopKey = nullptr;
+static QByteArray shopHash() { return QCryptographicHash::hash(publicOf(shopKey), QCryptographicHash::Sha256); }
+static QByteArray idOf(EVP_PKEY *key) { return QCryptographicHash::hash(publicOf(key), QCryptographicHash::Sha256).left(16); }
+
+// What every signature in a file is made over.
+static QByteArray signedPart(const QByteArray &data, const QByteArray &zip)
 {
-    const QByteArray data = field(1, id.isEmpty() ? QCryptographicHash::hash(publicOf(key), QCryptographicHash::Sha256).left(16) : id);
     const quint32 size = qToLittleEndian(quint32(data.size()));
-    const QByteArray all = QByteArray("CRX3 SignedData\0", 16) + QByteArray(reinterpret_cast<const char *>(&size), 4) + data + zip;
-    QByteArray header;
-    if (also)
-        header += field(2, field(1, publicOf(also)) + field(2, sign(also, all)));
-    header += field(2, field(1, publicOf(key)) + field(2, sign(key, all))) + field(10000, data);
+    return QByteArray("CRX3 SignedData\0", 16) + QByteArray(reinterpret_cast<const char *>(&size), 4) + data + zip;
+}
+// kind 2: RSA, 3: ECDSA.
+static QByteArray proof(int kind, EVP_PKEY *key, const QByteArray &all) { return field(kind, field(1, publicOf(key)) + field(2, sign(key, all))); }
+static QByteArray fileOf(const QByteArray &header, const QByteArray &zip)
+{
     const quint32 three = qToLittleEndian(quint32(3)), length = qToLittleEndian(quint32(header.size()));
     return "Cr24" + QByteArray(reinterpret_cast<const char *>(&three), 4) + QByteArray(reinterpret_cast<const char *>(&length), 4) + header + zip;
 }
 
-static int make(const QString &from, const QString &keyFile, const QString &to)
+// As the store signs: its own key too (also), before the extension's.
+static QByteArray crxOf(EVP_PKEY *key, const QByteArray &zip, EVP_PKEY *also = shopKey, const QByteArray &id = {})
 {
-    const QString folder = QDir(from).absolutePath();
+    const QByteArray data = field(1, id.isEmpty() ? idOf(key) : id);
+    const QByteArray all = signedPart(data, zip);
+    return fileOf((also ? proof(2, also, all) : QByteArray()) + proof(2, key, all) + field(10000, data), zip);
+}
+
+static EVP_PKEY *keyIn(const QString &keyFile)
+{
     EVP_PKEY *key = nullptr;
     if (FILE *f = fopen(qPrintable(keyFile), "r")) {
         key = PEM_read_PrivateKey(f, nullptr, nullptr, nullptr);
@@ -122,6 +138,14 @@ static int make(const QString &from, const QString &keyFile, const QString &to)
         PEM_write_PrivateKey(out, key, nullptr, nullptr, 0, nullptr, nullptr);
         fclose(out);
     }
+    return key;
+}
+
+static int make(const QString &from, const QString &keyFile, const QString &to)
+{
+    const QString folder = QDir(from).absolutePath();
+    EVP_PKEY *key = keyIn(keyFile);
+    shopKey = keyIn(QFileInfo(keyFile).dir().filePath(s("store.pem")));
     Files files;
     QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
@@ -132,7 +156,7 @@ static int make(const QString &from, const QString &keyFile, const QString &to)
     QFile out(to);
     if (!out.open(QIODevice::WriteOnly) || out.write(crxOf(key, zipOf(files))) < 0)
         return 1;
-    std::printf("%s\n", qPrintable(storeIdOf(publicOf(key))));
+    std::printf("%s\nHERMOD_EXTENSION_STORE_KEY=%s\n", qPrintable(storeIdOf(publicOf(key))), shopHash().toHex().constData());
     return 0;
 }
 
@@ -141,35 +165,56 @@ static void signatures()
     EVP_PKEY *key = EVP_RSA_gen(2048), *other = EVP_RSA_gen(2048), *curve = EVP_EC_gen("P-256");
     const QString id = storeIdOf(publicOf(key));
     const QByteArray zip = zipOf({ { "manifest.json", "{}" } });
+    const QByteArray shop = shopHash();
     CHECK(QRegularExpression(s("\\A[a-p]{32}\\z")).match(id).hasMatch());
+    CHECK(webStoreKey().size() == 32);
     qint64 at = 0;
-    const QByteArray good = crxOf(key, zip, other);
-    SAME(verify(good, id, &at), s(""));
+    const QByteArray good = crxOf(key, zip);
+    SAME(verify(good, id, &at, shop), s(""));
     CHECK(good.mid(at) == zip);
-    SAME(verify(crxOf(key, zip), id, &at), s(""));
     // Another extension, under its own name or this one's.
-    CHECK(verify(good, storeIdOf(publicOf(other)), &at).contains(s("another extension")));
-    CHECK(verify(crxOf(other, zip), id, &at).contains(s("another extension")));
-    CHECK(verify(crxOf(other, zip, nullptr, QCryptographicHash::hash(publicOf(key), QCryptographicHash::Sha256).left(16)), id, &at).contains(s("isn't signed")));
+    CHECK(verify(good, storeIdOf(publicOf(other)), &at, shop).contains(s("another extension")));
+    CHECK(verify(crxOf(other, zip), id, &at, shop).contains(s("another extension")));
+    CHECK(verify(crxOf(other, zip, shopKey, idOf(key)), id, &at, shop).contains(s("isn't signed by this extension's maker")));
+    // The store's signature missing, or someone else's: the Chrome Web
+    // Store's is needed when no other store is named.
+    CHECK(verify(crxOf(key, zip, nullptr), id, &at, shop).contains(s("isn't signed by the Chrome Web Store")));
+    CHECK(verify(crxOf(key, zip, other), id, &at, shop).contains(s("isn't signed by the Chrome Web Store")));
+    CHECK(verify(good, id, &at).contains(s("isn't signed by the Chrome Web Store")));
+    CHECK(verify(good, id, &at, QByteArray()).contains(s("isn't signed by the Chrome Web Store")));
+    {
+        // Every signature counts, also one more than needed; keys are of the
+        // kind their field says, and nothing more.
+        const QByteArray data = field(1, idOf(key));
+        const QByteArray all = signedPart(data, zip);
+        const auto file = [&](const QByteArray &proofs) { return fileOf(proofs + field(10000, data), zip); };
+        SAME(verify(file(proof(2, shopKey, all) + proof(2, key, all) + proof(2, other, all)), id, &at, shop), s(""));
+        CHECK(verify(file(proof(2, shopKey, all) + proof(2, key, all) + proof(2, other, all + "x")), id, &at, shop).contains(s("changed on the way")));
+        CHECK(verify(file(proof(2, shopKey, all) + proof(3, key, all)), id, &at, shop).contains(s("changed on the way")));
+        CHECK(verify(file(proof(2, shopKey, all) + proof(2, key, all) + field(2, field(1, publicOf(other) + "x") + field(2, sign(other, all)))), id, &at, shop)
+                      .contains(s("changed on the way")));
+        QByteArray many;
+        for (int i = 0; i < 8; ++i)
+            many += proof(2, other, all);
+        CHECK(verify(file(proof(2, shopKey, all) + proof(2, key, all) + many), id, &at, shop).contains(s("damaged")));
+    }
     // Changed or cut short anywhere.
     QByteArray changed = good;
     changed[changed.size() - 5] = char(changed.at(changed.size() - 5) ^ 1);
-    CHECK(verify(changed, id, &at).contains(s("changed on the way")));
+    CHECK(verify(changed, id, &at, shop).contains(s("changed on the way")));
     for (const qsizetype size : { qsizetype(0), qsizetype(3), qsizetype(11), qsizetype(40), at - 1, good.size() - 1 })
-        CHECK(!verify(good.left(size), id, &at).isEmpty());
+        CHECK(!verify(good.left(size), id, &at, shop).isEmpty());
     for (int i = 4; i < 400; i += 3) { // a header that's nonsense
         QByteArray bad = good;
         bad[i] = char(bad.at(i) ^ 0xff);
-        CHECK(!verify(bad, id, &at).isEmpty() || i > 12);
+        CHECK(!verify(bad, id, &at, shop).isEmpty() || i > 12);
     }
-    CHECK(!verify("PK" + zip, id, &at).isEmpty());
+    CHECK(!verify("PK" + zip, id, &at, shop).isEmpty());
     // Newer keys are of another kind; they're in a field of their own.
-    const QByteArray data = field(1, QCryptographicHash::hash(publicOf(curve), QCryptographicHash::Sha256).left(16));
-    const quint32 size = qToLittleEndian(quint32(data.size())), three = qToLittleEndian(quint32(3));
-    const QByteArray header = field(3, field(1, publicOf(curve)) + field(2, sign(curve, QByteArray("CRX3 SignedData\0", 16) + QByteArray(reinterpret_cast<const char *>(&size), 4) + data + zip)))
-            + field(10000, data);
-    const quint32 length = qToLittleEndian(quint32(header.size()));
-    SAME(verify("Cr24" + QByteArray(reinterpret_cast<const char *>(&three), 4) + QByteArray(reinterpret_cast<const char *>(&length), 4) + header + zip, storeIdOf(publicOf(curve)), &at), s(""));
+    const QByteArray data = field(1, idOf(curve));
+    const QByteArray all = signedPart(data, zip);
+    SAME(verify(fileOf(proof(2, shopKey, all) + proof(3, curve, all) + field(10000, data), zip), storeIdOf(publicOf(curve)), &at, shop), s(""));
+    CHECK(verify(fileOf(proof(2, shopKey, all) + proof(2, curve, all) + field(10000, data), zip), storeIdOf(publicOf(curve)), &at, shop).contains(s("changed on the way")));
     for (EVP_PKEY *k : { key, other, curve })
         EVP_PKEY_free(k);
 }
@@ -277,6 +322,7 @@ static void updates()
     QTemporaryDir dir;
     Shop shop;
     qputenv("HERMOD_EXTENSION_STORE", shop.address(s("/update")).toUtf8());
+    qputenv("HERMOD_EXTENSION_STORE_KEY", shopHash().toHex());
     const QString waiting = dir.path() + s("/waiting");
     struct Thing { EVP_PKEY *key; QString id; QString path; QString version = s("1.0"); QString skip = {}; };
     const auto manifest = [](const QString &version, const char *more = "") {
@@ -377,6 +423,23 @@ static void updates()
     bad(crxOf(a.key, zipOf({ { "../escaped", "x" } })), "doesn't belong");
     bad(crxOf(a.key, "no zip"), "damaged");
     bad(crxOf(a.key, zipOf({ { "inside/manifest.json", "{\"manifest_version\":3,\"version\":\"1.2\"}" } })), "damaged");
+    bad(crxOf(a.key, zipOf(manifest(s("1.2"))), nullptr), "isn't signed by the Chrome Web Store");
+    {
+        // Without the made-up store's key (or with one that isn't one), only
+        // the Chrome Web Store's counts.
+        for (const QByteArray &key : { QByteArray(), QByteArray("abcd") }) {
+            qputenv("HERMOD_EXTENSION_STORE_KEY", key);
+            ExtensionUpdates plain(dir.path() + s("/plain"));
+            shop.answer.clear();
+            shop.offer(a.id, s("1.2"), whole);
+            plain.setInstalled({ QVariantMap { { s("storeId"), a.id }, { s("name"), s("a") }, { s("version"), a.version }, { s("path"), a.path } } });
+            QSignalSpy spy(&plain, &ExtensionUpdates::checked);
+            plain.check();
+            CHECK((!spy.isEmpty() || spy.wait(10000)) && !spy.first().first().toBool() && plain.problem().contains(s("isn't signed by the Chrome Web Store")));
+            CHECK(plain.ready().isEmpty());
+        }
+        qputenv("HERMOD_EXTENSION_STORE_KEY", shopHash().toHex());
+    }
     // Gone from the store's shelves, and addresses that could be anybody's.
     shop.answer.clear();
     shop.offer(a.id, s("1.2"), whole);
@@ -408,6 +471,7 @@ int main(int argc, char **argv)
         std::printf("%s\n", problem.isEmpty() ? "good" : qPrintable(problem));
         return problem.isEmpty() ? 0 : 1;
     }
+    shopKey = EVP_RSA_gen(2048);
     signatures();
     unpacking();
     rights();

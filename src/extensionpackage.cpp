@@ -69,12 +69,16 @@ struct Fields
     }
 };
 
-bool signedBy(const QByteArray &publicKey, const QByteArray &signature, const QList<QByteArrayView> &parts)
+// rsa: the signature is in the field for RSA keys, so the key has to be one
+// (and an EC key in the other), as Chrome checks.
+bool signedBy(const QByteArray &publicKey, bool rsa, const QByteArray &signature, const QList<QByteArrayView> &parts)
 {
-    const auto *der = reinterpret_cast<const unsigned char *>(publicKey.constData());
+    const auto *start = reinterpret_cast<const unsigned char *>(publicKey.constData());
+    const unsigned char *der = start;
     EVP_PKEY *key = d2i_PUBKEY(nullptr, &der, publicKey.size());
     EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-    bool ok = key && ctx && EVP_DigestVerifyInit(ctx, nullptr, EVP_sha256(), nullptr, key) == 1;
+    bool ok = key && ctx && der == start + publicKey.size() && EVP_PKEY_is_a(key, rsa ? "RSA" : "EC")
+            && EVP_DigestVerifyInit(ctx, nullptr, EVP_sha256(), nullptr, key) == 1;
     for (const QByteArrayView part : parts)
         ok = ok && EVP_DigestVerifyUpdate(ctx, part.data(), size_t(part.size())) == 1;
     ok = ok && EVP_DigestVerifyFinal(ctx, reinterpret_cast<const unsigned char *>(signature.constData()), size_t(signature.size())) == 1;
@@ -102,7 +106,12 @@ QString ExtensionPackage::storeIdOf(const QByteArray &publicKey)
     return lettersOf(QCryptographicHash::hash(publicKey, QCryptographicHash::Sha256).left(16));
 }
 
-QString ExtensionPackage::verify(const QByteArray &crx, const QString &storeId, qint64 *zipStart)
+QByteArray ExtensionPackage::webStoreKey()
+{
+    return QByteArray::fromHex("61f7f2a6bfcf74cd0bc1fe2497cc9b04254c658f79f2145392867ea8366367cf");
+}
+
+QString ExtensionPackage::verify(const QByteArray &crx, const QString &storeId, qint64 *zipStart, const QByteArray &storeKey)
 {
     const QString damaged = str("The download was damaged.");
     // "Cr24", 3, the header's size, the header, the zip.
@@ -115,7 +124,7 @@ QString ExtensionPackage::verify(const QByteArray &crx, const QString &storeId, 
         return damaged;
     *zipStart = 12 + size;
 
-    struct Proof { QByteArray key, signature; };
+    struct Proof { bool rsa; QByteArray key, signature; };
     QList<Proof> proofs;
     QByteArray signedData;
     Fields header { crx.mid(12, size) };
@@ -124,7 +133,7 @@ QString ExtensionPackage::verify(const QByteArray &crx, const QString &storeId, 
         if (field == 10000) {
             signedData = value;
         } else if (field == 2 || field == 3) { // RSA and ECDSA, both with SHA-256
-            Proof proof;
+            Proof proof { field == 2, {}, {} };
             Fields inner { value };
             QByteArray part;
             while (const int which = inner.next(&part))
@@ -137,19 +146,29 @@ QString ExtensionPackage::verify(const QByteArray &crx, const QString &storeId, 
     while (const int field = inner.next(&value))
         if (field == 1)
             id = value;
-    if (!header.ok || !inner.ok || id.size() != 16)
+    // A store file has two: the extension's and the store's. Each one means
+    // reading the whole file again.
+    if (!header.ok || !inner.ok || id.size() != 16 || proofs.size() > 8)
         return damaged;
     if (lettersOf(id) != storeId)
         return str("The store sent another extension than the one asked for.");
-    const quint32 length = qToLittleEndian(quint32(signedData.size()));
+    bool maker = false, store = false;
     for (const Proof &p : std::as_const(proofs)) {
-        if (storeIdOf(p.key) == storeId)
-            return signedBy(p.key, p.signature,
-                            { QByteArrayView("CRX3 SignedData\0", 16), QByteArrayView(reinterpret_cast<const char *>(&length), 4), signedData,
-                              QByteArrayView(crx).sliced(*zipStart) })
-                    ? QString() : str("The download was changed on the way, so Hermod didn't use it.");
+        const QByteArray hash = QCryptographicHash::hash(p.key, QCryptographicHash::Sha256);
+        maker = maker || lettersOf(hash.left(16)) == storeId;
+        store = store || (!storeKey.isEmpty() && hash == storeKey);
     }
-    return str("The download isn't signed by this extension's maker, so Hermod didn't use it.");
+    if (!maker)
+        return str("The download isn't signed by this extension's maker, so Hermod didn't use it.");
+    if (!store)
+        return str("The download isn't signed by the Chrome Web Store, so Hermod didn't use it.");
+    const quint32 length = qToLittleEndian(quint32(signedData.size()));
+    const QList<QByteArrayView> parts { QByteArrayView("CRX3 SignedData\0", 16), QByteArrayView(reinterpret_cast<const char *>(&length), 4),
+                                        signedData, QByteArrayView(crx).sliced(*zipStart) };
+    for (const Proof &p : std::as_const(proofs))
+        if (!signedBy(p.key, p.rsa, p.signature, parts))
+            return str("The download was changed on the way, so Hermod didn't use it.");
+    return QString();
 }
 
 QString ExtensionPackage::unpack(const QByteArray &zip, const QString &folder)
