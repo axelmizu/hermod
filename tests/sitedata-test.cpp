@@ -137,6 +137,11 @@ int main(int argc, char **argv)
         check(SiteData::headerFor(jar, QUrl(QStringLiteral("https://example.com/a"))) == QStringLiteral("site=1"), "a host's own only for it");
     }
 
+    // A colour's folders are removed by name: only names Hermod gives them.
+    check(SiteData::isColourStorage(QStringLiteral("hermod-c-work")), "a colour's name");
+    for (const char *bad : { "hermod", "hermod-c-", "hermod-c-../x", "hermod-c-a/b", "../hermod-c-a", "hermod-c-Work", "x-hermod-c-a" })
+        check(!SiteData::isColourStorage(QString::fromUtf8(bad)), "not another folder", QString::fromUtf8(bad));
+
     // Forgetting sites when their last tab closes.
     {
         const QSet<QString> listed { QStringLiteral("example.com"), QStringLiteral("bank.example") };

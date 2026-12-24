@@ -10,6 +10,8 @@ Rectangle {
     property string text
     property string icon
     property string shortcut
+    // The icon's colour (a tab colour's), if not the usual.
+    property color tint: "transparent"
     signal triggered()
 
     implicitHeight: 32
@@ -42,7 +44,7 @@ Rectangle {
                 anchors.centerIn: parent
                 name: row.icon
                 size: 15
-                color: Theme.subtext
+                color: row.tint.a > 0 ? row.tint : Theme.subtext
             }
         }
         Text {

@@ -19,6 +19,14 @@ Item {
     property bool pinned: false
     // The tab group it's in (an id in BrowserWindow.groups), or 0.
     property int group: 0
+    // Its colour (Main.containers; its profile is that colour's), "" none.
+    property string container: ""
+    readonly property var containerInfo: browser && container !== "" ? browser.app.containerOf(container) : null
+    // Made for a page's pop-up (it stays in the colour it's opened in).
+    property bool popup: false
+    // Whether it has shown a page (a tab that hasn't goes when its page moves
+    // to a colour: BrowserWindow.reopenInContainer).
+    property bool everLoaded: false
 
     readonly property string url: web.url.toString()
     readonly property bool isNewTab: url === ""
@@ -58,6 +66,7 @@ Item {
     onTitleChanged: sessionChanged()
     onPinnedChanged: sessionChanged()
     onGroupChanged: sessionChanged()
+    onContainerChanged: sessionChanged()
 
     // ---- dark mode for websites, only where the user chose it
     // (Prefs.values.darkWebsites, Store.isDark): Chromium darkens the page.
@@ -988,6 +997,7 @@ Item {
                 tab.ensureCosmetics()
                 tab.updateHidden()
                 tab.browser.app.siteOpened(tab)
+                tab.everLoaded = true
                 readerCheck.restart()
                 thumbnailSoon.restart()
                 if (tab.readerWanted) {
@@ -1036,6 +1046,16 @@ Item {
                     if (Backend.debugConsole())
                         console.log("[links] redirect", u, "->", clean)
                     Qt.callLater(() => { web.url = clean })
+                    return
+                }
+            }
+            // A site that always opens in a colour, opened in a tab without
+            // one: in a tab of its colour instead.
+            if (request.isMainFrame && tab.container === "" && !tab.popup && !tab.isPrivate && !tab.browser.siteApp && /^https?:/i.test(u)) {
+                const c = tab.browser.app.containerForHost(Backend.host(u))
+                if (c !== "") {
+                    request.reject()
+                    Qt.callLater(() => tab.browser.reopenInContainer(tab, c, u, false))
                     return
                 }
             }

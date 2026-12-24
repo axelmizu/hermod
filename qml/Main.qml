@@ -139,6 +139,128 @@ QtObject {
             sites.push(site)
         Prefs.values.keepLinksSites = sites.sort().join(",")
     }
+    // ---- tabs in colours: the tabs of a colour have logins and site data of
+    // their own (a profile each, made when it's first needed, with its data
+    // in QtWebEngine/hermod-c-<id>), beside the others in any window. A link's
+    // tab has the colour of the tab it's from. Prefs.containers: [{ id, name,
+    // color }]; Prefs.containerSites: { site: id }, sites that always open in
+    // a colour (when they're opened in a tab without one).
+    readonly property var containers: {
+        let list = []
+        try {
+            list = JSON.parse(Prefs.values.containers || "[]")
+        } catch (e) {}
+        return Array.isArray(list) ? list.filter(c => c && /^[a-z0-9]{1,24}$/.test(c.id) && typeof c.name === "string") : []
+    }
+    function containerOf(id) { return id ? containers.find(c => c.id === id) || null : null }
+    function saveContainers(list) {
+        Prefs.values.containers = JSON.stringify(list.map(c => ({ id: c.id, name: c.name, color: c.color })))
+    }
+    function addContainer(name, color) {
+        const n = name.trim().substring(0, 40)
+        if (n === "")
+            return ""
+        const gone = Store.goneContainers()
+        let id = ""
+        while (id.length < 6 || containerOf(id) || gone.indexOf("hermod-c-" + id) >= 0)
+            id = Math.random().toString(36).substring(2, 10)
+        saveContainers(containers.concat([{ id: id, name: n, color: Theme.groupColors[color] ? color : "blue" }]))
+        return id
+    }
+    function changeContainer(id, name, color) {
+        saveContainers(containers.map(c => c.id !== id ? c : { id: c.id, name: name.trim() !== "" ? name.trim().substring(0, 40) : c.name,
+                                                                color: Theme.groupColors[color] ? color : c.color }))
+    }
+    readonly property var containerSites: {
+        let o = {}
+        try {
+            o = JSON.parse(Prefs.values.containerSites || "{}")
+        } catch (e) {}
+        return o && typeof o === "object" && !Array.isArray(o) ? o : {}
+    }
+    function containerForHost(host) {
+        const id = containerSites[SiteData.siteOf(host)]
+        return id && containerOf(id) ? id : ""
+    }
+    function setContainerForHost(host, id) {
+        const site = SiteData.siteOf(host)
+        if (site === "")
+            return
+        const o = Object.assign({}, containerSites)
+        if (id && containerOf(id))
+            o[site] = id
+        else
+            delete o[site]
+        Prefs.values.containerSites = JSON.stringify(o)
+    }
+    property var containerProfiles: ({})    // id: { prototype, profile }
+    property Component containerPrototypeComponent: Component {
+        WebEngineProfilePrototype {
+            httpCacheType: WebEngineProfile.DiskHttpCache
+            persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
+            persistentPermissionsPolicy: WebEngineProfile.PersistentPermissionsPolicy.StoreOnDisk
+        }
+    }
+    function containerProfile(id) {
+        if (!containerOf(id))
+            return persistentProfile
+        const known = containerProfiles[id]
+        if (known)
+            return known.profile
+        const prototype = containerPrototypeComponent.createObject(app, { storageName: "hermod-c-" + id })
+        const profile = setUpProfile(prototype.instance())
+        AdBlock.attach(profile)
+        containerProfiles[id] = { prototype: prototype, profile: profile }
+        if (Backend.debugConsole())
+            console.log("[colours] made the profile of", id, "in", profile.persistentStoragePath)
+        return profile
+    }
+    // The profiles in use, but private ones.
+    function liveProfiles() {
+        return [persistentProfile].concat(Object.keys(containerProfiles).map(id => containerProfiles[id].profile))
+    }
+    // Its tabs close and its logins and site data go: its cookies and cache
+    // now, and the rest of what it keeps on disk at the next start (till then
+    // its profile stays, as pages closing still use it).
+    property var goneContainerProfiles: []
+    function deleteContainer(id) {
+        if (!containerOf(id))
+            return
+        const key = "hermod-c-" + id
+        Store.setGoneContainers(Store.goneContainers().filter(x => x !== key).concat([key]))
+        for (const w of windows.slice())
+            for (const t of w.tabs.filter(t => t.container === id))
+                w.closeTab(t, true)
+        const entry = containerProfiles[id]
+        if (entry) {
+            SiteData.clearCookiesSince(entry.profile, 0)
+            entry.profile.clearHttpCache()
+            goneContainerProfiles = goneContainerProfiles.concat([entry])
+            delete containerProfiles[id]
+        }
+        const sites = Object.assign({}, containerSites)
+        for (const s of Object.keys(sites))
+            if (sites[s] === id)
+                delete sites[s]
+        Prefs.values.containerSites = JSON.stringify(sites)
+        delete forgetState.visited[key]
+        delete forgetState.wipe[key]
+        saveForgetState()
+        saveContainers(containers.filter(c => c.id !== id))
+        if (Backend.debugConsole())
+            console.log("[colours] deleted", id)
+    }
+    function removeGoneContainers() {
+        const gone = Store.goneContainers()
+        for (const key of gone) {
+            const ok = SiteData.removeStorage(persistentProfile, key)
+            if (Backend.debugConsole())
+                console.log("[colours] removed what", key, "kept:", ok ? "done" : "couldn't")
+        }
+        if (gone.length > 0)
+            Store.setGoneContainers([])
+    }
+
     // ---- forgetting sites when their last tab closes (Prefs.forgetSites).
     // Their cookies go (SiteData.forgetSites), and what the origins of the
     // site that were opened stored on this computer (local storage,
@@ -196,7 +318,10 @@ QtObject {
         function onForgetKeptChanged() { app.forgetFull = ({}) }
     }
     function profileForKey(key) {
-        return persistentProfile && persistentProfile.storageName === key ? persistentProfile : null
+        if (persistentProfile && persistentProfile.storageName === key)
+            return persistentProfile
+        const m = /^hermod-c-([a-z0-9]+)$/.exec(key)
+        return m && containerOf(m[1]) ? containerProfile(m[1]) : null
     }
     // The sites the tabs of profile show (a sleeping tab's too).
     function openSites(profile) {
@@ -311,6 +436,10 @@ QtObject {
         for (const key of Object.keys(forgetState.wipe)) {
             const list = forgetState.wipe[key]
             const profile = profileForKey(key)
+            if (list && list.length > 0 && !profile) {
+                delete forgetState.wipe[key]   // a colour deleted since
+                saveForgetState()
+            }
             if (!list || list.length === 0 || !profile)
                 continue
             const view = forgetterComponent.createObject(forgetterHost.contentItem, { profile: profile })
@@ -1333,7 +1462,7 @@ QtObject {
         const splits = {}      // the split views' saved ids: their two tabs
         let active = null
         for (const s of ordered) {
-            const t = w.newTab(s.url, true)
+            const t = w.newTab(s.url, true, false, false, s.container || "")
             if (s.pinned)
                 w.pinTab(t, true)
             else if (s.group)
@@ -1376,7 +1505,8 @@ QtObject {
     property Connections quitConnections: Connections {
         target: Qt.application
         function onAboutToQuit() {
-            app.forgetLeftSites(app.persistentProfile, true)
+            for (const p of app.liveProfiles())
+                app.forgetLeftSites(p, true)
             app.keepUnfinishedDownloads()
             if (!app.quitting)
                 app.saveSessionNow()
@@ -1883,19 +2013,29 @@ QtObject {
         if (what.history) {
             done.push(several(Store.clearHistory(since), "page", "pages"))
             for (const w of windows)
-                w.closedTabs = since > 0 ? w.closedTabs.filter(url => Store.inHistory(url)) : []
+                w.closedTabs = since > 0 ? w.closedTabs.filter(e => Store.inHistory(e.url)) : []
         }
         if (what.downloads)
             done.push(several(clearFinishedDownloads(since), "download", "downloads"))
+        // The colours' too.
+        const profiles = [persistentProfile].concat(containers.map(c => containerProfile(c.id)))
         if (what.cookies) {
-            const count = SiteData.clearCookiesSince(persistentProfile, since)
+            let count = 0
+            for (const p of profiles) {
+                const n = SiteData.clearCookiesSince(p, since)
+                if (n < 0)
+                    count = -1
+                else if (count >= 0)
+                    count += n
+            }
             if (count >= 0)
                 done.push(several(count, "cookie", "cookies"))
             else
-                trouble = " Hermod couldn't tell which cookies are that new, so it left them all. Choose Everything to clear them."
+                trouble = " Hermod couldn't tell which cookies are that new, so it left some. Choose Everything to clear them."
         }
         if (what.cache) {
-            persistentProfile.clearHttpCache()
+            for (const p of profiles)
+                p.clearHttpCache()
             done.push("the cached files")
         }
         const last = done.pop()
@@ -1988,10 +2128,15 @@ QtObject {
         persistentProfile = setUpProfile(persistentPrototype.instance())
         AdBlock.attach(persistentProfile)
         setUpExtensions()
+        removeGoneContainers()
         loadForgetState()
         startAfterWipes = true
         startWait.start()
         forgetLeftSites(persistentProfile, true)
+        // The colours' sites too (their profiles are made for it).
+        if (Prefs.values.forgetSites !== "off")
+            for (const c of containers)
+                forgetLeftSites(containerProfile(c.id), true)
     }
     function startWindows() {
         if (!startAfterWipes)

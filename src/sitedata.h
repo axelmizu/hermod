@@ -43,6 +43,11 @@ public:
     // made since.
     Q_INVOKABLE QStringList forgetSites(QObject *profile, const QString &mode, const QStringList &listed,
                                         const QStringList &openSites, bool everything);
+    // Removes what a profile named storageName (a colour's, hermod-c-...)
+    // keeps on disk: its folders beside those of profile (Hermod's own). Only
+    // while no profile of that name is in use, so at the start.
+    Q_INVOKABLE bool removeStorage(QObject *profile, const QString &storageName);
+    static bool isColourStorage(const QString &storageName);
     // A cookie and when it was made, ms since 1970.
     struct Made { QNetworkCookie cookie; qint64 time; };
     // The header for `url` from these cookies, by domain, path and https.

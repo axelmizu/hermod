@@ -75,6 +75,7 @@
         <file>qml/Welcome.qml</file>
         <file>qml/ShareBar.qml</file>
         <file>qml/HideBar.qml</file>
+        <file>qml/ColoursView.qml</file>
         <file>qml/ShareStrip.qml</file>
         <file>qml/GnaView.qml</file>
         <file>qml/PasswordsView.qml</file>

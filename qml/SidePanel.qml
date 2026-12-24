@@ -19,6 +19,7 @@ Rectangle {
         "cleardata": "Clear browsing data", "shortcuts": "Search shortcuts",
         "passwords": "Passwords",
         "profiles": "Profiles",
+        "colours": "Tabs in colours",
         "siteapps": "Site apps",
         "sync": "Sync",
         "report": "Report a problem",
@@ -155,6 +156,7 @@ Rectangle {
                            : panel.shownPage === "shortcuts" ? shortcutsView
                            : panel.shownPage === "passwords" ? passwordsView
                            : panel.shownPage === "profiles" ? profilesView
+                           : panel.shownPage === "colours" ? coloursView
                            : panel.shownPage === "siteapps" ? siteAppsView
                            : panel.shownPage === "sync" ? syncView
                            : panel.shownPage === "gna" ? gnaView
@@ -177,6 +179,7 @@ Rectangle {
     Component { id: shortcutsView; ShortcutsView { browser: panel.browser } }
     Component { id: passwordsView; PasswordsView { browser: panel.browser } }
     Component { id: profilesView; ProfilesView { browser: panel.browser } }
+    Component { id: coloursView; ColoursView { browser: panel.browser } }
     Component { id: siteAppsView; SiteAppsView { browser: panel.browser } }
     Component { id: syncView; SyncView { browser: panel.browser } }
     Component { id: gnaView; GnaView { browser: panel.browser } }

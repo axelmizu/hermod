@@ -101,6 +101,10 @@ QtObject {
         property string forgetSites: "off"
         property string forgetChosen: ""
         property string forgetKept: ""
+        // Tabs in colours (Main.containers): [{ id, name, color }] as JSON,
+        // and the sites that always open in one, { site: id }.
+        property string containers: '[{"id":"personal","name":"Personal","color":"blue"},{"id":"work","name":"Work","color":"amber"}]'
+        property string containerSites: "{}"
         // Ids of the extensions switched on, comma-separated. Qt loads every
         // installed extension switched off, so Hermod switches these on.
         property string enabledExtensions: ""

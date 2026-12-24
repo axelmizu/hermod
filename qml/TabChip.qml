@@ -56,6 +56,7 @@ Rectangle {
     activeFocusOnTab: current
     Accessible.role: Accessible.PageTab
     Accessible.name: !tab ? "" : (tab.isNewTab ? "New tab" : tab.title || Backend.displayUrl(tab.url))
+                                 + (tab.containerInfo ? ", " + tab.containerInfo.name + " tab" : "")
                      + (pinned ? ", pinned" : "") + (tab.asleep ? ", sleeping" : "")
                      + (tab.sharing ? ", sharing your screen" : "") + (tab.muted ? ", muted" : view && view.recentlyAudible ? ", playing sound" : "")
     Accessible.selected: current
@@ -86,6 +87,17 @@ Rectangle {
     Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
     readonly property bool grouped: groupColor.a > 0
+    // Its colour (Main.containers): a line along the top, or down the right
+    // in the sidebar.
+    Rectangle {
+        visible: !!chip.tab && !!chip.tab.containerInfo
+        x: chip.vertical ? parent.width - 5 : 6
+        y: chip.vertical ? 6 : 1
+        width: chip.vertical ? 3 : parent.width - 12
+        height: chip.vertical ? parent.height - 12 : 3
+        radius: 1.5
+        color: Theme.groupColor(chip.tab && chip.tab.containerInfo ? chip.tab.containerInfo.color : "")
+    }
     Rectangle {
         visible: chip.grouped
         x: chip.vertical ? 3 : 8

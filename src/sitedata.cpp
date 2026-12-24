@@ -4,7 +4,10 @@
 #include <QTimeZone>
 
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
 #include <QHostAddress>
 #include <QProcess>
 #include <QSqlDatabase>
@@ -191,6 +194,29 @@ int SiteData::clearCookiesSince(QObject *object, double since)
         }
     }
     return count;
+}
+
+bool SiteData::isColourStorage(const QString &storageName)
+{
+    static const QRegularExpression valid(QStringLiteral("^hermod-c-[a-z0-9]{1,24}$"));
+    return valid.match(storageName).hasMatch();
+}
+
+bool SiteData::removeStorage(QObject *object, const QString &storageName)
+{
+    auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);
+    if (!profile || profile->isOffTheRecord() || !isColourStorage(storageName))
+        return false;
+    bool ok = true;
+    for (const QString &own : { profile->persistentStoragePath(), profile->cachePath() }) {
+        QDir dir(own);
+        if (own.isEmpty() || !dir.cdUp())
+            continue;
+        const QString path = dir.filePath(storageName);
+        if (QFileInfo(path).isDir() && !QFileInfo(path).isSymLink())
+            ok = QDir(path).removeRecursively() && ok;
+    }
+    return ok;
 }
 
 bool SiteData::forgets(const QString &mode, const QSet<QString> &listed, const QString &site)

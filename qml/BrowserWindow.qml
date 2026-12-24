@@ -74,11 +74,17 @@ Window {
 
     // ---- tabs
 
-    function newTab(url, background, afterCurrent, forRequest) {
+    // container: the tab's colour (Main.containers), "" none; left out, a
+    // link's tab (afterCurrent) has the colour of the tab it's from.
+    function newTab(url, background, afterCurrent, forRequest, container) {
         // A site app has one page; others open in a normal window.
         if (siteApp && tabs.length > 0)
             return app.tabInBrowser(url || "", background, forRequest)
-        const t = tabComponent.createObject(content, { browser: win, profile: win.profile, initialUrl: url || "" })
+        let c = container !== undefined ? container : afterCurrent && currentTab ? currentTab.container : ""
+        if (privateMode || siteApp || !app.containerOf(c))
+            c = ""
+        const t = tabComponent.createObject(content, { browser: win, profile: c !== "" ? app.containerProfile(c) : win.profile, container: c,
+                                                       popup: !!forRequest, initialUrl: url || "" })
         const list = tabs.slice()
         // Never among the pinned tabs.
         let pos = Math.max(pinnedCount, afterCurrent && currentTab ? list.indexOf(currentTab) + 1 : list.length)
@@ -257,13 +263,14 @@ Window {
              : tabBeside(tabs.filter(x => x !== t), tabs.indexOf(t))
     }
 
-    function closeTab(t) {
+    // quietly: not among the tabs closed lately (one that moved).
+    function closeTab(t, quietly) {
         const i = tabs.indexOf(t)
         if (i < 0)
             return
         const beside = leavePair(t)
-        if (!t.isNewTab && !privateMode)
-            closedTabs = closedTabs.concat([t.url]).slice(-25)
+        if (!t.isNewTab && !privateMode && !quietly)
+            closedTabs = closedTabs.concat([{ url: t.url, container: t.container }]).slice(-25)
         app.pipTabGone(t)
         app.shareLeft(t, true)
         t.refuseShare()
@@ -341,6 +348,13 @@ Window {
         else
             items.push({ text: "Split view with a new tab", icon: "split", action: () => win.toggleSplit() })
         items.push({ text: "Move to a new window", icon: "window", enabled: tabs.length > 1, action: () => win.app.moveTabToNewWindow(t, win) })
+        if (!siteApp && !privateMode && !t.isNewTab) {
+            for (const c of app.containers.filter(c => c.id !== t.container))
+                items.push({ text: "Reopen as a " + c.name + " tab", icon: "user", tint: Theme.groupColor(c.color),
+                             action: () => win.reopenInContainer(t, c.id, "", true) })
+            if (t.container !== "")
+                items.push({ text: "Reopen without a colour", icon: "user", action: () => win.reopenInContainer(t, "", "", true) })
+        }
         if (!siteApp) {
             items.push({ text: "Duplicate tab", icon: "copy", enabled: !t.isNewTab, action: () => win.duplicateTab(t) })
             items.push({ text: "Bookmark all tabs…", icon: "star", enabled: tabs.some(x => !x.isNewTab), action: () => win.bookmarkAllTabs() })
@@ -350,6 +364,18 @@ Window {
         showMenu(x, y, items)
     }
     function showTabSearch() { tabSearch.show() }
+    // New tabs in the colours (the + button's right click, the main menu).
+    function showNewTabMenu(x, y) {
+        const items = [{ text: "New tab", icon: "plus", action: () => win.newTab("") }]
+        if (!privateMode && !siteApp) {
+            for (const c of app.containers)
+                items.push({ text: "New " + c.name + " tab", icon: "user", tint: Theme.groupColor(c.color),
+                             action: () => win.newTab("", false, false, false, c.id) })
+            items.push({ separator: true },
+                       { text: "Tabs in colours…", icon: "sliders", action: () => win.togglePanel("colours") })
+        }
+        showMenu(x, y, items)
+    }
 
     // The same page again, beside it. A pinned tab's copy is pinned too; a
     // grouped one's joins the group. Without its back and forward history:
@@ -360,7 +386,7 @@ Window {
             return null
         if (t.isNewTab)
             return newTab("")
-        const d = tabComponent.createObject(content, { browser: win, profile: win.profile, initialUrl: t.url.toString() })
+        const d = tabComponent.createObject(content, { browser: win, profile: t.profile, container: t.container, initialUrl: t.url.toString() })
         d.pinned = t.pinned
         d.group = t.pinned ? 0 : t.group
         d.muted = t.muted
@@ -422,7 +448,7 @@ Window {
         if (!t || t.isNewTab)
             return
         const host = Backend.host(t.url)
-        const cookies = SiteData.clearCookies(profile, host)
+        const cookies = SiteData.clearCookies(t.profile, host)
         t.view.runJavaScript("(async () => {"
             + " try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}"
             + " try { if (indexedDB.databases) for (const d of await indexedDB.databases()) indexedDB.deleteDatabase(d.name); } catch (e) {}"
@@ -650,9 +676,31 @@ Window {
     function reopenClosedTab() {
         if (closedTabs.length === 0)
             return
-        const url = closedTabs[closedTabs.length - 1]
+        const e = closedTabs[closedTabs.length - 1]
         closedTabs = closedTabs.slice(0, -1)
-        newTab(url)
+        newTab(e.url, false, false, false, e.container)
+    }
+    // The page of tab t (or url) in a tab of colour c ("" none), in its
+    // place. A tab that hasn't shown a page closes; one that has stays,
+    // unless replace.
+    function reopenInContainer(t, c, url, replace) {
+        if (tabs.indexOf(t) < 0 || privateMode || siteApp)
+            return null
+        const n = newTab(url || t.url, false, false, false, c)
+        n.group = t.pinned ? 0 : t.group
+        n.muted = t.muted
+        const list = tabs.filter(x => x !== n)
+        let pos = list.indexOf(t) + 1
+        if (pos < list.length && list[pos].partner === t)
+            pos++
+        list.splice(Math.max(pos, pinnedCount), 0, n)
+        tabs = list
+        if (Backend.debugConsole())
+            console.log("[colours] opened", url || t.url, "in", c || "no colour", replace || !t.everLoaded ? "instead of its tab" : "beside its tab")
+        if (replace || !t.everLoaded)
+            closeTab(t, true)
+        activate(n)
+        return n
     }
     function selectTab(i) {
         if (i >= 0 && i < shownTabs.length)
@@ -664,7 +712,7 @@ Window {
             activate(list[(list.indexOf(currentTab) + step + list.length) % list.length])
     }
     function sessionTabs() {
-        return tabs.filter(t => !t.isNewTab).map(t => ({ url: t.url, title: t.title, pinned: t.pinned, active: t === currentTab,
+        return tabs.filter(t => !t.isNewTab).map(t => ({ url: t.url, title: t.title, pinned: t.pinned, active: t === currentTab, container: t.container,
                                                          group: groups.find(g => g.id === t.group) || null,
                                                          split: t.partner && !t.partner.isNewTab
                                                              ? { id: tabs.indexOf(t.onRight ? t.partner : t), right: t.onRight, share: t.share } : null }))
@@ -701,7 +749,8 @@ Window {
             request.openIn(app.siteAppWindow(siteApp, "", true).view)
             return
         }
-        const t = newTab("", request.destination === WebEngineNewWindowRequest.InNewBackgroundTab, true, true)
+        // In the same colour, its pop-up shares its logins.
+        const t = newTab("", request.destination === WebEngineNewWindowRequest.InNewBackgroundTab, true, true, fromTab.container)
         request.openIn(t.view)
     }
     // Is that address on the site app's own site?
@@ -1122,8 +1171,13 @@ Window {
                 items.push({ text: tab.partner ? "Open link on the other side" : "Open link beside this page", icon: "split", action: () => openBeside(link) })
             items.push(
                        { text: "Open link in new window", icon: "window", action: () => app.newWindow([link], false) },
-                       { text: "Open link in private window", icon: "private", action: () => app.newWindow([link], true) },
-                       { text: "Copy link address", icon: "copy", action: () => copyLink(link, v) })
+                       { text: "Open link in private window", icon: "private", action: () => app.newWindow([link], true) })
+            // In a tab of a colour, with that colour's logins.
+            if (!siteApp && !privateMode && /^https?:/i.test(link))
+                for (const c of app.containers.filter(c => c.id !== tab.container))
+                    items.push({ text: "Open link in a " + c.name + " tab", icon: "user", tint: Theme.groupColor(c.color),
+                                 action: () => newTab(link, true, true, false, c.id) })
+            items.push({ text: "Copy link address", icon: "copy", action: () => copyLink(link, v) })
             if (hasPhone && /^https?:/i.test(link))
                 items.push({ text: "Send link to phone", icon: "phone", action: () => sendToPhone(AdBlock.cleanLink(link)) })
             items.push(
@@ -1302,9 +1356,12 @@ Window {
                         }
                     }
                     IconButton {
+                        id: plusButton
                         icon: "plus"
                         tip: KeyMap.tip("New tab", "newTab")
                         onClicked: win.newTab("")
+                        // A right click: a new tab in a colour.
+                        onMenuRequested: function (x, y) { win.showNewTabMenu(x, y) }
                     }
                     IconButton {
                         icon: "search"
@@ -2196,6 +2253,18 @@ Window {
             Backend.typeForTest(target, step.argument.replace(/\\n/g, "\n"))
         } else if (action === "key") {
             Backend.keyForTest(target, step.argument)
+        } else if (action === "colourTab") {
+            // colourTab:<colour id>,<address>: a tab of that colour.
+            const p = step.argument.split(",")
+            target.newTab(p.slice(1).join(","), false, false, false, p[0])
+        } else if (action === "colourSite") {
+            // colourSite:<site>,<colour id or nothing>
+            const p = step.argument.split(",")
+            app.setContainerForHost(p[0], p[1] || "")
+        } else if (action === "deleteColour") {
+            app.deleteContainer(step.argument)
+        } else if (action === "newColour") {
+            console.log("[test] new colour:", app.addContainer(step.argument, "green"))
         } else if (action === "closeCurrent") {
             if (target.currentTab)
                 target.closeTab(target.currentTab)
@@ -2305,6 +2374,13 @@ Window {
             const p = step.argument.split(",")
             const login = Passwords.all().find(l => l.site === p[0] && l.username === p[1])
             console.log("[test]", step.argument, login !== undefined && Passwords.password(login.id) === p[2])
+        } else if (action === "fillLogin") {
+            // The first login saved for the page, filled in as when it's picked.
+            const first = Passwords.loginsFor(target.currentTab.url)[0]
+            if (first)
+                target.currentTab.fillLogin(first.id)
+            else
+                console.log("[test] no login for", target.currentTab.url)
         } else if (action === "removeLogin") {
             Passwords.all().filter(l => l.site === step.argument).forEach(l => Passwords.remove(l.id))
         } else if (action === "extensions") {
@@ -2365,7 +2441,7 @@ Window {
                     const at = t.mapToItem(null, 0, 0)
                     return (t === w.currentTab ? "*" : "") + name(t) + (t.visible ? " " + at.x + "," + at.y + " " + t.width + "x" + t.height : " hidden")
                         + (t.partner ? (t.onRight ? " right" : " left") + " of " + name(t.partner) + " " + t.share.toFixed(2) : "")
-                        + (t.group ? " {" + t.group + "}" : "") + (t.view.activeFocus ? " keys" : "")
+                        + (t.group ? " {" + t.group + "}" : "") + (t.container ? " [" + t.container + "]" : "") + (t.view.activeFocus ? " keys" : "")
                 }).join(" | "))
         } else if (action === "pressInPage") {
             // pressInPage:<CSS selector>: a real click on that part of the page.

@@ -62,6 +62,7 @@ ToggleRow 1.0 ToggleRow.qml
 Welcome 1.0 Welcome.qml
 ShareBar 1.0 ShareBar.qml
 HideBar 1.0 HideBar.qml
+ColoursView 1.0 ColoursView.qml
 ShareStrip 1.0 ShareStrip.qml
 GnaView 1.0 GnaView.qml
 PasswordsView 1.0 PasswordsView.qml

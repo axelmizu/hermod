@@ -176,6 +176,39 @@ Rectangle {
             Keys.onUpPressed: if (popup.opened) bar.highlighted = Math.max(bar.highlighted - 1, -1)
         }
 
+        // The tab's colour, whose logins it has; a click: another one.
+        Rectangle {
+            id: colourPill
+            readonly property var info: bar.tab ? bar.tab.containerInfo : null
+            readonly property color tint: Theme.groupColor(info ? info.color : "")
+            visible: !!info
+            implicitHeight: 22
+            implicitWidth: Math.min(colourText.implicitWidth, 120) + 16
+            radius: 11
+            color: Theme.alpha(tint, colourArea.containsMouse ? 0.32 : 0.22)
+            Text {
+                id: colourText
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, 120)
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: colourPill.info ? colourPill.info.name : ""
+                color: colourPill.tint
+                font.pixelSize: Theme.px(11)
+                font.weight: Font.DemiBold
+            }
+            Pressable {
+                id: colourArea
+                name: colourText.text + " tab, with logins of its own"
+                description: "Reopen it in another colour"
+                onActivated: {
+                    const at = colourPill.mapToItem(null, 0, colourPill.height + 4)
+                    bar.browser.showTabMenu(bar.tab, at.x, at.y)
+                }
+            }
+            Tip { text: "A " + colourText.text + " tab: its logins are its own"; shown: colourArea.containsMouse }
+        }
+
         Rectangle {
             visible: bar.tab ? Math.abs(bar.tab.view.zoomFactor - 1) > 0.01 : false
             implicitHeight: 24
@@ -493,6 +526,75 @@ Rectangle {
                     name: "Forget " + forgetRow.site + " when I close it"
                     checked: forgetRow.on
                     onToggled: bar.browser.app.setForgetsSite(Backend.host(bar.url), !forgetRow.on)
+                }
+            }
+            // Sites that always open in a colour (Main.containerSites).
+            ColumnLayout {
+                id: colourChoice
+                readonly property string site: SiteData.siteOf(Backend.host(bar.url))
+                readonly property string chosen: {
+                    Prefs.values.containerSites
+                    return bar.browser ? bar.browser.app.containerForHost(Backend.host(bar.url)) : ""
+                }
+                visible: parent.isWeb && bar.tab && !bar.tab.isPrivate && !bar.browser.siteApp && site !== ""
+                         && bar.browser.app.containers.length > 0
+                Layout.fillWidth: true
+                spacing: 6
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: "Always open " + colourChoice.site + " in"
+                    color: Theme.text
+                    font.pixelSize: Theme.px(13)
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: [{ id: "", name: "Any tab", color: "" }].concat(bar.browser ? bar.browser.app.containers : [])
+                        delegate: Rectangle {
+                            id: colourOption
+                            required property var modelData
+                            readonly property bool chosen: colourChoice.chosen === modelData.id
+                            readonly property color tint: modelData.id === "" ? Theme.subtext : Theme.groupColor(modelData.color)
+                            width: optionText.implicitWidth + 18
+                            height: 26
+                            radius: 13
+                            color: chosen ? Theme.alpha(tint, 0.28) : optionArea.containsMouse ? Theme.alpha(Theme.text, 0.08) : "transparent"
+                            border.width: 1
+                            border.color: chosen ? tint : Theme.alpha(Theme.border, 0.9)
+                            Text {
+                                id: optionText
+                                anchors.centerIn: parent
+                                textFormat: Text.PlainText
+                                text: colourOption.modelData.name
+                                color: colourOption.chosen ? colourOption.tint : Theme.text
+                                font.pixelSize: Theme.px(12)
+                            }
+                            Pressable {
+                                id: optionArea
+                                role: Accessible.RadioButton
+                                checkable: true
+                                checked: colourOption.chosen
+                                name: colourOption.modelData.id === "" ? "Any tab" : colourOption.modelData.name + " tabs"
+                                onActivated: {
+                                    const app = bar.browser.app
+                                    app.setContainerForHost(bar.url, colourOption.modelData.id)
+                                    // This tab too, if it isn't in that colour.
+                                    if (colourOption.modelData.id !== "" && bar.tab.container !== colourOption.modelData.id)
+                                        bar.browser.reopenInContainer(bar.tab, colourOption.modelData.id, "", true)
+                                }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: colourChoice.chosen === "" ? "Opened in a tab without a colour, it stays there."
+                          : "Opened in a tab without a colour, it moves to a " + (bar.browser.app.containerOf(colourChoice.chosen) || { name: "" }).name + " tab, with that colour's logins."
+                    color: Theme.subtext
+                    font.pixelSize: Theme.px(11)
                 }
             }
             Btn {

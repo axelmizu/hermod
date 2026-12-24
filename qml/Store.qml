@@ -40,6 +40,9 @@ QtObject {
             // Since 0.2.5: its side of a split view, { id, right, share } as JSON.
             if (columns.indexOf("split") < 0)
                 tx.executeSql("ALTER TABLE session ADD COLUMN split TEXT DEFAULT ''")
+            // Since 0.3.8: its colour (Main.containers), or ''.
+            if (columns.indexOf("container") < 0)
+                tx.executeSql("ALTER TABLE session ADD COLUMN container TEXT DEFAULT ''")
             tx.executeSql("CREATE TABLE IF NOT EXISTS zoom (host TEXT PRIMARY KEY, factor REAL)")
             // Since 0.1.6: bookmarks are in folders (0: the top, shown on the
             // bookmarks bar), in the order of pos (folders and bookmarks of
@@ -205,6 +208,16 @@ QtObject {
     // Forgetting sites (Main.forgetLeftSites): what's still to be cleared, as JSON.
     function forgetState() { return _state("forget") }
     function setForgetState(json) { _setState("forget", json) }
+    // Colours deleted (Main.deleteContainer) whose data goes at the next start.
+    function goneContainers() {
+        try {
+            const list = JSON.parse(_state("goneContainers") || "[]")
+            return Array.isArray(list) ? list : []
+        } catch (e) {
+            return []
+        }
+    }
+    function setGoneContainers(list) { _setState("goneContainers", JSON.stringify(list)) }
     // The welcome (Welcome.qml): "" on a profile that's never been started,
     // the step it was left at, or "done". Called before startRun.
     function welcomeStep() {
@@ -650,9 +663,9 @@ QtObject {
             let pos = 0
             windows.forEach(function (tabs, win) {
                 for (const t of tabs)
-                    tx.executeSql("INSERT INTO session (pos, url, title, win, pinned, active, tabgroup, split) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    tx.executeSql("INSERT INTO session (pos, url, title, win, pinned, active, tabgroup, split, container) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                   [pos++, t.url, t.title, win, t.pinned ? 1 : 0, t.active ? 1 : 0, t.group ? JSON.stringify(t.group) : "",
-                                   t.split ? JSON.stringify(t.split) : ""])
+                                   t.split ? JSON.stringify(t.split) : "", t.container || ""])
             })
         })
     }
@@ -666,12 +679,12 @@ QtObject {
             }
         }
         db().readTransaction(function (tx) {
-            for (const r of _rows(tx.executeSql("SELECT url, title, win, pinned, active, tabgroup, split FROM session ORDER BY pos"))) {
+            for (const r of _rows(tx.executeSql("SELECT url, title, win, pinned, active, tabgroup, split, container FROM session ORDER BY pos"))) {
                 const win = Number(r.win) || 0
                 while (windows.length <= win)
                     windows.push([])
                 windows[win].push({ url: r.url, title: r.title, pinned: Number(r.pinned) === 1, active: Number(r.active) === 1,
-                                    group: parsed(r.tabgroup), split: parsed(r.split) })
+                                    group: parsed(r.tabgroup), split: parsed(r.split), container: r.container || "" })
             }
         })
         return windows.filter(tabs => tabs.length > 0)

@@ -18,6 +18,8 @@ Rectangle {
     property color iconColor: Theme.text
     readonly property alias hovered: area.containsMouse
     signal clicked()
+    // A right click (or the context menu key), at a point in the window.
+    signal menuRequested(real x, real y)
 
     implicitWidth: 32
     implicitHeight: 32
@@ -39,6 +41,10 @@ Rectangle {
     Keys.onSpacePressed: if (enabled) clicked()
     Keys.onReturnPressed: if (enabled) clicked()
     Keys.onEnterPressed: if (enabled) clicked()
+    Keys.onMenuPressed: {
+        const at = mapToItem(null, width / 2, height)
+        menuRequested(at.x, at.y)
+    }
 
     Icon {
         anchors.centerIn: parent
@@ -52,7 +58,15 @@ Rectangle {
         id: area
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: btn.clicked()
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: function (mouse) {
+            if (mouse.button === Qt.RightButton) {
+                const at = mapToItem(null, mouse.x, mouse.y)
+                btn.menuRequested(at.x, at.y)
+            } else {
+                btn.clicked()
+            }
+        }
     }
 
     Tip {
