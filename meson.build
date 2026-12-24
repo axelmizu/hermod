@@ -26,7 +26,7 @@ app_id = 'org.valkyrieos.Browser'
 
 moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.h', 'src/importer.h', 'src/printer.h', 'src/sitedata.h', 'src/safestorage.h', 'src/spellcheck.h', 'src/mpris.h', 'src/passwords.h', 'src/profiles.h', 'src/siteapps.h',
                                 'src/gna.h', 'src/gnawire.h', 'src/networks.h', 'src/pip.h', 'src/translator.h', 'src/scamcheck.h', 'src/securedns.h', 'src/speech.h', 'src/sync.h', 'src/screenshare.h', 'src/filechooser.h', 'src/downloadfiles.h', 'src/usage.h', 'src/swipe.h',
-                                'src/passwordcheck.h', 'src/extensionupdates.h'],
+                                'src/passwordcheck.h', 'src/extensionupdates.h', 'src/offline.h'],
   dependencies: qt_dep)
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
@@ -37,7 +37,7 @@ executable('valkyrie-browser',
   'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp', 'src/odinicon.cpp',
   'src/translator.cpp', 'src/langguess.cpp', 'src/scamlist.cpp', 'src/scamcheck.cpp', 'src/securedns.cpp', 'src/speech.cpp',
   'src/sync.cpp', 'src/syncdata.cpp', 'src/syncplace.cpp', 'src/screenshare.cpp', 'src/filechooser.cpp', 'src/downloadfiles.cpp', 'src/usage.cpp', 'src/swipe.cpp', 'src/loginseal.cpp', 'src/synclogins.cpp',
-  'src/passwordcheck.cpp', 'src/extensionpackage.cpp', 'src/extensionupdates.cpp', moc, resources,
+  'src/passwordcheck.cpp', 'src/extensionpackage.cpp', 'src/extensionupdates.cpp', 'src/offline.cpp', moc, resources,
   dependencies: [qt_dep, psl_dep, crypto_dep, nss_dep, qr_dep, zstd_dep, gio_dep, archive_dep],
   cpp_args: ['-DHERMOD_VERSION="@0@"'.format(meson.project_version()),
              '-DQT_NO_CAST_FROM_ASCII'],
@@ -108,6 +108,15 @@ reader_test = executable('reader-test', 'tests/reader-test.cpp', 'src/reader.cpp
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('reader', reader_test)
+
+# Pages of the reading list kept to read offline (src/offline.cpp). With
+# "full <folder>", it fills a small disk at that folder (see the test).
+offline_test = executable('offline-test', 'tests/offline-test.cpp', 'src/offline.cpp', 'src/reader.cpp',
+  qt6.compile_moc(headers: 'src/offline.h', dependencies: qt_dep),
+  dependencies: [qt_dep],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('offline', offline_test)
 
 # Spell checking's dictionaries (needs Qt's qwebengine_convert_dict).
 spellcheck_test = executable('spellcheck-test', 'tests/spellcheck-test.cpp', 'src/spellcheck.cpp',

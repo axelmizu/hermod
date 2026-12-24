@@ -21,6 +21,7 @@
 #include "safestorage.h"
 #include "siteapps.h"
 #include "sitedata.h"
+#include "offline.h"
 #include "spellcheck.h"
 #include "scamcheck.h"
 #include "securedns.h"
@@ -237,6 +238,7 @@ int main(int argc, char *argv[])
 
     Translator::registerScheme();
     Speech::registerScheme();
+    Offline::registerScheme();
     QtWebEngineQuick::initialize();
     QGuiApplication app(argc, argv);
     QGuiApplication::setDesktopFileName(QStringLiteral("org.valkyrieos.Browser"));
@@ -315,6 +317,7 @@ int main(int argc, char *argv[])
     Printer printer;
     Importer importer;
     SiteData siteData;
+    Offline offline;
     SpellCheck spellCheck;
     Mpris mpris;
     Pip pip;
@@ -349,6 +352,7 @@ int main(int argc, char *argv[])
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Printer", &printer);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Importer", &importer);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SiteData", &siteData);
+    qmlRegisterSingletonInstance("Hermod", 1, 0, "Offline", &offline);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "SpellCheck", &spellCheck);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Mpris", &mpris);
     qmlRegisterSingletonInstance("Hermod", 1, 0, "Passwords", &passwords);

@@ -221,6 +221,76 @@ Flickable {
             onAccepted: Prefs.values.downloadFolder = Backend.localPath(selectedFolder.toString())
         }
 
+        Heading { text: "Reading list" }
+        Toggle {
+            text: "Keep its pages to read offline"
+            checked: Prefs.values.offlineReading
+            onToggled: Prefs.values.offlineReading = !Prefs.values.offlineReading
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: Prefs.values.offlineReading
+                  ? "Their text and pictures stay on this computer, to read without a connection. Copies of pages you've read go a month later, and first when the room is full. Nothing is kept from private windows."
+                  : "Pages you add to the reading list need a connection to be read. Turning this off deleted the kept copies."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Text {
+            visible: Prefs.values.offlineReading
+            Layout.leftMargin: 8
+            text: "Room for them"
+            color: Theme.text
+            font.pixelSize: Theme.px(13)
+        }
+        Flow {
+            visible: Prefs.values.offlineReading
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            spacing: 6
+            Repeater {
+                model: [100, 250, 500, 1000, 2000]
+                delegate: Rectangle {
+                    id: roomOption
+                    required property int modelData
+                    readonly property bool chosen: Prefs.values.offlineSpace === modelData
+                    width: roomText.implicitWidth + 18
+                    height: 26
+                    radius: 13
+                    color: chosen ? Theme.alpha(Theme.accent, 0.25) : roomArea.containsMouse ? Theme.alpha(Theme.text, 0.08) : "transparent"
+                    border.width: 1
+                    border.color: chosen ? Theme.accent : Theme.alpha(Theme.border, 0.9)
+                    Text {
+                        id: roomText
+                        anchors.centerIn: parent
+                        text: roomOption.modelData >= 1000 ? (roomOption.modelData / 1000) + " GB" : roomOption.modelData + " MB"
+                        color: roomOption.chosen ? Theme.accent : Theme.text
+                        font.pixelSize: Theme.px(12)
+                    }
+                    Pressable {
+                        id: roomArea
+                        role: Accessible.RadioButton
+                        checkable: true
+                        checked: roomOption.chosen
+                        name: "Room for kept pages: " + roomText.text
+                        onActivated: Prefs.values.offlineSpace = roomOption.modelData
+                    }
+                }
+            }
+        }
+        Text {
+            visible: Prefs.values.offlineReading
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            text: {
+                Offline.version
+                return "Kept now: " + view.browser.app.formatBytes(Offline.used)
+            }
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+
         Heading { text: "Touchpad" }
         Toggle {
             text: "Swipe with two fingers to go back and forward"
