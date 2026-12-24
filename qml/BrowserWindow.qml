@@ -272,6 +272,10 @@ Window {
         tabs = list
         if (currentTab === t)
             activate(beside || tabBeside(list, i))
+        // The sites it showed may be left now (Main.forgetLeftSites).
+        const p = t.profile
+        if (list.length > 0)
+            Qt.callLater(() => app.forgetLeftSites(p, false))
         t.destroy()
         if (list.length === 0)
             win.close()

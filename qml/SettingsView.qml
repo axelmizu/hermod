@@ -851,6 +851,60 @@ Flickable {
             color: Theme.subtext
             font.pixelSize: Theme.px(12)
         }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.topMargin: 6
+            text: "Forget sites when you close them"
+            color: Theme.text
+            font.pixelSize: Theme.px(13)
+        }
+        Repeater {
+            model: [{ id: "off", name: "Never" },
+                    { id: "chosen", name: "Only the sites I choose" },
+                    { id: "allBut", name: "Every site, except the ones I keep" }]
+            delegate: Choice {
+                required property var modelData
+                text: modelData.name
+                selected: Prefs.values.forgetSites === modelData.id
+                onPicked: Prefs.values.forgetSites = modelData.id
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            wrapMode: Text.WordWrap
+            text: (Prefs.values.forgetSites === "off" ? "When you close the last tab of a site you chose, its cookies and what it stored on this computer go, so you're logged out of it."
+                   : Prefs.values.forgetSites === "chosen" ? "When you close the last tab of one of these sites, its cookies and what it stored on this computer go, so you're logged out of it."
+                   : "When you close the last tab of a site, its cookies and what it stored on this computer go, so you're logged out of it. Sites you've been to before go too, the next time you close a tab or start Hermod.")
+                  + " Choose a site with the button at the left of the address bar. Also when Hermod closes, unless it opens the site's tabs again, and in private windows always."
+            color: Theme.subtext
+            font.pixelSize: Theme.px(12)
+        }
+        Flow {
+            id: forgetList
+            readonly property var sites: (Prefs.values.forgetSites === "allBut" ? Prefs.values.forgetKept : Prefs.values.forgetChosen)
+                                         .split(",").filter(s => s !== "")
+            visible: Prefs.values.forgetSites !== "off" && sites.length > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            spacing: 6
+            Text {
+                text: Prefs.values.forgetSites === "allBut" ? "Kept:" : "Forgotten:"
+                color: Theme.subtext
+                font.pixelSize: Theme.px(12)
+                height: 26
+                verticalAlignment: Text.AlignVCenter
+            }
+            Repeater {
+                model: forgetList.sites
+                delegate: Btn {
+                    required property string modelData
+                    text: modelData + "  ✕"
+                    onClicked: view.browser.app.setForgetsSite(modelData, Prefs.values.forgetSites === "allBut")
+                }
+            }
+        }
         Flow {
             Layout.fillWidth: true
             Layout.leftMargin: 8

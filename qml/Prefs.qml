@@ -95,6 +95,12 @@ QtObject {
         // keepLinksSites (comma-separated).
         property bool cleanLinks: true
         property string keepLinksSites: ""
+        // Forgetting sites when their last tab closes (Main.forgetLeftSites):
+        // "off", "chosen" (the sites in forgetChosen) or "allBut" (every site
+        // but those in forgetKept); both comma-separated.
+        property string forgetSites: "off"
+        property string forgetChosen: ""
+        property string forgetKept: ""
         // Ids of the extensions switched on, comma-separated. Qt loads every
         // installed extension switched off, so Hermod switches these on.
         property string enabledExtensions: ""

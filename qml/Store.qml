@@ -202,6 +202,9 @@ QtObject {
         return crashed
     }
     function endRun() { _setState("running", "0") }
+    // Forgetting sites (Main.forgetLeftSites): what's still to be cleared, as JSON.
+    function forgetState() { return _state("forget") }
+    function setForgetState(json) { _setState("forget", json) }
     // The welcome (Welcome.qml): "" on a profile that's never been started,
     // the step it was left at, or "done". Called before startRun.
     function welcomeStep() {

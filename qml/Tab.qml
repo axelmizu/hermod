@@ -987,6 +987,7 @@ Item {
                 tab.record()
                 tab.ensureCosmetics()
                 tab.updateHidden()
+                tab.browser.app.siteOpened(tab)
                 readerCheck.restart()
                 thumbnailSoon.restart()
                 if (tab.readerWanted) {

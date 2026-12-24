@@ -193,6 +193,65 @@ int SiteData::clearCookiesSince(QObject *object, double since)
     return count;
 }
 
+bool SiteData::forgets(const QString &mode, const QSet<QString> &listed, const QString &site)
+{
+    if (site.isEmpty())
+        return false;
+    if (mode == QLatin1String("chosen"))
+        return listed.contains(site);
+    if (mode == QLatin1String("allBut"))
+        return !listed.contains(site);
+    return false;
+}
+
+QList<QNetworkCookie> SiteData::toForget(const QList<QNetworkCookie> &cookies, const QString &mode, const QStringList &listed,
+                                         const QStringList &openSites, QStringList *sites)
+{
+    QSet<QString> list, open;
+    for (const QString &s : listed)
+        list.insert(siteOf(s.trimmed()));
+    for (const QString &s : openSites)
+        open.insert(siteOf(s.trimmed()));
+    QList<QNetworkCookie> out;
+    QSet<QString> gone;
+    for (const QNetworkCookie &c : cookies) {
+        QString domain = c.domain();
+        if (domain.startsWith(QLatin1Char('.')))
+            domain.remove(0, 1);
+        const QString site = siteOf(domain);
+        if (forgets(mode, list, site) && !open.contains(site)) {
+            out << c;
+            gone.insert(site);
+        }
+    }
+    if (sites) {
+        *sites = gone.values();
+        sites->sort();
+    }
+    return out;
+}
+
+QStringList SiteData::forgetSites(QObject *object, const QString &mode, const QStringList &listed,
+                                  const QStringList &openSites, bool everything)
+{
+    auto *profile = qobject_cast<QQuickWebEngineProfile *>(object);
+    if (!profile || !m_cookies.contains(profile) || profile->isOffTheRecord()
+        || (mode != QLatin1String("chosen") && mode != QLatin1String("allBut")))
+        return {};
+    QList<Made> made;
+    if (everything)
+        allCookies(profile, &made);
+    else
+        made = m_cookies.value(profile);
+    QList<QNetworkCookie> cookies;
+    for (const Made &m : std::as_const(made))
+        cookies << m.cookie;
+    QStringList sites;
+    for (const QNetworkCookie &c : toForget(cookies, mode, listed, openSites, &sites))
+        profile->cookieStore()->deleteCookie(c);
+    return sites;
+}
+
 namespace {
 // QNetworkCookieJar knows which cookies go where; its list is protected.
 struct Jar : QNetworkCookieJar {

@@ -139,6 +139,204 @@ QtObject {
             sites.push(site)
         Prefs.values.keepLinksSites = sites.sort().join(",")
     }
+    // ---- forgetting sites when their last tab closes (Prefs.forgetSites).
+    // Their cookies go (SiteData.forgetSites), and what the origins of the
+    // site that were opened stored on this computer (local storage,
+    // databases, caches, service workers) is cleared from a hidden page that
+    // has the origin's address but asks nothing of the site (forgetter). At
+    // the start nothing is open, so whatever a quit or a crash left goes.
+    function forgetListed() {
+        const mode = Prefs.values.forgetSites
+        const list = mode === "chosen" ? Prefs.values.forgetChosen : mode === "allBut" ? Prefs.values.forgetKept : ""
+        return list.split(",").filter(s => s !== "")
+    }
+    function forgetsSite(host) {
+        const site = SiteData.siteOf(host), mode = Prefs.values.forgetSites
+        if (site === "" || (mode !== "chosen" && mode !== "allBut"))
+            return false
+        const listed = forgetListed().indexOf(site) >= 0
+        return mode === "chosen" ? listed : !listed
+    }
+    // From the site's popup: with forgetting off, choosing one site starts it.
+    function setForgetsSite(host, on) {
+        const site = SiteData.siteOf(host)
+        const edit = (text, add) => {
+            const list = text.split(",").filter(s => s !== "" && s !== site)
+            if (add)
+                list.push(site)
+            return list.sort().join(",")
+        }
+        if (Prefs.values.forgetSites === "allBut") {
+            Prefs.values.forgetKept = edit(Prefs.values.forgetKept, !on)
+        } else {
+            Prefs.values.forgetChosen = edit(Prefs.values.forgetChosen, on)
+            if (on)
+                Prefs.values.forgetSites = "chosen"
+        }
+    }
+    // { visited: { profile: { site: [origins] } }, wipe: { profile: [origins] } },
+    // kept in Store so a crash leaves nothing behind; profiles by storageName.
+    property var forgetState: ({ visited: {}, wipe: {} })
+    // Profiles whose older cookies (in the engine's file) were gone through
+    // since the start or since the choice changed.
+    property var forgetFull: ({})
+    function loadForgetState() {
+        try {
+            const s = JSON.parse(Store.forgetState() || "{}")
+            forgetState = { visited: s.visited || {}, wipe: s.wipe || {} }
+        } catch (e) {
+            forgetState = { visited: {}, wipe: {} }
+        }
+    }
+    function saveForgetState() { Store.setForgetState(JSON.stringify(forgetState)) }
+    property Connections forgetConnections: Connections {
+        target: Prefs.values
+        function onForgetSitesChanged() { app.forgetFull = ({}) }
+        function onForgetChosenChanged() { app.forgetFull = ({}) }
+        function onForgetKeptChanged() { app.forgetFull = ({}) }
+    }
+    function profileForKey(key) {
+        return persistentProfile && persistentProfile.storageName === key ? persistentProfile : null
+    }
+    // The sites the tabs of profile show (a sleeping tab's too).
+    function openSites(profile) {
+        const out = []
+        for (const w of windows)
+            for (const t of w.tabs) {
+                if (t.profile !== profile || t.isNewTab)
+                    continue
+                const site = SiteData.siteOf(Backend.host(t.url))
+                if (site !== "" && out.indexOf(site) < 0)
+                    out.push(site)
+            }
+        return out
+    }
+    // A page of a site that's forgotten opened in tab: its origin is cleared with it.
+    function siteOpened(tab) {
+        const p = tab.profile
+        if (!p || p.offTheRecord || !forgetsSite(Backend.host(tab.url)))
+            return
+        const m = tab.url.match(/^(https?):\/\/(?:[^@\/?#]*@)?([^\/?#]+)/i)
+        if (!m)
+            return
+        const origin = m[1].toLowerCase() + "://" + m[2].toLowerCase()
+        const site = SiteData.siteOf(Backend.host(tab.url))
+        const visited = forgetState.visited[p.storageName] || {}
+        const origins = visited[site] || []
+        if (origins.indexOf(origin) >= 0)
+            return
+        visited[site] = origins.concat([origin])
+        forgetState.visited[p.storageName] = visited
+        saveForgetState()
+    }
+    // After a tab closed (leaving: Hermod is closing, or starting): the sites
+    // no tab of profile shows any more are forgotten.
+    function forgetLeftSites(profile, leaving) {
+        if (!profile || profile.offTheRecord)
+            return
+        const key = profile.storageName
+        const open = leaving ? [] : openSites(profile)
+        const mode = Prefs.values.forgetSites
+        const gone = mode === "off" ? [] : SiteData.forgetSites(profile, mode, forgetListed(), open, !forgetFull[key])
+        forgetFull[key] = true
+        const visited = forgetState.visited[key] || {}
+        const wipe = forgetState.wipe[key] || []
+        let changed = false
+        for (const site of Object.keys(visited)) {
+            if (open.indexOf(site) >= 0)
+                continue
+            // Not forgotten any more (the choice changed): left as it is.
+            if (forgetsSite(site))
+                for (const o of visited[site])
+                    if (wipe.indexOf(o) < 0)
+                        wipe.push(o)
+            delete visited[site]
+            changed = true
+        }
+        if (changed) {
+            forgetState.visited[key] = visited
+            forgetState.wipe[key] = wipe
+            saveForgetState()
+        }
+        if (Backend.debugConsole() && (gone.length > 0 || changed))
+            console.log("[forget]", leaving ? "all left:" : "left:", "cookies of", JSON.stringify(gone), "storage of", JSON.stringify(wipe))
+        runWipes()
+    }
+    // The forgetter: a hidden page with an origin's address, made of a few
+    // words of HTML (no request to the site), which clears what's stored.
+    property var wiping: null      // { key, origin, view }
+    readonly property string wipeScript: "(async () => {"
+        + " try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}"
+        + " try { for (const d of await indexedDB.databases()) await new Promise(ok => { const q = indexedDB.deleteDatabase(d.name); q.onsuccess = q.onerror = q.onblocked = ok }); } catch (e) {}"
+        + " try { for (const k of await caches.keys()) await caches.delete(k); } catch (e) {}"
+        + " try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (e) {}"
+        + " document.title = 'hermod-forgotten';"
+        + " })()"
+    property Component forgetterComponent: Component {
+        WebEngineView {
+            visible: false
+            width: 1
+            height: 1
+            signal done(bool ok)
+            onLoadingChanged: function (info) {
+                if (info.status === WebEngineView.LoadSucceededStatus)
+                    runJavaScript(app.wipeScript)
+                else if (info.status === WebEngineView.LoadFailedStatus)
+                    done(false)
+            }
+            onTitleChanged: if (title === "hermod-forgotten") done(true)
+        }
+    }
+    property Timer wipeTimeout: Timer {
+        interval: 5000
+        onTriggered: app.wipeDone(false)
+    }
+    // Where the forgetter's pages are: a window that's never shown, so it
+    // works before the first window opens and after the last one closed.
+    property Window forgetterHost: Window {
+        visible: false
+        width: 16
+        height: 16
+    }
+    // At the start the windows wait (at most 3 s) until what a quit or a
+    // crash left is cleared: tabs opened again would see it otherwise.
+    property bool startAfterWipes: false
+    property Timer startWait: Timer {
+        interval: 3000
+        onTriggered: app.startWindows()
+    }
+    function runWipes() {
+        if (wiping)
+            return
+        for (const key of Object.keys(forgetState.wipe)) {
+            const list = forgetState.wipe[key]
+            const profile = profileForKey(key)
+            if (!list || list.length === 0 || !profile)
+                continue
+            const view = forgetterComponent.createObject(forgetterHost.contentItem, { profile: profile })
+            wiping = { key: key, origin: list[0], view: view }
+            view.done.connect(ok => app.wipeDone(ok))
+            view.loadHtml("<!doctype html><link rel=icon href=\"data:,\"><title>forgetting</title>", list[0] + "/")
+            wipeTimeout.restart()
+            return
+        }
+        if (startAfterWipes)
+            startWindows()
+    }
+    function wipeDone(ok) {
+        const w = wiping
+        if (!w)
+            return
+        wiping = null
+        wipeTimeout.stop()
+        forgetState.wipe[w.key] = (forgetState.wipe[w.key] || []).filter(o => o !== w.origin)
+        saveForgetState()
+        if (Backend.debugConsole())
+            console.log("[forget] cleared what", w.origin, "stored", ok ? "" : "(no answer)")
+        w.view.destroy()
+        Qt.callLater(app.runWipes)
+    }
+
     function applyPrivacySettings() {
         SiteData.setThirdPartyBlocked(Prefs.values.blockThirdPartyCookies, thirdPartySites())
         AdBlock.setGpc(Prefs.values.gpc)
@@ -1063,6 +1261,15 @@ QtObject {
         if (pipTab && pipTab.browser === w)
             closePip(false)
         windows = windows.filter(x => x !== w)
+        // Its sites may be left now (not while quitting: that's all of them).
+        if (!quitting) {
+            const profiles = []
+            for (const t of w.tabs)
+                if (t.profile && profiles.indexOf(t.profile) < 0)
+                    profiles.push(t.profile)
+            for (const p of profiles)
+                Qt.callLater(() => app.forgetLeftSites(p, false))
+        }
         // The last normal window's tabs are what "continue where you left
         // off" opens; another window that closes just leaves the session.
         // When Hermod quits, every window was saved before they close.
@@ -1169,6 +1376,7 @@ QtObject {
     property Connections quitConnections: Connections {
         target: Qt.application
         function onAboutToQuit() {
+            app.forgetLeftSites(app.persistentProfile, true)
             app.keepUnfinishedDownloads()
             if (!app.quitting)
                 app.saveSessionNow()
@@ -1780,6 +1988,20 @@ QtObject {
         persistentProfile = setUpProfile(persistentPrototype.instance())
         AdBlock.attach(persistentProfile)
         setUpExtensions()
+        loadForgetState()
+        startAfterWipes = true
+        startWait.start()
+        forgetLeftSites(persistentProfile, true)
+    }
+    function startWindows() {
+        if (!startAfterWipes)
+            return
+        startAfterWipes = false
+        startWait.stop()
+        if (Backend.debugConsole() && forgetState.wipe[persistentProfile.storageName] && forgetState.wipe[persistentProfile.storageName].length > 0)
+            console.log("[forget] the windows didn't wait any longer for", JSON.stringify(forgetState.wipe))
+        if (windows.length > 0)
+            return // a link from another program opened one meanwhile
         if (startupMode === "app")
             openSiteApp(startupUrls[0] || "")
         else

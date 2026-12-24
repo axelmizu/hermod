@@ -458,6 +458,43 @@ Rectangle {
                     onToggled: bar.browser.app.setThirdPartyAllowed(Backend.host(bar.url), !cookieRow.allowedHere)
                 }
             }
+            RowLayout {
+                id: forgetRow
+                readonly property string site: SiteData.siteOf(Backend.host(bar.url))
+                readonly property bool on: {
+                    Prefs.values.forgetSites
+                    Prefs.values.forgetChosen
+                    Prefs.values.forgetKept
+                    return bar.browser ? bar.browser.app.forgetsSite(Backend.host(bar.url)) : false
+                }
+                visible: parent.isWeb && bar.tab && !bar.tab.isPrivate
+                Layout.fillWidth: true
+                spacing: 10
+                Icon { name: "history"; size: 15; color: Theme.subtext }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Forget this site when I close it"
+                        color: Theme.text
+                        font.pixelSize: Theme.px(13)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: forgetRow.on ? "When its last tab closes, the cookies and data of " + forgetRow.site + " go, and you're logged out"
+                                           : "Logins and data of " + forgetRow.site + " stay, as usual"
+                        color: Theme.subtext
+                        font.pixelSize: Theme.px(11)
+                    }
+                }
+                ToggleSwitch {
+                    name: "Forget " + forgetRow.site + " when I close it"
+                    checked: forgetRow.on
+                    onToggled: bar.browser.app.setForgetsSite(Backend.host(bar.url), !forgetRow.on)
+                }
+            }
             Btn {
                 visible: parent.isWeb
                 Layout.topMargin: 2
