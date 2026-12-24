@@ -1680,3 +1680,47 @@ cut off too. It can go once Odin is fixed.
   variable. On Weston alone the variable isn't touched.
 - Not tried: a real Odin session (only nested), Odin 0.7.0-32 (its program
   has the same code), other desktops that offer window icons.
+
+## Signed releases and the store's signature (0.3.7)
+
+From Soren's security audit of ValkyrieOS (Dec 24), which couldn't see
+Hermod's code: anyone who could push a tag to this repository could have had
+ValkyrieOS build and sign it, and Hermod trusted a store file signed by its
+developer alone.
+
+**Signed releases.** Tags are signed with the maintainer's OpenPGP key from 0.3.7
+on (SECURITY.md has its fingerprint). ValkyrieOS's PKGBUILD builds from the
+signed tag (`#tag=v…?signed`, `validpgpkeys`) and keeps a checksum of it, so
+makepkg stops when the tag isn't signed with that key or isn't the one checked.
+
+**The store's signature** (src/extensionpackage.cpp). Chrome wants two signatures
+on a file from the Chrome Web Store: the developer's, whose key the id comes
+from, and the store's, from a key Chromium names by its SHA-256
+(`kPublisherKeyHash` in components/crx_file/crx_verifier.cc). Hermod now wants
+both, as Chrome does, and also as Chrome:
+
+- every signature in the file has to be right, not only the two that are needed;
+- a key in the RSA field has to be an RSA key, and one in the ECDSA field an EC
+  key, with nothing after it;
+- at most 8 signatures (each one means reading the whole file again).
+
+Installing and updating both check it. For tests only, with
+`HERMOD_EXTENSION_STORE` on 127.0.0.1, `HERMOD_EXTENSION_STORE_KEY` (64 hex
+digits) names the made-up store's key; anywhere else, or when it isn't a key,
+only the Chrome Web Store's counts.
+
+**SECURITY.md** says how to report a problem privately, how to check a release,
+and what Hermod protects and doesn't, as far as it was checked against the code.
+
+### Tests
+
+- Tested: meson test (all suites). tests/extensions-test.cpp signs files as a
+  made-up store: the store's signature missing, someone else's, or the made-up
+  store's when Google's is wanted; a third signature that's wrong; keys in the
+  wrong field or with bytes after them; nine signatures; an update without the
+  store's signature; HERMOD_EXTENSION_STORE_KEY left out or not a key. Three real
+  files from the Chrome Web Store (uBlock Origin Lite, Bitwarden, Dark Reader)
+  pass `extensions-test check`.
+- Not tried: installing from the store and updating in the running browser with
+  this version (the same check, called from both); a file signed with ECDSA by
+  the real store.
