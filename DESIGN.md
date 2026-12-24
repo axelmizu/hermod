@@ -1407,8 +1407,9 @@ panel says so, and has the switch). Those installed from a file or folder aren't
 in it.
 
 **Trust** (src/extensionpackage.cpp). A store id is made from the developer's
-public key. A CRX3 has to be signed with the key its id comes from, or it's
-refused; that's now checked when installing from the store too. Unpacking
+public key. A CRX3 has to be signed with the key its id comes from, and (since
+0.3.7) by the Chrome Web Store's own key too, or it's refused; that's checked
+when installing from the store too. Unpacking
 (libarchive) refuses paths that lead outside, links, and more than 1 GB. The
 manifest's version must be the one offered, and newer.
 
@@ -1432,7 +1433,8 @@ the rule "what was done last wins" (`sync-test N FROM`).
 tests/extensions-test.cpp has signatures, unpacking, rights and the server's
 answers; `extensions-test make FOLDER KEY.pem OUT.crx` makes a signed extension
 and prints its id, `check FILE.crx ID` checks one. For the whole thing, only on
-127.0.0.1: `HERMOD_EXTENSION_STORE` takes the update server's place and
+127.0.0.1: `HERMOD_EXTENSION_STORE` takes the update server's place (with
+`HERMOD_EXTENSION_STORE_KEY` for its key, since 0.3.7) and
 `HERMOD_LEAK_SERVER` (ending in `/range/`) Have I Been Pwned's. New steps:
 `extensions`, `passwordCheck`, `replaced`, `saveLogin`, `removeLogin`, `hasLogin`.
 

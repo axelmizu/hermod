@@ -52,6 +52,10 @@ ExtensionUpdates::ExtensionUpdates(const QString &folder, QObject *parent)
     if (store.host() == QLatin1String("127.0.0.1")) {
         m_server = store;
         m_testing = true;
+        // And the made-up store's key, instead of the Chrome Web Store's.
+        const QByteArray key = QByteArray::fromHex(qgetenv("HERMOD_EXTENSION_STORE_KEY"));
+        if (key.size() == 32)
+            m_storeKey = key;
     }
 }
 
@@ -172,12 +176,12 @@ void ExtensionUpdates::fetchNext()
                 return failed(str("The download failed: %1").arg(netProblem(reply)));
             // Checking and unpacking take a moment with large ones.
             auto problem = std::make_shared<QString>();
-            m_thread = QThread::create([problem, offer, crx = reply->readAll(), part = folderOf(offer.storeId) + str(".part"), whole = folderOf(offer.storeId)] {
+            m_thread = QThread::create([problem, offer, storeKey = m_storeKey, crx = reply->readAll(), part = folderOf(offer.storeId) + str(".part"), whole = folderOf(offer.storeId)] {
                 qint64 zip = 0;
                 if (!offer.sha256.isEmpty() && QCryptographicHash::hash(crx, QCryptographicHash::Sha256).toHex() != offer.sha256)
                     *problem = str("The download was damaged.");
                 else
-                    *problem = ExtensionPackage::verify(crx, offer.storeId, &zip);
+                    *problem = ExtensionPackage::verify(crx, offer.storeId, &zip, storeKey);
                 if (!problem->isEmpty())
                     return;
                 QDir(part).removeRecursively();

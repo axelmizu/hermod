@@ -65,6 +65,7 @@ private:
     QString m_folder;
     QUrl m_server;
     bool m_testing = false;
+    QByteArray m_storeKey = ExtensionPackage::webStoreKey(); // whose signature an update needs too
     QList<Installed> m_installed;
     QList<ExtensionPackage::Offer> m_offers;
     QVariantList m_ready;
