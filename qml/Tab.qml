@@ -93,7 +93,8 @@ Item {
         // What's read aloud is covered now, or gone.
         browser.app.reader.left(tab, !readerOpen)
         const old = readerItem
-        readerItem = readerOpen ? readerComponent.createObject(readerPlace, { owner: tab, html: readerHtml, baseUrl: readerBase }) : null
+        readerItem = readerOpen ? readerComponent.createObject(readerPlace, { owner: tab, html: readerHtml, baseUrl: readerBase,
+                                                                              keptAt: readerKept, unreachable: readerUnreachable }) : null
         if (old) {
             old.visible = false
             old.destroy()
@@ -102,13 +103,13 @@ Item {
     property bool readerWanted: false   // open it once the page has loaded
     property string readerHtml: ""
     property string readerBase: ""
-    readonly property string readerCall: ";(function () {"
-        + "const article = new Readability(document.cloneNode(true)).parse();"
-        + "if (!article || !article.content) return null;"
-        + "const text = (article.textContent || '').trim();"
-        + "return { title: article.title || document.title, byline: article.byline || '', siteName: article.siteName || '',"
-        + "  content: article.content, words: text ? text.split(/\\s+/).length : 0,"
-        + "  lang: article.lang || document.documentElement.lang || '', dir: article.dir || '' }; })()"
+    // The page the reader is of (readerBase is the address it's shown at).
+    property string readerFor: ""
+    // A copy kept to read offline (Offline): when it was kept, and whether
+    // it's shown because the page can't be reached.
+    property real readerKept: 0
+    property bool readerUnreachable: false
+    property bool keptWanted: false     // show the kept copy once the page has loaded or failed
     // Asked in a world of our own, apart from the page's scripts.
     function checkReaderable() {
         if (isNewTab || web.loading || !/^(https?|file):/.test(url)) {
@@ -126,7 +127,7 @@ Item {
         if (isNewTab || !/^(https?|file):/.test(url))
             return
         const at = url
-        web.runJavaScript(Backend.readerScript("readability") + readerCall, WebEngineScript.ApplicationWorld, function (article) {
+        web.runJavaScript(Backend.readerScript("readability") + browser.app.readerCall, WebEngineScript.ApplicationWorld, function (article) {
             if (tab.url !== at)
                 return
             if (!article) {
@@ -134,20 +135,37 @@ Item {
                 return
             }
             article.url = at
-            const html = Backend.readerPage(article, {
-                bg: "" + Theme.bg, surface: "" + Theme.surface, text: "" + Theme.text, subtext: "" + Theme.subtext,
-                accent: "" + Theme.accent, border: "" + Theme.border, light: Theme.isLight, font: Prefs.values.readerFont
-            })
+            const html = Backend.readerPage(article, tab.browser.app.readerLook())
             if (html === "") {
                 tab.browser.showNotice("This page is too long for reader view")
                 return
             }
             tab.readerHtml = html
             tab.readerBase = at
+            tab.readerFor = at
+            tab.readerKept = 0
+            tab.readerUnreachable = false
             tab.readerOpen = true
             if (Backend.debugConsole())
                 console.log("[reader] open", at, article.words, "words")
         })
+    }
+    // The copy of url kept to read offline, in reader view; unreachable: the
+    // page couldn't be loaded.
+    function openKept(at, unreachable) {
+        const address = Offline.show(at, browser.app.readerLook())
+        if (address === "")
+            return false
+        readerOpen = false
+        readerHtml = ""
+        readerBase = address
+        readerFor = at
+        readerKept = Offline.status(at).at || 0
+        readerUnreachable = unreachable
+        readerOpen = true
+        if (Backend.debugConsole())
+            console.log("[offline] showing the kept copy of", at, unreachable ? "(can't be reached)" : "")
+        return true
     }
     function closeReader() {
         if (!readerOpen)
@@ -984,6 +1002,19 @@ Item {
                     tab.upgradeFailed()
                 if (info.errorCode !== -3)
                     tab.browser.app.shareLeft(tab, false)
+                tab.readerWanted = false
+                // No connection (or the site's gone): its copy kept to read
+                // offline, if there's one.
+                if (info.errorCode !== -3) {
+                    const failed = info.url.toString()
+                    const unreachable = tab.browser.app.offlineErrors.indexOf(info.errorCode) >= 0
+                    const kept = Offline.status(failed).state === "kept"
+                    if (Backend.debugConsole())
+                        console.log("[offline] couldn't load", failed, "error", info.errorCode, kept ? "(kept)" : "")
+                    if ((unreachable || tab.keptWanted) && kept)
+                        tab.openKept(failed, unreachable)
+                }
+                tab.keptWanted = false
             } else if (info.status === WebEngineView.LoadSucceededStatus) {
                 tab.browser.app.shareLeft(tab, false)
                 if (Backend.host(info.url.toString()) === tab.upgradingHost) {
@@ -1004,8 +1035,13 @@ Item {
                     tab.readerWanted = false
                     tab.openReader()
                 }
-            } else if (info.status === WebEngineView.LoadFailedStatus || info.status === WebEngineView.LoadStoppedStatus) {
+                if (tab.keptWanted) {
+                    tab.keptWanted = false
+                    tab.openKept(info.url.toString(), false)
+                }
+            } else if (info.status === WebEngineView.LoadStoppedStatus) {
                 tab.readerWanted = false
+                tab.keptWanted = false
             }
         }
         // Pages that change their address without loading (most web apps).
@@ -1020,7 +1056,7 @@ Item {
             }
             tab.applyZoom()
             // Another page of a web app: reader view was of the last one.
-            if (tab.readerOpen && tab.url.split("#")[0] !== tab.readerBase.split("#")[0])
+            if (tab.readerOpen && tab.url.split("#")[0] !== tab.readerFor.split("#")[0])
                 tab.closeReader()
             readerCheck.restart()
         }

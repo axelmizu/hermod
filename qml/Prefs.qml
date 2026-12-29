@@ -105,6 +105,10 @@ QtObject {
         // and the sites that always open in one, { site: id }.
         property string containers: '[{"id":"personal","name":"Personal","color":"blue"},{"id":"work","name":"Work","color":"amber"}]'
         property string containerSites: "{}"
+        // The reading list's pages kept to read offline (Main.keepForOffline),
+        // and the room they may take, in MB.
+        property bool offlineReading: true
+        property int offlineSpace: 500
         // Ids of the extensions switched on, comma-separated. Qt loads every
         // installed extension switched off, so Hermod switches these on.
         property string enabledExtensions: ""

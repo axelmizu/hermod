@@ -35,7 +35,7 @@ QString clean(QString html)
     return html;
 }
 
-QString page(const QVariantMap &article, const QVariantMap &look)
+QString page(const QVariantMap &article, const QVariantMap &look, bool kept)
 {
     const auto text = [&article](const char *key) {
         return article.value(QString::fromLatin1(key)).toString().simplified().toHtmlEscaped();
@@ -106,8 +106,10 @@ footer { margin-top: 3em; padding-top: 1.4em; border-top: 1px solid @BORDER@; fo
 
     // Nothing runs in the page and nothing but pictures and media loads:
     // the view has JavaScript off too, and takes no navigation but clicks.
-    const QString policy = str("default-src 'none'; img-src * data: blob:; media-src *; style-src 'unsafe-inline'; "
-                               "font-src data:; frame-src 'none'; form-action 'none'; base-uri 'none'");
+    const QString policy = kept ? str("default-src 'none'; img-src 'self' data:; media-src 'none'; style-src 'unsafe-inline'; "
+                                      "font-src data:; frame-src 'none'; form-action 'none'; base-uri 'none'")
+                                : str("default-src 'none'; img-src * data: blob:; media-src *; style-src 'unsafe-inline'; "
+                                      "font-src data:; frame-src 'none'; form-action 'none'; base-uri 'none'");
     const auto build = [&](const QString &body) {
         QString out = str("<!DOCTYPE html>\n<html%1>\n<head>\n<meta charset=\"utf-8\">\n"
                           "<meta http-equiv=\"Content-Security-Policy\" content=\"%2\">\n"

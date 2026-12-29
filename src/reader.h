@@ -14,7 +14,9 @@ constexpr qsizetype maxPageBytes = 1500 * 1000;
 // article: { title, byline, siteName, content (HTML), words, lang, dir, url };
 // look: { bg, surface, text, subtext, accent, border (#rrggbb), light (bool),
 // font ("serif" or "sans") }. Empty if it would be too big to show.
-QString page(const QVariantMap &article, const QVariantMap &look);
+// kept: a page kept to read offline (Offline), whose pictures come from its
+// own address alone, and nothing else (no media) loads.
+QString page(const QVariantMap &article, const QVariantMap &look, bool kept = false);
 
 // The article's HTML without what has no place in it: scripts, frames,
 // plug-ins, forms' targets, and <meta>, <base> and <link> elements (a

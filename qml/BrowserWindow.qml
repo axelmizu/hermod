@@ -797,10 +797,26 @@ Window {
         if (currentTab)
             currentTab.readerWanted = true
     }
-    function addToReadingList(url, title) {
+    // from: the tab it's added from (its page, or a link in it). A copy is
+    // kept to read offline, but not from private windows.
+    function addToReadingList(url, title, from) {
         const again = Store.inReadingList(url)
         Store.addToReadingList(url, title)
-        showNotice(again ? "It's in the reading list, as unread" : "Added to the reading list")
+        const keeps = Prefs.values.offlineReading && /^https?:/i.test(url)
+        if (keeps && !privateMode) {
+            if (Offline.status(url).state === "kept")
+                Offline.markRead(url, false, Date.now())
+            else
+                app.keepForOffline(url, from && from.url === url ? from : null, from ? from.profile : profile)
+        }
+        showNotice((again ? "It's in the reading list, as unread" : "Added to the reading list")
+                   + (keeps && !privateMode ? ", to read offline too" : keeps ? ". Nothing is kept to read offline from private windows" : ""))
+    }
+    // The copy of url kept to read offline, in the open tab.
+    function openKept(url) {
+        openUrl(url)
+        if (currentTab)
+            currentTab.keptWanted = true
     }
     // A folder of the bookmarks bar: a menu of what's in it; a folder in it
     // opens its own menu in the same place.
@@ -1182,7 +1198,7 @@ Window {
                 items.push({ text: "Send link to phone", icon: "phone", action: () => sendToPhone(AdBlock.cleanLink(link)) })
             items.push(
                        { text: "Add link to reading list", icon: "glasses", enabled: Store.recordable(link),
-                         action: () => addToReadingList(link, request.linkText.trim()) },
+                         action: () => addToReadingList(link, request.linkText.trim(), tab) },
                        { text: "Download link", icon: "download", action: () => {
                            // Asked before the site is: the engine doesn't for these.
                            if (!app.refuseDownload(link, link.split(/[?#]/)[0].split("/").pop() || Backend.host(link), tab.isPrivate ? app.privateSession : 0))
@@ -1251,7 +1267,7 @@ Window {
                        { text: "Reload", icon: "reload", action: () => v.reload() },
                        sep,
                        { text: "Add page to reading list", icon: "glasses", enabled: Store.recordable(tab.url),
-                         action: () => addToReadingList(tab.url, tab.title) },
+                         action: () => addToReadingList(tab.url, tab.title, tab) },
                        { text: "Send page to phone", icon: "phone", enabled: hasPhone && /^https?:/i.test(tab.url), action: () => sendToPhone(tab.url) },
                        { text: tab.translation.active ? "Show original" : "Translate page…", icon: "translate", enabled: tab.translation.active || tab.translation.possible && !siteApp,
                          action: () => tab.translation.active ? tab.translation.showOriginal() : translatePage() })
@@ -2374,6 +2390,23 @@ Window {
             const p = step.argument.split(",")
             const login = Passwords.all().find(l => l.site === p[0] && l.username === p[1])
             console.log("[test]", step.argument, login !== undefined && Passwords.password(login.id) === p[2])
+        } else if (action === "offline") {
+            // offline:<address>: what's kept of it.
+            console.log("[test] offline", step.argument, JSON.stringify(Offline.status(step.argument)), "used:", Offline.used)
+        } else if (action === "readerImages") {
+            // The pictures reader view shows, and whether they loaded.
+            const r = target.currentTab.readerView
+            if (!r)
+                console.log("[test] reader: none")
+            else
+                r.runJavaScript("Array.from(document.images).map(i => i.getAttribute('src') + ' ' + i.naturalWidth + 'x' + i.naturalHeight).join(', ') + ' | ' + document.title",
+                                WebEngineScript.ApplicationWorld, x => console.log("[test] reader:", x))
+        } else if (action === "openKept") {
+            // openKept:<address>: "Read the kept copy" in the reading list.
+            target.openKept(step.argument)
+        } else if (action === "addToReadingList") {
+            // addToReadingList:<address>, or the open page without one
+            target.addToReadingList(step.argument || target.currentTab.url, step.argument ? "" : target.currentTab.title, target.currentTab)
         } else if (action === "fillLogin") {
             // The first login saved for the page, filled in as when it's picked.
             const first = Passwords.loginsFor(target.currentTab.url)[0]
