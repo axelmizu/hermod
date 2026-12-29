@@ -31,7 +31,7 @@ moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
 executable('valkyrie-browser',
-  'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/linkclean.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
+  'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/siteagent.cpp', 'src/linkclean.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
   'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/newpassword.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
   'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp', 'src/odinicon.cpp',
@@ -93,6 +93,13 @@ linkclean_test = executable('linkclean-test', 'tests/linkclean-test.cpp', 'src/l
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('linkclean', linkclean_test)
+
+# The user agent sites that turn Hermod's engine away get (src/siteagent.cpp).
+siteagent_test = executable('siteagent-test', 'tests/siteagent-test.cpp', 'src/siteagent.cpp',
+  dependencies: [qt_dep],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('siteagent', siteagent_test)
 
 # Sites, which cookies belong to one, and refusing other sites' cookies.
 sitedata_test = executable('sitedata-test', 'tests/sitedata-test.cpp', 'src/sitedata.cpp',

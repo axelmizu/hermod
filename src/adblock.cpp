@@ -1,4 +1,5 @@
 #include "adblock.h"
+#include "siteagent.h"
 #include "linkclean.h"
 #include "sitedata.h"
 
@@ -1288,6 +1289,10 @@ void AdBlocker::interceptRequest(QWebEngineUrlRequestInfo &info)
 {
     if (m_gpc.load(std::memory_order_relaxed))
         info.setHttpHeader(QByteArrayLiteral("Sec-GPC"), QByteArrayLiteral("1"));
+    // A site that turns Hermod's engine away gets another user agent.
+    const QByteArray agent = SiteAgent::forUrl(info.requestUrl());
+    if (!agent.isEmpty())
+        info.setHttpHeader(QByteArrayLiteral("User-Agent"), agent);
     const auto type = info.resourceType();
     if (type == QWebEngineUrlRequestInfo::ResourceTypeMainFrame
         || type == QWebEngineUrlRequestInfo::ResourceTypeNavigationPreloadMainFrame) {

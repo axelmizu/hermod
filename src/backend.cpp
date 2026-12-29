@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "siteagent.h"
 #include "extensionpackage.h"
 #include "https.h"
 #include "reader.h"
@@ -812,4 +813,9 @@ QString Backend::keysFromPress(int key, int modifiers) const
     if (key == Qt::Key_Backtab)
         return QKeySequence(QKeyCombination(mods | Qt::ShiftModifier, Qt::Key_Tab)).toString(QKeySequence::PortableText);
     return QKeySequence(QKeyCombination(mods, Qt::Key(key))).toString(QKeySequence::PortableText);
+}
+
+QString Backend::siteAgentScript() const
+{
+    return SiteAgent::script();
 }
