@@ -1888,3 +1888,31 @@ shows it and its pictures only to that same origin. A page of the web that
 asks for one is refused (it can't read it anyway: the scheme has no CORS nor
 fetch). The reading list says what's kept of each page and how much room
 they take.
+
+## Signing in to Google (0.3.10)
+
+src/siteagent.cpp (`SiteAgent`). Google's sign-in (accounts.google.com)
+answered "Couldn't sign you in. This browser or app may not be secure" at the
+email step, before looking the account up, although Hermod's user agent has
+no "QtWebEngine" in it. What was tried (December 2026, with a made-up
+`@example.com` address, so nothing reached a real account): Chrome 140's user
+agent (the engine's) and Chrome 159's (Chrome's newest then), each with and
+without the detailed Client Hints headers, and Firefox 162's with them, were
+all turned away; Firefox 162's without them got through ("Couldn't find this
+account", the answer for an address with no account). So Google trusts a
+browser saying it's Firefox, and checks what one saying it's Chrome can do.
+
+Only that site gets Firefox's user agent: in its requests' User-Agent header
+(AdBlocker::interceptRequest, on every profile) and for its scripts
+(navigator.userAgent and appVersion, from a profile script run in every
+frame before the page's own; it does nothing on other sites). The header
+alone wasn't enough: the page's scripts read navigator.userAgent too. Google's
+sign-in in a pop-up or in a frame on another site gets it as well. Every
+other site, the Chrome Web Store and Google's other sites included, keeps
+Hermod's own (Chrome's). The detailed Client Hints headers
+(Sec-CH-UA-Full-Version-List, -Platform-Version, -Arch...), which a site gets
+only when it asks, are off on every profile: they'd say Chromium where the
+user agent says Firefox, and they're one more thing to tell computers apart
+by; the short Sec-CH-UA ones and navigator.userAgentData stay. Firefox's
+version is set in siteagent.cpp; move it on with Hermod's releases now and
+then.
