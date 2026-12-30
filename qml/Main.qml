@@ -1113,10 +1113,25 @@ QtObject {
         BrowserWindow {}
     }
 
-    // Some sites (Google sign-in among them) turn away browsers that name
-    // the Qt web engine in their user agent; the rest of it is Chrome's.
+    // Some sites turn away browsers that name the Qt web engine in their
+    // user agent; the rest of it is Chrome's. The detailed Client Hints
+    // headers (Sec-CH-UA-Full-Version-List, -Platform-Version, -Arch...), sent
+    // when a site asks, aren't: they'd contradict the Firefox user agent
+    // Google's sign-in gets (SiteAgent), and they're one more thing to tell
+    // computers apart by. The short Sec-CH-UA ones and what scripts can ask
+    // (navigator.userAgentData) stay.
     function setUpProfile(profile) {
         profile.httpUserAgent = profile.httpUserAgent.replace(/ QtWebEngine\/\S+/, "")
+        profile.clientHints.isAllClientHintsEnabled = false
+        // Google's sign-in's scripts see the same Firefox user agent its
+        // requests carry (SiteAgent); the script does nothing elsewhere.
+        const agent = WebEngine.script()
+        agent.name = "hermod-site-agent"
+        agent.sourceCode = Backend.siteAgentScript()
+        agent.injectionPoint = WebEngineScript.DocumentCreation
+        agent.worldId = WebEngineScript.MainWorld
+        agent.runsOnSubFrames = true
+        profile.userScripts.insert(agent)
         applySpellCheck(profile)
         SiteData.attach(profile)
         Offline.attach(profile)
