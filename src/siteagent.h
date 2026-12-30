@@ -20,4 +20,11 @@ QByteArray firefox();
 // A page script that gives navigator.userAgent (and appVersion) the same
 // user agent in the frames of those sites, and does nothing elsewhere.
 QString script();
+
+// It isn't always enough: Google still turns Hermod away some of the time.
+// Is url the page where it says so?
+bool refused(const QUrl &url);
+// Where to sign in instead, in another browser: the page the person came
+// from, or else where Google was to go on to, or its sign-in's start.
+QUrl startAgainAt(const QUrl &refusedPage, const QUrl &cameFrom);
 }

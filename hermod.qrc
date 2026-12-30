@@ -37,6 +37,7 @@
     <file>qml/ToggleSwitch.qml</file>
         <file>qml/ShieldButton.qml</file>
         <file>qml/AdBlockView.qml</file>
+        <file>qml/SignInBar.qml</file>
         <file>qml/StoreBar.qml</file>
         <file>qml/DevTools.qml</file>
         <file>qml/ImportView.qml</file>

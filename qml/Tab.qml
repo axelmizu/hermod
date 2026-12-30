@@ -24,6 +24,14 @@ Item {
     readonly property var containerInfo: browser && container !== "" ? browser.app.containerOf(container) : null
     // Made for a page's pop-up (it stays in the colour it's opened in).
     property bool popup: false
+    // For Google's sign-in (SignInBar): the page whose link or pop-up this tab
+    // is, whether it's a pop-up window of that page, and the last page here
+    // that wasn't Google's sign-in. A pop-up is often on a go-between page
+    // first, so its opener counts more.
+    property string openedFrom: ""
+    property bool dialog: false
+    property string lastSite: ""
+    readonly property string signInFrom: dialog && openedFrom !== "" ? openedFrom : lastSite !== "" ? lastSite : openedFrom
     // Whether it has shown a page (a tab that hasn't goes when its page moves
     // to a colour: BrowserWindow.reopenInContainer).
     property bool everLoaded: false
@@ -62,7 +70,11 @@ Item {
         if (!isPrivate && browser)
             browser.app.saveSessionSoon()
     }
-    onUrlChanged: sessionChanged()
+    onUrlChanged: {
+        sessionChanged()
+        if (/^https?:/i.test(url) && Backend.host(url) !== "accounts.google.com")
+            lastSite = url
+    }
     onTitleChanged: sessionChanged()
     onPinnedChanged: sessionChanged()
     onGroupChanged: sessionChanged()
@@ -1318,6 +1330,10 @@ Item {
         }
     }
 
+    SignInBar {
+        browser: tab.browser
+        tab: tab
+    }
     StoreBar {
         id: storeBar
         browser: tab.browser

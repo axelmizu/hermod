@@ -1,7 +1,9 @@
 #include "siteagent.h"
 
 #include <QSysInfo>
+#include <QRegularExpression>
 #include <QUrl>
+#include <QUrlQuery>
 
 namespace SiteAgent {
 
@@ -43,6 +45,29 @@ QByteArray forUrl(const QUrl &url)
     if (url.host() == QLatin1String("accounts.google.com"))
         return firefox();
     return QByteArray();
+}
+
+bool refused(const QUrl &url)
+{
+    static const QRegularExpression page(QStringLiteral("^/(v[0-9]+/)?signin/rejected/?$"));
+    return url.scheme() == QLatin1String("https") && url.host() == QLatin1String("accounts.google.com")
+        && page.match(url.path()).hasMatch();
+}
+
+QUrl startAgainAt(const QUrl &refusedPage, const QUrl &cameFrom)
+{
+    const auto usable = [](const QUrl &u) {
+        return u.isValid() && (u.scheme() == QLatin1String("https") || u.scheme() == QLatin1String("http"))
+            && !u.host().isEmpty() && u.host() != QLatin1String("accounts.google.com") && u.userInfo().isEmpty();
+    };
+    if (usable(cameFrom))
+        return cameFrom;
+    // "continue" is only believed for Google's own sites.
+    const QUrl next(QUrlQuery(refusedPage).queryItemValue(QStringLiteral("continue"), QUrl::FullyDecoded));
+    static const QRegularExpression google(QStringLiteral("(^|\\.)(google|youtube)\\.com$"));
+    if (usable(next) && next.scheme() == QLatin1String("https") && google.match(next.host()).hasMatch())
+        return next;
+    return QUrl(QStringLiteral("https://accounts.google.com/"));
 }
 
 }

@@ -1,5 +1,5 @@
 project('hermod', 'cpp',
-  version: '0.3.11',
+  version: '0.3.12',
   meson_version: '>= 1.0',
   default_options: ['cpp_std=c++17', 'buildtype=release', 'warning_level=2'])
 
@@ -31,7 +31,7 @@ moc = qt6.compile_moc(headers: ['src/backend.h', 'src/adblock.h', 'src/notifier.
 resources = qt6.compile_resources(sources: 'hermod.qrc')
 
 executable('valkyrie-browser',
-  'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/siteagent.cpp', 'src/linkclean.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
+  'src/main.cpp', 'src/backend.cpp', 'src/adblock.cpp', 'src/siteagent.cpp', 'src/otherbrowsers.cpp', 'src/linkclean.cpp', 'src/wallpaper.cpp', 'src/notifier.cpp',
   'src/importer.cpp', 'src/printer.cpp', 'src/https.cpp', 'src/sitedata.cpp', 'src/safestorage.cpp', 'src/reader.cpp',
   'src/spellcheck.cpp', 'src/mpris.cpp', 'src/passwords.cpp', 'src/newpassword.cpp', 'src/firefoxlogins.cpp', 'src/profiles.cpp',
   'src/siteapps.cpp', 'src/desktopapps.cpp', 'src/pictures.cpp', 'src/gna.cpp', 'src/gnawire.cpp', 'src/networks.cpp', 'src/pip.cpp', 'src/odinicon.cpp',
@@ -100,6 +100,13 @@ siteagent_test = executable('siteagent-test', 'tests/siteagent-test.cpp', 'src/s
   cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
   install: false)
 test('siteagent', siteagent_test)
+
+# Finding the other browsers, among made-up ones, and opening a page in one.
+otherbrowsers_test = executable('otherbrowsers-test', 'tests/otherbrowsers-test.cpp', 'src/otherbrowsers.cpp',
+  dependencies: [dependency('qt6', modules: ['Core']), gio_dep],
+  cpp_args: ['-DQT_NO_CAST_FROM_ASCII'],
+  install: false)
+test('otherbrowsers', otherbrowsers_test)
 
 # Sites, which cookies belong to one, and refusing other sites' cookies.
 sitedata_test = executable('sitedata-test', 'tests/sitedata-test.cpp', 'src/sitedata.cpp',

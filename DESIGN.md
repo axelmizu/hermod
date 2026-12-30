@@ -1938,3 +1938,25 @@ Backend::setFullScreen only adds or removes Qt::WindowFullScreen and leaves
 the maximized state alone: the window manager remembers where the window
 belongs. Seen with WAYLAND_DEBUG=client in a nested Odin, from F11's function
 and from a page's own requestFullscreen, and on a real desktop.
+
+## When Google turns Hermod away (0.3.12)
+
+Google's sign-in still refuses Hermod some of the time (see "Signing in to
+Google"), so the page where it does (`accounts.google.com/v3/signin/rejected`,
+SiteAgent::refused) gets a bar over it (SignInBar.qml): it's Google's doing,
+and the site can be opened in another browser. Only that page's address
+counts, never what a page says; Google's other error pages don't show it.
+
+What opens is the site the person was signing in to, not Google's page: a
+login only counts in the browser where its button was pressed. That's the
+page that opened the pop-up, or the last page in the tab that wasn't Google's
+sign-in, or else the address's own `continue`, believed only for google.com
+and youtube.com over https (SiteAgent::startAgainAt).
+
+The browsers (src/otherbrowsers.cpp, GIO) are the menu entries with the
+category WebBrowser that open https pages, the default one first, without
+Hermod and its site apps. They're started without the variables Hermod sets
+for its own engine. Nothing opens until a button is pressed.
+
+Tested without asking Google anything: the DevTools protocol's Fetch domain
+answers for github.com and accounts.google.com with made-up pages.
