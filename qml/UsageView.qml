@@ -132,9 +132,10 @@ Flickable {
         if (!t)
             return
         note = ""
-        t.browser.closeTab(t)
-        shape = ""
-        refresh()
+        t.browser.askToClose(t, () => {
+            view.shape = ""
+            view.refresh()
+        })
     }
     function sleepTab(t) {
         // The memory of a shared process is freed when all of its tabs sleep.
@@ -293,7 +294,7 @@ Flickable {
                             elide: Text.ElideRight
                             text: row.kind === "background" ? (row.modelData.extensions.length > 0 ? "Extensions and background pages" : "Background pages")
                                 : row.kind === "hermod" ? "Hermod itself"
-                                : row.tabs.length > 1 ? row.tabs.length + " tabs of " + (Backend.host(row.tabs[0].url) || "one site") + ", in one process"
+                                : row.tabs.length > 1 ? row.tabs.length + " tabs of " + (Backend.siteName(row.tabs[0].url) || "one site") + ", in one process"
                                 : ""
                             visible: text !== ""
                             color: Theme.text
@@ -349,7 +350,7 @@ Flickable {
                                 Text {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
-                                    text: [Backend.host(tabLine.t.url), tabLine.t.isPrivate ? "Private" : "",
+                                    text: [Backend.siteName(tabLine.t.url), tabLine.t.isPrivate ? "Private" : "",
                                            tabLine.t.visible ? "In sight" : "", tabLine.t.asleep ? "Paused" : ""].filter(x => x !== "").join(" · ")
                                     visible: text !== ""
                                     color: Theme.subtext

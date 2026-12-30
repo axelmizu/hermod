@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "addresses.h"
 #include "siteagent.h"
 #include "otherbrowsers.h"
 #include "extensionpackage.h"
@@ -223,55 +224,15 @@ QString Backend::inputToUrl(const QString &text, const QString &searchTemplate) 
     const QString t = text.trimmed();
     if (t.isEmpty())
         return QString();
-
-    // A full URL. javascript: is left out on purpose: pasted into the address
-    // bar it runs code in the open page, a common trick of scammers.
-    static const QRegularExpression scheme(
-            QStringLiteral("^(https?|file|ftp|about|view-source|data):"),
-            QRegularExpression::CaseInsensitiveOption);
-    if (scheme.match(t).hasMatch())
-        return QUrl::fromUserInput(t).toString(QUrl::FullyEncoded);
-
-    if (t.startsWith(QLatin1Char('/')) || t.startsWith(QLatin1String("~/"))) {
-        const QString path = t.startsWith(QLatin1Char('~')) ? QDir::homePath() + t.mid(1) : t;
-        return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
-    }
-
-    static const QRegularExpression space(QStringLiteral("\\s"));
-    static const QRegularExpression hostLike(QStringLiteral(
-            "^(localhost|\\d{1,3}(\\.\\d{1,3}){3}|\\[[0-9a-fA-F:]+\\]|"
-            "([a-zA-Z0-9-]+\\.)+[a-zA-Z][a-zA-Z0-9-]+)(:\\d{1,5})?([/?#].*)?$"));
-    if (!t.contains(space)) {
-        const QRegularExpressionMatch m = hostLike.match(t);
-        if (m.hasMatch()) {
-            const QString h = m.captured(1);
-            const bool local = h == QLatin1String("localhost") || h.at(0).isDigit()
-                    || h.startsWith(QLatin1Char('['));
-            return QUrl::fromUserInput(QString::fromLatin1(local ? "http://" : "https://") + t)
-                    .toString(QUrl::FullyEncoded);
-        }
-    }
-    return searchUrl(t, searchTemplate);
+    const QString address = Addresses::typed(t);
+    return address.isEmpty() ? searchUrl(t, searchTemplate) : address;
 }
 
-QString Backend::displayUrl(const QString &url) const
-{
-    const QUrl u(url);
-    if (!u.isValid() || url.isEmpty())
-        return QString();
-    if (u.scheme() == QLatin1String("https") || u.scheme() == QLatin1String("http")) {
-        QString s = u.toDisplayString(QUrl::RemoveScheme | QUrl::StripTrailingSlash);
-        if (s.startsWith(QLatin1String("//")))
-            s.remove(0, 2);
-        // QUrl keeps the slash of a bare site ("example.com/").
-        if (s.endsWith(QLatin1Char('/')) && u.path() == QLatin1String("/") && !u.hasQuery() && !u.hasFragment())
-            s.chop(1);
-        return s;
-    }
-    if (u.isLocalFile())
-        return u.toLocalFile();
-    return u.toDisplayString();
-}
+QString Backend::displayUrl(const QString &url) const { return Addresses::shown(url); }
+
+QString Backend::editableUrl(const QString &url) const { return Addresses::editable(url); }
+
+QString Backend::siteName(const QString &url) const { return Addresses::siteName(url); }
 
 int Backend::screenshotTab() const
 {

@@ -9,7 +9,7 @@ Rectangle {
 
     property var error: null
     property bool advanced: false
-    readonly property string host: error ? Backend.host(error.url.toString()) : ""
+    readonly property string host: error ? Backend.siteName(error.url.toString()) : ""
 
     function show(e) {
         error = e

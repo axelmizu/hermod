@@ -145,7 +145,7 @@ ColumnLayout {
                     Text {
                         readonly property string kept: view.keptText(row.modelData.url)
                         Layout.fillWidth: true
-                        text: Backend.host(row.modelData.url) + (kept !== "" ? " · " + kept : "")
+                        text: Backend.siteName(row.modelData.url) + (kept !== "" ? " · " + kept : "")
                         elide: Text.ElideRight
                         color: Theme.subtext
                         font.pixelSize: Theme.px(11)

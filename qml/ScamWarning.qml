@@ -12,7 +12,7 @@ Rectangle {
     property var tab
     property string kind: ""      // "scam" or "malware"; empty: not shown
     property string address: ""
-    readonly property string host: Backend.host(address)
+    readonly property string host: Backend.siteName(address)
 
     function show(url, what) {
         address = url

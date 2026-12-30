@@ -94,6 +94,10 @@ public:
     Q_INVOKABLE QString inputToUrl(const QString &text, const QString &searchTemplate) const;
     // A URL as shown in the address bar while it is not being edited.
     Q_INVOKABLE QString displayUrl(const QString &url) const;
+    // The same but complete, for editing; and a site's name for messages
+    // (Addresses). host is the name things are kept under.
+    Q_INVOKABLE QString editableUrl(const QString &url) const;
+    Q_INVOKABLE QString siteName(const QString &url) const;
     Q_INVOKABLE QString host(const QString &url) const;
     // scheme://host[:port], the part of a URL site permissions belong to.
     Q_INVOKABLE QString origin(const QString &url) const;

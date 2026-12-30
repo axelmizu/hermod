@@ -59,7 +59,7 @@ Rectangle {
             textFormat: Text.PlainText
             text: !bar.login ? ""
                   : (bar.action === "update" ? "Update the saved password" : "Save the password")
-                    + (bar.login.username !== "" ? " of " + bar.login.username : "") + " for " + Backend.host(bar.login.url) + "?"
+                    + (bar.login.username !== "" ? " of " + bar.login.username : "") + " for " + Backend.siteName(bar.login.url) + "?"
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             color: Theme.text
             font.pixelSize: Theme.px(13)
