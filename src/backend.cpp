@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "siteagent.h"
+#include "otherbrowsers.h"
 #include "extensionpackage.h"
 #include "https.h"
 #include "reader.h"
@@ -825,3 +826,14 @@ QString Backend::siteAgentScript() const
 {
     return SiteAgent::script();
 }
+
+bool Backend::signInRefused(const QString &url) const { return SiteAgent::refused(QUrl(url)); }
+
+QString Backend::signInAgainAt(const QString &refusedPage, const QString &cameFrom) const
+{
+    return QString::fromLatin1(SiteAgent::startAgainAt(QUrl(refusedPage), QUrl(cameFrom)).toEncoded());
+}
+
+QVariantList Backend::otherBrowsers() const { return OtherBrowsers::list(); }
+
+bool Backend::openInOtherBrowser(const QString &id, const QString &url) const { return OtherBrowsers::open(id, url); }

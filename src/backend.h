@@ -145,6 +145,12 @@ public:
     Q_INVOKABLE QString storeShim(const QString &installedJson) const;
     // The script giving Google's sign-in Firefox's user agent (SiteAgent).
     Q_INVOKABLE QString siteAgentScript() const;
+    // Google's page saying it turned Hermod away, where to sign in instead
+    // (SiteAgent), and the browsers to do it in (OtherBrowsers).
+    Q_INVOKABLE bool signInRefused(const QString &url) const;
+    Q_INVOKABLE QString signInAgainAt(const QString &refusedPage, const QString &cameFrom) const;
+    Q_INVOKABLE QVariantList otherBrowsers() const;
+    Q_INVOKABLE bool openInOtherBrowser(const QString &id, const QString &url) const;
     // Reader view: Mozilla Readability's scripts ("readerable", "readability")
     // and the page made of the article it found (Reader::page).
     Q_INVOKABLE QString readerScript(const QString &name) const;

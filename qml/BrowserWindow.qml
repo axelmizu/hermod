@@ -745,12 +745,19 @@ Window {
         // A site app's pop-ups (a login, a call) and its own pages are its windows.
         if (siteApp && (request.destination === WebEngineNewWindowRequest.InNewDialog
                         || request.destination === WebEngineNewWindowRequest.InNewTab && isOwnSite(url))) {
-            request.openIn(app.siteAppWindow(siteApp, "", true).view)
+            const w = app.siteAppWindow(siteApp, "", true)
+            rememberOpener(w.currentTab, fromTab, request)
+            request.openIn(w.view)
             return
         }
         // In the same colour, its pop-up shares its logins.
         const t = newTab("", request.destination === WebEngineNewWindowRequest.InNewBackgroundTab, true, true, fromTab.container)
+        rememberOpener(t, fromTab, request)
         request.openIn(t.view)
+    }
+    function rememberOpener(t, fromTab, request) {
+        t.openedFrom = fromTab.signInFrom
+        t.dialog = request.destination === WebEngineNewWindowRequest.InNewDialog
     }
     // Is that address on the site app's own site?
     function isOwnSite(url) {
