@@ -1532,6 +1532,9 @@ QtObject {
                 w.newTab("")
             }
         }
+        // Ctrl+Shift+T brings back what was open when Hermod closed.
+        if (!restored)
+            closedWindows = previousSession.map(tabs => ({ tabs: tabs.filter(t => !t.pinned), closedTabs: [], when: 0 })).filter(w => w.tabs.length > 0)
         const unpinnedCount = previousSession.reduce((n, tabs) => n + tabs.filter(t => !t.pinned).length, 0)
         if (crashed && !restored && unpinnedCount > 0) {
             if (Backend.debugConsole())
@@ -1640,7 +1643,47 @@ QtObject {
         if (w.ordinary)
             lastNormalWindow = w
     }
+    // ---- windows closed lately, the last one at the end: { tabs (as
+    // sessionTabs), closedTabs, when }. Only for as long as Hermod runs (the
+    // windows of the last run, at the start), and never private windows or
+    // site apps.
+    property var closedWindows: []
+    function rememberWindow(w) {
+        let tabs = w.sessionTabs(), closed = w.closedTabs
+        // It closed with its last tab: that's the one to bring back.
+        if (tabs.length === 0 && closed.length > 0) {
+            tabs = [closed[closed.length - 1]]
+            closed = closed.slice(0, -1)
+        }
+        if (tabs.length > 0)
+            closedWindows = closedWindows.concat([{ tabs: tabs, closedTabs: closed, when: Date.now() }]).slice(-10)
+    }
+    // from: the window it was asked in. Its tabs open there if it's empty.
+    // False if there was nothing left to open.
+    function reopenWindow(entry, from) {
+        if (closedWindows.indexOf(entry) < 0)
+            return false
+        closedWindows = closedWindows.filter(x => x !== entry)
+        // Pinned tabs a new window has brought back already (newWindow).
+        const pinned = [].concat(...windows.filter(x => x.ordinary).map(x => x.tabs.filter(t => t.pinned)))
+        const tabs = entry.tabs.filter(s => !s.pinned || !pinned.some(t => t.url === s.url && t.container === (s.container || "")))
+        if (tabs.length === 0)
+            return false
+        const loose = from && from.ordinary ? from.tabs.filter(t => !t.pinned) : []
+        const blank = loose.length === 1 && loose[0].isNewTab && loose[0] !== welcomeTab ? loose[0] : null
+        const w = openSavedTabs(tabs, blank ? from : null)
+        if (blank)
+            w.closeTab(blank)
+        w.closedTabs = entry.closedTabs.concat(blank ? w.closedTabs : [])
+        w.raise()
+        w.requestActivate()
+        if (Backend.debugConsole())
+            console.log("[tabs] reopened a window of", tabs.length, "tabs")
+        return true
+    }
     function windowClosing(w) {
+        if (w.ordinary && !quitting)
+            rememberWindow(w)
         const lastNormal = w.ordinary && windows.filter(x => x !== w && x.ordinary).length === 0
         if (pipTab && pipTab.browser === w)
             closePip(false)
@@ -1756,6 +1799,7 @@ QtObject {
     // After a crash, when Hermod starts with a new tab: the tabs that were open.
     function restorePreviousSession() {
         const first = windows.find(w => w.ordinary) || null
+        closedWindows = closedWindows.filter(w => w.when > 0)
         previousSession.forEach((saved, i) => {
             const unpinned = saved.filter(t => !t.pinned)
             if (unpinned.length > 0)
@@ -2286,6 +2330,9 @@ QtObject {
             done.push(several(Store.clearHistory(since), "page", "pages"))
             for (const w of windows)
                 w.closedTabs = since > 0 ? w.closedTabs.filter(e => Store.inHistory(e.url)) : []
+            const kept = list => list.filter(e => Store.inHistory(e.url))
+            closedWindows = since > 0 ? closedWindows.map(w => ({ tabs: kept(w.tabs), closedTabs: kept(w.closedTabs), when: w.when }))
+                                                     .filter(w => w.tabs.length > 0) : []
         }
         if (what.downloads)
             done.push(several(clearFinishedDownloads(since), "download", "downloads"))

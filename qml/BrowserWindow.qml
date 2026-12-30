@@ -311,7 +311,7 @@ Window {
             setPageFullScreen(false)
         const beside = leavePair(t)
         if (!t.isNewTab && !privateMode && !quietly)
-            closedTabs = closedTabs.concat([{ url: t.url, container: t.container }]).slice(-25)
+            closedTabs = closedTabs.concat([{ url: t.url, title: t.title, container: t.container, when: Date.now() }]).slice(-25)
         app.pipTabGone(t)
         app.shareLeft(t, true)
         t.refuseShare()
@@ -714,12 +714,18 @@ Window {
         tabs = tabs.concat([t])
         activate(t)
     }
+    // The tab this window closed last, or a window closed since then.
     function reopenClosedTab() {
-        if (closedTabs.length === 0)
+        const last = closedTabs[closedTabs.length - 1]
+        for (let w; ordinary && (w = app.closedWindows[app.closedWindows.length - 1]) && (!last || w.when >= last.when);)
+            if (app.reopenWindow(w, win))
+                return
+        if (!last) {
+            showNotice(privateMode ? "Private windows don't remember closed tabs" : "No closed tab or window to reopen", "", null, true)
             return
-        const e = closedTabs[closedTabs.length - 1]
+        }
         closedTabs = closedTabs.slice(0, -1)
-        newTab(e.url, false, false, false, e.container)
+        newTab(last.url, false, false, false, last.container)
     }
     // The page of tab t (or url) in a tab of colour c ("" none), in its
     // place. A tab that hasn't shown a page closes; one that has stays,
@@ -2318,6 +2324,8 @@ Window {
             app.newWindow(step.argument ? [step.argument] : [], false)
         } else if (action === "closeNormal") {
             app.windows.filter(w => !w.privateMode).forEach(w => w.close())
+        } else if (action === "closeOthers") {
+            app.windows.filter(w => w !== win).forEach(w => w.close())
         } else if (action === "type") {
             Backend.typeForTest(target, step.argument.replace(/\\n/g, "\n"))
         } else if (action === "key") {

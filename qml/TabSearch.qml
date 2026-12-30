@@ -1,6 +1,6 @@
 // Tab search (Ctrl+Shift+A, or the button beside the tabs): find an open
-// tab of any window by typing part of its title or address, or one closed
-// lately in this window. Private windows list only private tabs, and normal
+// tab of any window by typing part of its title or address, one closed
+// lately in this window, or a window closed lately. Private windows list only private tabs, and normal
 // windows only normal ones.
 import QtQuick
 import QtQuick.Controls
@@ -22,7 +22,7 @@ Popup {
     readonly property var matches: {
         const words = field.text.toLowerCase().split(/\s+/).filter(w => w !== "")
         return entries.filter(e => {
-            const text = (e.title + " " + e.url).toLowerCase()
+            const text = (e.title + " " + e.url + " " + (e.words || "")).toLowerCase()
             return words.every(w => text.indexOf(w) >= 0)
         })
     }
@@ -41,6 +41,12 @@ Popup {
         for (const e of browser.closedTabs.slice().reverse())
             out.push({ tab: null, window: null, title: Backend.displayUrl(e.url), url: "Closed lately", closedUrl: e.url, closedContainer: e.container,
                        here: false, current: false })
+        for (const w of browser.ordinary ? browser.app.closedWindows.slice().reverse() : []) {
+            const first = w.tabs.find(t => t.active) || w.tabs[0], more = w.tabs.length - 1
+            out.push({ tab: null, window: null, title: (first.title || Backend.displayUrl(first.url)) + (more > 0 ? " and " + more + " more" : ""),
+                       url: "Window closed lately", words: w.tabs.map(t => t.title + " " + Backend.displayUrl(t.url)).join(" "),
+                       closedWindow: w, closedUrl: "", here: false, current: false })
+        }
         entries = out
         field.text = ""
         highlighted = 0
@@ -54,7 +60,7 @@ Popup {
         if (!e)
             return
         if (Backend.debugConsole())
-            console.log("[tabs] search", JSON.stringify(field.text), "chose", e.tab ? e.tab.url : "closed " + e.closedUrl)
+            console.log("[tabs] search", JSON.stringify(field.text), "chose", e.tab ? e.tab.url : e.closedWindow ? "a closed window" : "closed " + e.closedUrl)
         close()
         if (e.tab) {
             e.window.activate(e.tab)
@@ -62,6 +68,8 @@ Popup {
                 e.window.raise()
                 e.window.requestActivate()
             }
+        } else if (e.closedWindow) {
+            browser.app.reopenWindow(e.closedWindow, browser)
         } else {
             browser.newTab(e.closedUrl, false, false, false, e.closedContainer || "")
         }
@@ -153,7 +161,7 @@ Popup {
                         Icon {
                             anchors.centerIn: parent
                             size: 15
-                            name: modelData.tab ? (modelData.tab.isNewTab ? "search" : "globe") : "history"
+                            name: modelData.tab ? (modelData.tab.isNewTab ? "search" : "globe") : modelData.closedWindow ? "window" : "history"
                             color: Theme.subtext
                             visible: !icon.visible
                         }

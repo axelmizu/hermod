@@ -1992,3 +1992,16 @@ PageDialog.qml replaces Qt's own for alert, confirm, prompt, leaving, and HTTP
 and proxy sign-in. It covers its tab only, so a page can't lock the browser. A
 page waiting for an answer runs nothing, so a dialog that's taken away must be
 answered too: reloading during an alert hung the page until it was.
+
+## Reopening a closed window (0.3.14)
+
+Ctrl+Shift+T opens the tab the window closed last, or a window closed since
+then, whichever is newer. A window comes back as openSavedTabs opens a saved
+one (pins, groups, split views, colours, the open tab), with its own list of
+closed tabs. The last ten are kept in memory only (Main.closedWindows), never
+private windows or site apps, and clearing the history clears them too. At a
+start that doesn't continue where you left off, they are the last run's
+windows. In a window with only an empty tab the tabs open right there. With
+nothing to reopen (a window with only new tabs isn't kept), a notice says so. The
+menu and the tab search list them. A window that closed with its last tab
+brings back that tab.
