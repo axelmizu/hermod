@@ -331,6 +331,12 @@ void Backend::dragForTest(QObject *object, qreal x1, qreal y1, qreal x2, qreal y
     send(QEvent::MouseButtonRelease, { x2, y2 }, Qt::LeftButton, Qt::NoButton);
 }
 
+void Backend::setFullScreen(QObject *object, bool on) const
+{
+    if (auto *window = qobject_cast<QWindow *>(object))
+        window->setWindowStates(window->windowStates().setFlag(Qt::WindowFullScreen, on));
+}
+
 void Backend::mouseForTest(QObject *object, const QString &kind, qreal x, qreal y) const
 {
     auto *window = qobject_cast<QWindow *>(object);

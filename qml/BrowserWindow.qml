@@ -34,7 +34,6 @@ Window {
         panelPage = "settings"
     }
     property bool pageFullScreen: false
-    property int visibilityBeforeFullScreen: Window.Windowed
 
     readonly property bool fullScreen: visibility === Window.FullScreen
     readonly property bool maximized: visibility === Window.Maximized
@@ -1004,25 +1003,18 @@ Window {
             return
         pageFullScreen = on
         if (on) {
-            visibilityBeforeFullScreen = fullScreen ? Window.Windowed : visibility
-            showFullScreen()
-        } else if (visibilityBeforeFullScreen === Window.Maximized) {
-            showMaximized()
+            Backend.setFullScreen(win, true)
         } else {
-            showNormal()
+            Backend.setFullScreen(win, false)
         }
     }
     function toggleFullScreen() {
         if (pageFullScreen && view) {
             view.triggerWebAction(WebEngineView.ExitFullScreen)
         } else if (fullScreen) {
-            if (visibilityBeforeFullScreen === Window.Maximized)
-                showMaximized()
-            else
-                showNormal()
+            Backend.setFullScreen(win, false)
         } else {
-            visibilityBeforeFullScreen = visibility
-            showFullScreen()
+            Backend.setFullScreen(win, true)
         }
     }
 

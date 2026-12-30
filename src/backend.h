@@ -78,6 +78,11 @@ public:
     Q_INVOKABLE void hoverForTest(QObject *window, qreal x, qreal y) const;
     // One step of a drag ("down", "move" or "up" with the left button), to
     // look at the window in the middle of it; or "wheel" one notch down.
+    // Into full screen and out of it. A maximized window stays maximized
+    // meanwhile: Qt's showFullScreen and showMaximized drop that and ask for
+    // it again before leaving full screen, which Odin turns down, so the
+    // window came back in another place and not maximized.
+    Q_INVOKABLE void setFullScreen(QObject *window, bool on) const;
     Q_INVOKABLE void mouseForTest(QObject *window, const QString &kind, qreal x, qreal y) const;
     // Types text into window's focused item ("\n" is Return).
     Q_INVOKABLE void typeForTest(QObject *window, const QString &text) const;
