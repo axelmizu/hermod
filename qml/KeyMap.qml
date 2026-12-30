@@ -13,7 +13,7 @@ QtObject {
     readonly property var actions: [
         { id: "newTab", group: "Tabs", label: "New tab", keys: ["Ctrl+T"] },
         { id: "closeTab", group: "Tabs", label: "Close the tab", keys: ["Ctrl+W", "Ctrl+F4"] },
-        { id: "reopenTab", group: "Tabs", label: "Open the tab closed last", keys: ["Ctrl+Shift+T"] },
+        { id: "reopenTab", group: "Tabs", label: "Open the tab or window closed last", keys: ["Ctrl+Shift+T"] },
         { id: "nextTab", group: "Tabs", label: "Next tab", keys: ["Ctrl+Tab", "Ctrl+PgDown"] },
         { id: "previousTab", group: "Tabs", label: "Previous tab", keys: ["Ctrl+Shift+Tab", "Ctrl+Backtab", "Ctrl+PgUp"] },
         { id: "tab1", group: "Tabs", label: "First tab", keys: ["Ctrl+1"] },

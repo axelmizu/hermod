@@ -88,6 +88,13 @@ Popup {
 
             MenuRow { Layout.fillWidth: true; icon: "plus"; text: "New tab"; shortcut: KeyMap.label("newTab"); onTriggered: menu.run(() => menu.browser.newTab("")) }
             MenuRow { Layout.fillWidth: true; icon: "window"; text: "New window"; shortcut: KeyMap.label("newWindow"); onTriggered: menu.run(() => menu.browser.app.newWindow([], false)) }
+            MenuRow {
+                Layout.fillWidth: true
+                visible: menu.browser.ordinary && menu.browser.app.closedWindows.length > 0
+                icon: "history"
+                text: "Reopen the closed window"
+                onTriggered: menu.run(() => menu.browser.app.reopenWindow(menu.browser.app.closedWindows[menu.browser.app.closedWindows.length - 1], menu.browser))
+            }
             MenuRow { Layout.fillWidth: true; icon: "private"; text: "New private window"; shortcut: KeyMap.label("newPrivateWindow"); onTriggered: menu.run(() => menu.browser.app.newWindow([], true)) }
             MenuRow { Layout.fillWidth: true; icon: "user"; text: "Profiles"; onTriggered: menu.run(() => menu.browser.togglePanel("profiles")) }
             MenuRow { Layout.fillWidth: true; visible: !menu.browser.privateMode && !menu.browser.siteApp; icon: "user"; tint: Theme.groupColor("amber"); text: "Tabs in colours"; onTriggered: menu.run(() => menu.browser.togglePanel("colours")) }
