@@ -1891,6 +1891,16 @@ they take.
 
 ## Signing in to Google (0.3.10)
 
+**Not reliable (found after the release).** The table of tries below was too
+small: with the very same Hermod 0.3.10 and new profiles, Google sometimes
+accepts the email and sometimes answers "This browser or app may not be
+secure", and a person signing in with a real account was refused right after
+the email. Also hiding navigator.userAgentData and the short Sec-CH-UA headers
+(what still says Chromium) didn't visibly help: 1 of 3 tries accepted with
+either, 2 of 3 as shipped. A pop-up gets the same user agent as a tab, so
+that isn't the cause. Google started showing a captcha, so don't test this
+with many tries from one address.
+
 src/siteagent.cpp (`SiteAgent`). Google's sign-in (accounts.google.com)
 answered "Couldn't sign you in. This browser or app may not be secure" at the
 email step, before looking the account up, although Hermod's user agent has
@@ -1916,3 +1926,15 @@ user agent says Firefox, and they're one more thing to tell computers apart
 by; the short Sec-CH-UA ones and navigator.userAgentData stay. Firefox's
 version is set in siteagent.cpp; move it on with Hermod's releases now and
 then.
+
+## Leaving full screen (0.3.11)
+
+A maximized window that went full screen (a video, or F11) came back in Odin
+at its place from before it was maximized, with the maximized size and no
+longer maximized. Qt's showFullScreen() takes the maximized state away, and
+showMaximized() asks for it again *before* leaving full screen; Odin turns
+that down while the window is full screen (`toggle_maximize`). So
+Backend::setFullScreen only adds or removes Qt::WindowFullScreen and leaves
+the maximized state alone: the window manager remembers where the window
+belongs. Seen with WAYLAND_DEBUG=client in a nested Odin, from F11's function
+and from a page's own requestFullscreen, and on a real desktop.
