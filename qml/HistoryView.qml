@@ -70,7 +70,7 @@ ColumnLayout {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: Backend.host(modelData.url)
+                        text: Backend.siteName(modelData.url)
                         elide: Text.ElideRight
                         color: Theme.subtext
                         font.pixelSize: Theme.px(11)

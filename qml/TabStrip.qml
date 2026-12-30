@@ -134,7 +134,7 @@ Flickable {
                         narrow: strip.narrow
                         groupColor: cell.modelData.group ? Theme.groupColor(cell.modelData.group.color) : "transparent"
                         onActivated: strip.browser.activate(tab)
-                        onCloseRequested: strip.browser.closeTab(tab)
+                        onCloseRequested: strip.browser.askToClose(tab)
                         onDropped: function (dx, dy) { strip.dropped(cell.index, dx, dy) }
                         onMenuRequested: function (x, y) { strip.browser.showTabMenu(tab, x, y) }
                         onHoverChanged: function (on) { strip.browser.tabHover(tab, this, on) }

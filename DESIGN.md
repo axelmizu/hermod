@@ -1960,3 +1960,35 @@ for its own engine. Nothing opens until a button is pressed.
 
 Tested without asking Google anything: the DevTools protocol's Fetch domain
 answers for github.com and accounts.google.com with made-up pages.
+
+## Addresses (0.3.13)
+
+src/addresses.cpp has both directions. **Shown**: without a user name
+(`google.com@evil.example` is evil.example), with characters that can't be
+seen or that turn the text around as %XX, and with a name in its own letters
+only if it can't pass for another: one alphabet per part, and not all letters
+that look Latin under a Latin ending. Otherwise its xn-- form shows. Messages
+use Backend.siteName; Backend.host stays as it was, because settings and
+permissions are kept under it. **Typed**: a name is an address if it ends in
+something on the public suffix list, is at home (`nas.lan`, `.local`, `.test`,
+a number), or has a port; `node.js` and `file: not found` are searches. Things
+at home open over http, except on ports only used with https.
+
+## Closing (0.3.13)
+
+What a person closes (a tab, a group, a window, Quit) goes through
+Tab.askToLeave, which has the engine run the page's beforeunload. Several tabs
+are asked one after the other, and one "Stay" calls it all off. A page that
+doesn't answer in 1.5 seconds is closed. A signal (the computer shutting down)
+doesn't ask. A page that calls window.close() closes, and the tab that opened
+it shows again.
+
+Full screen belongs to one tab (BrowserWindow.fullScreenTab) and ends when
+another tab opens or that one closes or crashes.
+
+## Pages' dialogs (0.3.13)
+
+PageDialog.qml replaces Qt's own for alert, confirm, prompt, leaving, and HTTP
+and proxy sign-in. It covers its tab only, so a page can't lock the browser. A
+page waiting for an answer runs nothing, so a dialog that's taken away must be
+answered too: reloading during an alert hung the page until it was.

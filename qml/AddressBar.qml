@@ -46,7 +46,7 @@ Rectangle {
     }
 
     onDisplayChanged: if (!input.activeFocus) input.text = display
-    onTabChanged: input.text = input.activeFocus ? url : display
+    onTabChanged: input.text = input.activeFocus ? Backend.editableUrl(url) : display
 
     function updateSuggestions(text) {
         const t = text.trim()
@@ -153,7 +153,7 @@ Rectangle {
 
             onActiveFocusChanged: {
                 if (activeFocus) {
-                    text = bar.url
+                    text = Backend.editableUrl(bar.url)
                     selectAll()
                 } else {
                     popup.close()
@@ -166,7 +166,7 @@ Rectangle {
                 if (popup.opened) {
                     popup.close()
                 } else {
-                    text = bar.url
+                    text = Backend.editableUrl(bar.url)
                     selectAll()
                     if (bar.tab && !bar.tab.isNewTab)
                         bar.tab.view.forceActiveFocus()
@@ -388,9 +388,9 @@ Rectangle {
                 color: Theme.subtext
                 font.pixelSize: Theme.px(12)
                 text: bar.scheme === "https"
-                      ? "What you send to " + Backend.host(bar.url) + " is encrypted on its way, so others on the network can't read it."
+                      ? "What you send to " + Backend.siteName(bar.url) + " is encrypted on its way, so others on the network can't read it."
                       : bar.scheme === "http"
-                        ? "Don't type passwords or card numbers here: others on the network could read or change what you send to " + Backend.host(bar.url) + "."
+                        ? "Don't type passwords or card numbers here: others on the network could read or change what you send to " + Backend.siteName(bar.url) + "."
                         : Backend.displayUrl(bar.url)
             }
 
@@ -440,13 +440,13 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: "With sound, on " + SiteData.siteOf(Backend.host(bar.url))
+                        text: "With sound, on " + Backend.siteName(SiteData.siteOf(Backend.host(bar.url)))
                         color: Theme.subtext
                         font.pixelSize: Theme.px(11)
                     }
                 }
                 ToggleSwitch {
-                    name: "Let videos start with sound on " + SiteData.siteOf(Backend.host(bar.url))
+                    name: "Let videos start with sound on " + Backend.siteName(SiteData.siteOf(Backend.host(bar.url)))
                     checked: autoplayRow.allowedHere
                     onToggled: {
                         const t = bar.tab, on = !autoplayRow.allowedHere
@@ -479,14 +479,14 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: cookieRow.allowedHere ? "Allowed on " + SiteData.siteOf(Backend.host(bar.url)) + ": turn it back on if you don't need it"
+                        text: cookieRow.allowedHere ? "Allowed on " + Backend.siteName(SiteData.siteOf(Backend.host(bar.url))) + ": turn it back on if you don't need it"
                                                     : "If a sign-in or a video inside this page doesn't work, turn this off"
                         color: Theme.subtext
                         font.pixelSize: Theme.px(11)
                     }
                 }
                 ToggleSwitch {
-                    name: "Block other sites' cookies on " + SiteData.siteOf(Backend.host(bar.url))
+                    name: "Block other sites' cookies on " + Backend.siteName(SiteData.siteOf(Backend.host(bar.url)))
                     checked: !cookieRow.allowedHere
                     onToggled: bar.browser.app.setThirdPartyAllowed(Backend.host(bar.url), !cookieRow.allowedHere)
                 }

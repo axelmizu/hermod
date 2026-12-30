@@ -30,8 +30,54 @@ Item {
     // first, so its opener counts more.
     property string openedFrom: ""
     property bool dialog: false
+    property var openerTab: null
     property string lastSite: ""
     readonly property string signInFrom: dialog && openedFrom !== "" ? openedFrom : lastSite !== "" ? lastSite : openedFrom
+    // ---- leaving: a page may have something unsaved and ask to stay (its
+    // beforeunload). A crashed or unloaded one can't be asked, and a paused
+    // one is only woken for it if text was typed in it.
+    readonly property bool mayObject: !isNewTab && everLoaded && !crashed && (!asleep || keepLoaded)
+    property var mayGo: null    // called when the page may go
+    function askToLeave(done) {
+        if (!mayObject) {
+            done()
+            return
+        }
+        // Asked already, and not answered yet (the shortcut held down, say).
+        if (mayGo) {
+            mayGo = done
+            if (pageDialog.active)
+                browser.activate(tab)
+            return
+        }
+        // Whatever else it was asking doesn't matter any more.
+        pageDialog.answer(false)
+        if (asleep)
+            web.lifecycleState = WebEngineView.LifecycleState.Active
+        mayGo = done
+        noAnswer.restart()
+        web.triggerWebAction(WebEngineView.RequestClose)
+    }
+    function pageMayClose() {
+        if (mayGo)
+            maybeGo()
+        else
+            browser.closedItself(tab)
+    }
+    function maybeGo() {
+        const done = mayGo
+        mayGo = null
+        noAnswer.stop()
+        if (done)
+            done()
+    }
+    // A page that hangs doesn't keep its tab open.
+    Timer {
+        id: noAnswer
+        interval: 1500
+        onTriggered: tab.maybeGo()
+    }
+
     // Whether it has shown a page (a tab that hasn't goes when its page moves
     // to a colour: BrowserWindow.reopenInContainer).
     property bool everLoaded: false
@@ -42,7 +88,7 @@ Item {
     // The http:// address held back by HTTPS-only mode while its warning shows.
     // Or the one on a scam list.
     readonly property string blockedUrl: scamWarning.visible ? scamWarning.address : httpsWarning.visible ? httpsWarning.insecureUrl : ""
-    readonly property string title: blockedUrl !== "" ? Backend.host(blockedUrl)
+    readonly property string title: blockedUrl !== "" ? Backend.siteName(blockedUrl)
                                   : isNewTab ? (isPrivate ? "Private tab" : "New tab")
                                   : (web.title !== "" ? web.title : Backend.displayUrl(url))
 
@@ -984,6 +1030,10 @@ Item {
                 tab.browser.app.reader.left(tab, true)
                 translatePage.reset()
                 securityKey.cancel()
+                // Answered, not only taken away: a page waiting for one can't
+                // even be reloaded.
+                if (pageDialog.kind !== "leave" && pageDialog.kind !== "login")
+                    pageDialog.answer(false)
                 shareBar.refuse()
                 tab.hasVideo = false
                 tab.readerable = false
@@ -1131,17 +1181,38 @@ Item {
         onTitleChanged: if (!tab.isPrivate && title !== "") Store.setTitle(tab.url, title)
         onNewWindowRequested: function (request) { tab.browser.handleNewWindow(request, tab) }
         onFullScreenRequested: function (request) {
-            if (tab.inPip && request.toggleOn) {
+            if ((tab.inPip || !tab.visible) && request.toggleOn) {
                 request.reject()
                 return
             }
             request.accept()
             if (request.toggleOn)
                 tab.browser.useSide(tab)
-            tab.browser.setPageFullScreen(request.toggleOn)
+            tab.browser.setPageFullScreen(request.toggleOn, tab)
+        }
+        // It closed itself, or it was asked to (askToLeave) and doesn't mind.
+        // Not from inside the signal: the tab may go.
+        onWindowCloseRequested: Qt.callLater(tab.pageMayClose)
+        onJavaScriptDialogRequested: function (request) {
+            request.accepted = true
+            const leaving = request.type === JavaScriptDialogRequest.DialogTypeBeforeUnload
+            if (leaving && tab.mayGo) {
+                noAnswer.stop()
+                // Its question has to be seen.
+                if (!tab.visible)
+                    tab.browser.activate(tab)
+                tab.browser.raise()
+                tab.browser.requestActivate()
+            }
+            pageDialog.ask(leaving ? "leave" : request.type === JavaScriptDialogRequest.DialogTypeAlert ? "alert"
+                           : request.type === JavaScriptDialogRequest.DialogTypeConfirm ? "confirm" : "prompt", request)
+        }
+        onAuthenticationDialogRequested: function (request) {
+            request.accepted = true
+            pageDialog.ask("login", request)
         }
         onWebAuthUxRequested: function (request) { securityKey.open(request) }
-        onDesktopMediaRequested: function (request) { shareBar.ask(request, Backend.host(tab.url)) }
+        onDesktopMediaRequested: function (request) { shareBar.ask(request, Backend.siteName(tab.url)) }
         onPermissionRequested: function (permission) {
             if (permission.permissionType === WebEnginePermission.PermissionType.Notifications
                     && Backend.testGrants().indexOf("notifications") >= 0) {
@@ -1187,6 +1258,9 @@ Item {
         onFindTextFinished: function (result) { tab.browser.findResult(result) }
         onLinkHovered: function (hovered) { tab.hoveredLink = hovered.toString() }
         onRenderProcessTerminated: function (status, code) {
+            if (tab.browser.fullScreenTab === tab)
+                tab.browser.setPageFullScreen(false)
+            pageDialog.drop()
             tab.browser.app.pipTabGone(tab)
             tab.browser.app.reader.left(tab, true)
             tab.browser.app.shareLeft(tab, false)
@@ -1345,6 +1419,18 @@ Item {
         anchors.fill: parent
     }
 
+    PageDialog {
+        id: pageDialog
+        anchors.fill: parent
+        onAnswered: (kind, yes) => {
+            // Staying: whatever wanted it to go is off.
+            if (kind === "leave" && !yes)
+                tab.mayGo = null
+            if (tab.browser.currentTab === tab)
+                web.forceActiveFocus()
+        }
+    }
+
     HttpsWarning {
         id: httpsWarning
         anchors.fill: parent
@@ -1421,7 +1507,8 @@ Item {
             anchors.leftMargin: 10
             anchors.rightMargin: 10
             verticalAlignment: Text.AlignVCenter
-            text: tab.hoveredLink
+            textFormat: Text.PlainText
+            text: Backend.editableUrl(tab.hoveredLink)
             elide: Text.ElideMiddle
             color: Theme.subtext
             font.pixelSize: Theme.px(11)

@@ -76,7 +76,7 @@ Item {
                     width: Math.min(implicitWidth, 270)
                     elide: Text.ElideLeft
                     textFormat: Text.PlainText
-                    text: bar.away ? Backend.host(bar.url) : "Not secure"
+                    text: bar.away ? Backend.siteName(bar.url) : "Not secure"
                     color: bar.insecure ? Theme.warning : Theme.text
                     font.pixelSize: Theme.px(11)
                 }

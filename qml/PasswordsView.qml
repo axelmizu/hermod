@@ -484,7 +484,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         Layout.leftMargin: 8
                         textFormat: Text.PlainText
-                        text: Backend.host(modelData)
+                        text: Backend.siteName(modelData)
                         elide: Text.ElideRight
                         color: Theme.text
                         font.pixelSize: Theme.px(12)

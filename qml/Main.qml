@@ -1269,7 +1269,7 @@ QtObject {
             // A page that doesn't name what plays: its title, from its site.
             Mpris.update({
                 active: true, playing: !!s.playing,
-                title: s.title || t.title, artist: s.artist || (s.title ? "" : Backend.host(t.url)), album: s.album || "",
+                title: s.title || t.title, artist: s.artist || (s.title ? "" : Backend.siteName(t.url)), album: s.album || "",
                 art: s.art || "", url: t.url, position: Number(s.position) || 0, duration: Number(s.duration) || 0,
                 canNext: !!s.canNext, canPrevious: !!s.canPrevious
             })
@@ -1331,7 +1331,7 @@ QtObject {
             return
         // Out of full screen first: the page must be its usual size.
         if (t.browser.pageFullScreen) {
-            t.view.triggerWebAction(WebEngineView.ExitFullScreen)
+            t.browser.leavePageFullScreen()
             pipLater.tab = t
             pipLater.src = src
             pipLater.restart()
@@ -1678,6 +1678,18 @@ QtObject {
     // are saved, then Qt closes them one by one and quits.
     property bool quitting: false
     function quit() {
+        // Pages with something unsaved are asked first, window by window.
+        const ask = list => {
+            const w = list.find(x => windows.indexOf(x) >= 0)
+            if (w)
+                w.askAll(w.tabs, () => ask(list.slice(list.indexOf(w) + 1)))
+            else
+                quitNow()
+        }
+        ask(windows)
+    }
+    // A signal doesn't wait for answers: the computer may be shutting down.
+    function quitNow() {
         saveSessionNow()
         quitting = true
         Qt.quit()
@@ -1773,7 +1785,7 @@ QtObject {
     }
     property Connections signalConnections: Connections {
         target: Backend
-        function onQuitRequested() { app.quit() }
+        function onQuitRequested() { app.quitNow() }
     }
 
     // ---- sync (Sync, in C++): it's told when something changed here, and
@@ -1925,7 +1937,7 @@ QtObject {
             return false
         if (Backend.debugConsole())
             console.log("[scam] refused a download from", Backend.host(url))
-        const reason = Backend.host(url) + (listed === "malware" ? " is known for harmful downloads" : " is known as a scam")
+        const reason = Backend.siteName(url) + (listed === "malware" ? " is known for harmful downloads" : " is known as a scam")
         downloads.insert(0, downloadEntry({ did: nextDownloadId++, fileName: fileName, status: "failed", reason: reason, session: session || 0 }))
         if (lastActiveWindow)
             lastActiveWindow.showNotice("Didn't download " + fileName + ": " + reason)

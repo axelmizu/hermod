@@ -54,7 +54,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: text !== ""
             text: !card.tab || card.tab.isNewTab ? ""
-                  : (Backend.host(card.tab.url) || Backend.displayUrl(card.tab.url))
+                  : (Backend.siteName(card.tab.url) || Backend.displayUrl(card.tab.url))
                     + (card.tab.asleep && card.tab !== card.browser.currentTab ? " · sleeping" : "")
                     + (card.tab.partner ? " · beside " + card.tab.partner.title : "")
             elide: Text.ElideRight

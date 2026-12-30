@@ -14,6 +14,7 @@ IconButton 1.0 IconButton.qml
 MainMenu 1.0 MainMenu.qml
 MenuRow 1.0 MenuRow.qml
 NewTabPage 1.0 NewTabPage.qml
+PageDialog 1.0 PageDialog.qml
 PageMenu 1.0 PageMenu.qml
 PermissionBar 1.0 PermissionBar.qml
 SearchField 1.0 SearchField.qml

@@ -19,6 +19,7 @@
     <file>qml/Main.qml</file>
     <file>qml/MenuRow.qml</file>
     <file>qml/NewTabPage.qml</file>
+    <file>qml/PageDialog.qml</file>
     <file>qml/PageMenu.qml</file>
     <file>qml/PermissionBar.qml</file>
     <file>qml/Prefs.qml</file>

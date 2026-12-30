@@ -34,6 +34,8 @@ Window {
         panelPage = "settings"
     }
     property bool pageFullScreen: false
+    // The tab whose page has the full screen: it ends when another one opens.
+    property var fullScreenTab: null
 
     readonly property bool fullScreen: visibility === Window.FullScreen
     readonly property bool maximized: visibility === Window.Maximized
@@ -62,7 +64,16 @@ Window {
            + (profileEntry ? " (" + profileEntry.name + ")" : "") + (privateMode ? " (private)" : "")
 
     onActiveChanged: if (active) app.windowActivated(win)
-    onClosing: app.windowClosing(win)
+    // Its pages may have something unsaved: they're asked first (askAll).
+    property bool mayClose: false
+    onClosing: close => {
+        if (!mayClose && !app.quitting && tabs.some(t => t.mayObject)) {
+            close.accepted = false
+            askAll(tabs, () => { win.mayClose = true; win.close() })
+            return
+        }
+        app.windowClosing(win)
+    }
     // The open tabs are saved as they change (Main.saveSessionSoon).
     onTabsChanged: {
         tidyGroups()
@@ -101,6 +112,8 @@ Window {
     }
     function activate(t, keepFocus) {
         const before = currentTab
+        if (pageFullScreen && t !== fullScreenTab)
+            leavePageFullScreen()
         if (before !== t) {
             // While they still are about the tab before.
             if (findBar.visible)
@@ -262,11 +275,40 @@ Window {
              : tabBeside(tabs.filter(x => x !== t), tabs.indexOf(t))
     }
 
+    // What the person closes: a page with something unsaved asks first
+    // (Tab.askToLeave). then: called once it's closed.
+    function askToClose(t, then) {
+        if (tabs.indexOf(t) < 0)
+            return
+        t.askToLeave(() => {
+            closeTab(t)
+            if (then)
+                then()
+        })
+    }
+    // Asks the pages of list one after the other; done if all may go.
+    function askAll(list, done) {
+        const i = list.findIndex(t => t.mayObject)
+        if (i < 0) {
+            done()
+            return
+        }
+        list[i].askToLeave(() => win.askAll(list.slice(i + 1).filter(t => win.tabs.indexOf(t) >= 0), done))
+    }
+    // The page closed itself (window.close(): a login that's finished). Back
+    // to the tab that opened it.
+    function closedItself(t) {
+        if (currentTab === t && t.openerTab && tabs.indexOf(t.openerTab) >= 0)
+            activate(t.openerTab)
+        closeTab(t)
+    }
     // quietly: not among the tabs closed lately (one that moved).
     function closeTab(t, quietly) {
         const i = tabs.indexOf(t)
         if (i < 0)
             return
+        if (fullScreenTab === t)
+            setPageFullScreen(false)
         const beside = leavePair(t)
         if (!t.isNewTab && !privateMode && !quietly)
             closedTabs = closedTabs.concat([{ url: t.url, container: t.container }]).slice(-25)
@@ -359,7 +401,7 @@ Window {
             items.push({ text: "Bookmark all tabs…", icon: "star", enabled: tabs.some(x => !x.isNewTab), action: () => win.bookmarkAllTabs() })
         }
         items.push({ separator: true })
-        items.push({ text: "Close tab", icon: "close", action: () => win.closeTab(t) })
+        items.push({ text: "Close tab", icon: "close", action: () => win.askToClose(t) })
         showMenu(x, y, items)
     }
     function showTabSearch() { tabSearch.show() }
@@ -569,8 +611,8 @@ Window {
         tidyGroups()
     }
     function closeGroup(id) {
-        for (const t of tabsIn(id))
-            closeTab(t)
+        const list = tabsIn(id)
+        askAll(list, () => list.forEach(t => win.closeTab(t)))
     }
     function newTabInGroup(id) { addToGroup(newTab(""), id) }
     function moveGroupToNewWindow(id) {
@@ -738,7 +780,7 @@ Window {
     function handleNewWindow(request, fromTab) {
         // Pop-ups a page opens on its own, without a click, are blocked.
         if (!request.userInitiated) {
-            showNotice("Blocked a pop-up from " + Backend.host(fromTab.url))
+            showNotice("Blocked a pop-up from " + Backend.siteName(fromTab.url))
             return
         }
         const url = request.requestedUrl.toString()
@@ -757,6 +799,7 @@ Window {
     }
     function rememberOpener(t, fromTab, request) {
         t.openedFrom = fromTab.signInFrom
+        t.openerTab = fromTab
         t.dialog = request.destination === WebEngineNewWindowRequest.InNewDialog
     }
     // Is that address on the site app's own site?
@@ -834,7 +877,7 @@ Window {
                 items.push({ text: item.name, icon: "folder", action: () => win.showFolderMenu(item.id, x, y) })
             } else {
                 urls.push(item.url)
-                items.push({ text: item.title || Backend.host(item.url), icon: "star", action: () => win.openUrl(item.url) })
+                items.push({ text: item.title || Backend.siteName(item.url), icon: "star", action: () => win.openUrl(item.url) })
             }
         }
         if (items.length === 0)
@@ -1005,7 +1048,11 @@ Window {
         else
             showMaximized()
     }
-    function setPageFullScreen(on) {
+    function setPageFullScreen(on, t) {
+        // A page that lost it already has no say in another's.
+        if (!on && fullScreenTab && t && t !== fullScreenTab)
+            return
+        fullScreenTab = on ? t : null
         if (on === pageFullScreen)
             return
         pageFullScreen = on
@@ -1015,9 +1062,16 @@ Window {
             Backend.setFullScreen(win, false)
         }
     }
+    // Out of a page's full screen, whether or not the page answers.
+    function leavePageFullScreen() {
+        const t = fullScreenTab
+        setPageFullScreen(false)
+        if (t)
+            t.view.triggerWebAction(WebEngineView.ExitFullScreen)
+    }
     function toggleFullScreen() {
-        if (pageFullScreen && view) {
-            view.triggerWebAction(WebEngineView.ExitFullScreen)
+        if (pageFullScreen) {
+            leavePageFullScreen()
         } else if (fullScreen) {
             Backend.setFullScreen(win, false)
         } else {
@@ -1645,7 +1699,7 @@ Window {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: Math.min(implicitWidth, 160)
                                         elide: Text.ElideRight
-                                        text: modelData.kind === "folder" ? modelData.name : (modelData.title || Backend.host(modelData.url))
+                                        text: modelData.kind === "folder" ? modelData.name : (modelData.title || Backend.siteName(modelData.url))
                                         color: Theme.text
                                         font.pixelSize: Theme.px(12)
                                     }
@@ -2101,7 +2155,7 @@ Window {
                 width: Math.min(implicitWidth, 200)
                 elide: Text.ElideRight
                 text: !bookmarkGhost.item ? "" : bookmarkGhost.item.kind === "folder" ? bookmarkGhost.item.name
-                      : (bookmarkGhost.item.title || Backend.host(bookmarkGhost.item.url))
+                      : (bookmarkGhost.item.title || Backend.siteName(bookmarkGhost.item.url))
                 color: Theme.text
                 font.pixelSize: Theme.px(12)
             }
@@ -2133,7 +2187,7 @@ Window {
     // ---- keyboard shortcuts
 
     Shortcut { sequences: KeyMap.map.newTab; onActivated: win.newTab("") }
-    Shortcut { sequences: KeyMap.map.closeTab; onActivated: if (win.currentTab) win.closeTab(win.currentTab) }
+    Shortcut { sequences: KeyMap.map.closeTab; onActivated: if (win.currentTab) win.askToClose(win.currentTab) }
     Shortcut { sequences: KeyMap.map.reopenTab; enabled: !win.siteApp; onActivated: win.reopenClosedTab() }
     Shortcut { sequences: KeyMap.map.newWindow; onActivated: win.app.newWindow([], false) }
     Shortcut { sequences: KeyMap.map.newPrivateWindow; onActivated: win.app.newWindow([], true) }
@@ -2198,7 +2252,7 @@ Window {
     Shortcut { sequences: KeyMap.map.muteTab; onActivated: if (win.currentTab) win.currentTab.muted = !win.currentTab.muted }
     Shortcut { sequences: KeyMap.map.bookmarkAllTabs; enabled: !win.siteApp; onActivated: win.bookmarkAllTabs() }
     // Esc leaves a page's full screen (a video, say); otherwise it belongs to the page.
-    Shortcut { sequence: "Escape"; enabled: win.pageFullScreen; onActivated: win.view.triggerWebAction(WebEngineView.ExitFullScreen) }
+    Shortcut { sequence: "Escape"; enabled: win.pageFullScreen; onActivated: win.leavePageFullScreen() }
 
     // HERMOD_SCREENSHOT: save this window as a picture and quit.
     Timer {
@@ -2282,7 +2336,7 @@ Window {
             console.log("[test] new colour:", app.addContainer(step.argument, "green"))
         } else if (action === "closeCurrent") {
             if (target.currentTab)
-                target.closeTab(target.currentTab)
+                target.askToClose(target.currentTab)
         } else if (action === "tabMenu") {
             const t = target.tabs[n]
             if (t)
@@ -2575,7 +2629,7 @@ Window {
         interval: Backend.screenshotDelay()
         onTriggered: win.contentItem.grabToImage(function (result) {
             result.saveToFile(Backend.screenshotPath)
-            Qt.quit()
+            app.quitNow()
         })
     }
     Component.onCompleted: {

@@ -24,7 +24,7 @@ MouseArea {
     signal menuRequested()
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: !item ? "" : item.kind === "folder" ? "Folder " + item.name : (item.title || Backend.host(item.url))
+    Accessible.name: !item ? "" : item.kind === "folder" ? "Folder " + item.name : (item.title || Backend.siteName(item.url))
     Accessible.description: item && item.kind !== "folder" ? Backend.displayUrl(item.url) : ""
     Accessible.onPressAction: activated()
     Keys.onSpacePressed: activated()

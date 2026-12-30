@@ -85,7 +85,7 @@ Flickable {
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
-                            text: Backend.host(modelData.url)
+                            text: Backend.siteName(modelData.url)
                             color: Theme.subtext
                             font.pixelSize: Theme.px(11)
                         }

@@ -17,7 +17,7 @@ Rectangle {
     // the bar shows (one may have been installed since).
     property string address: ""
     property var others: []
-    readonly property string site: Backend.host(address).replace(/^www\./, "")
+    readonly property string site: Backend.siteName(address).replace(/^www\./, "")
 
     onRefusedChanged: {
         dismissed = false

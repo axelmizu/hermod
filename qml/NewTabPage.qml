@@ -188,14 +188,14 @@ Item {
                         width: 80
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
-                        text: modelData.title || Backend.host(modelData.url)
+                        text: modelData.title || Backend.siteName(modelData.url)
                         color: Theme.text
                         font.pixelSize: Theme.px(11)
                     }
                     Pressable {
                         id: tileArea
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                        name: modelData.title || Backend.host(modelData.url)
+                        name: modelData.title || Backend.siteName(modelData.url)
                         description: Backend.displayUrl(modelData.url)
                         onClicked: function (mouse) {
                             if (mouse.button === Qt.MiddleButton)

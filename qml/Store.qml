@@ -237,7 +237,8 @@ QtObject {
             out.push(rs.rows.item(i))
         return out
     }
-    function _like(text) { return "%" + (text || "").replace(/[%_]/g, "") + "%" }
+    // For LIKE ? ESCAPE '\\': % and _ in the text are only themselves.
+    function _like(text) { return "%" + (text || "").replace(/[\\%_]/g, "\\$&") + "%" }
     function recordable(url) { return /^(https?|file):/.test(url) }
 
     // ---- history
@@ -265,7 +266,7 @@ QtObject {
         let rows = []
         db().readTransaction(function (tx) {
             const q = _like(query)
-            rows = _rows(tx.executeSql("SELECT url, title, last FROM history WHERE url LIKE ? OR title LIKE ? "
+            rows = _rows(tx.executeSql("SELECT url, title, last FROM history WHERE (url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\') "
                                        + "ORDER BY last DESC LIMIT ?", [q, q, limit || 300]))
         })
         return rows
@@ -644,8 +645,8 @@ QtObject {
         const seen = {}
         db().readTransaction(function (tx) {
             const q = _like(text)
-            const marks = _rows(tx.executeSql("SELECT url, title FROM bookmarks WHERE url LIKE ? OR title LIKE ? LIMIT 3", [q, q]))
-            const visited = _rows(tx.executeSql("SELECT url, title FROM history WHERE url LIKE ? OR title LIKE ? "
+            const marks = _rows(tx.executeSql("SELECT url, title FROM bookmarks WHERE (url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\') LIMIT 3", [q, q]))
+            const visited = _rows(tx.executeSql("SELECT url, title FROM history WHERE (url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\') "
                                                 + "ORDER BY visits DESC, last DESC LIMIT ?", [q, q, limit]))
             for (const r of marks) { seen[r.url] = true; out.push({ url: r.url, title: r.title, bookmark: true }) }
             for (const r of visited) if (!seen[r.url]) { seen[r.url] = true; out.push({ url: r.url, title: r.title, bookmark: false }) }

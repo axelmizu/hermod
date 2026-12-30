@@ -68,7 +68,7 @@ Rectangle {
         Text {
             id: spokenText
             Layout.fillWidth: true
-            text: bar.active ? "<b>" + Backend.host(bar.queue[0].origin.toString()) + "</b> wants to " + bar.what(bar.queue[0]) : ""
+            text: bar.active ? "<b>" + Backend.siteName(bar.queue[0].origin.toString()) + "</b> wants to " + bar.what(bar.queue[0]) : ""
             textFormat: Text.StyledText
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             color: Theme.text
