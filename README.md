@@ -7,7 +7,7 @@ The new-tab page shows the desktop wallpaper, including live Wallpaper Engine
 and video wallpapers. Sites' notifications appear on the desktop, tabs out of
 sight go to sleep to save memory and battery, F12 opens the developer tools,
 and bookmarks and history can be imported from Firefox, Chrome and most other
-Linux browsers. It asks every site for a secure connection, remembers each
+Linux browsers, and exported for any other. It asks every site for a secure connection, remembers each
 site's zoom and permissions, prints through the desktop's print dialog, lets
 you drag tabs to reorder them or into a window of their own, and tells you
 when a download finishes. Open tabs are saved as you go, so they can come

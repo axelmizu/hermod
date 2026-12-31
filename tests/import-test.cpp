@@ -267,6 +267,34 @@ int main(int argc, char **argv)
     writeFile(tmp.path() + s("/empty.html"), "<html><body>nothing</body></html>");
     check(!Import::readBookmarksFile(tmp.path() + s("/empty.html")).error.isEmpty(), "a file with no bookmarks says so");
 
+    // ---- exported, and read again
+    {
+        const auto mark = [](const QString &url, const QString &title, qint64 added) {
+            return QVariant(QVariantMap { { s("url"), url }, { s("title"), title }, { s("added"), added } });
+        };
+        const auto folder = [](const QString &name, const QVariantList &items) {
+            return QVariant(QVariantMap { { s("name"), name }, { s("items"), items } });
+        };
+        const QString odd = QString::fromUtf8("Café \"<b>&amp;\" ☺");
+        const QVariantList items {
+            mark(s("https://e1.example/?a=1&b=\"2\""), odd, 1700000000123LL),
+            folder(s("Work & <play>"), { folder(s("Inner"), { mark(s("https://e2.example/"), QString(), 0) }), mark(s("https://e3.example/"), s("Three\nlines"), 5000) }),
+            folder(s("Empty"), {}),
+        };
+        const QString file = tmp.path() + s("/exported bookmarks.html");
+        QString error;
+        check(Import::writeBookmarksFile(file, items, &error) == 3 && error.isEmpty(), "bookmarks are exported", error);
+        d = Import::readBookmarksFile(file);
+        check(urls(d.bookmarks) == QStringList { s("https://e1.example/?a=1&b=\"2\""), s("https://e2.example/"), s("https://e3.example/") },
+              "and all come back, in order", urls(d.bookmarks).join(s(" ")));
+        check(d.bookmarks.size() == 3 && d.bookmarks.at(0).title == odd && d.bookmarks.at(2).title == s("Three lines"), "with their titles",
+              d.bookmarks.isEmpty() ? QString() : d.bookmarks.at(0).title);
+        check(paths(d.bookmarks) == QStringList { QString(), s("Work & <play>/Inner"), s("Work & <play>") }, "and folders", paths(d.bookmarks).join(s(" | ")));
+        QFile f(file);
+        check(f.open(QIODevice::ReadOnly) && f.readAll().contains("ADD_DATE=\"1700000000\""), "and when they were added, in seconds");
+        check(Import::writeBookmarksFile(tmp.path() + s("/nowhere/x.html"), items, &error) == -1 && !error.isEmpty(), "a file that can't be written says so");
+    }
+
     // ---- writing into Hermod's database, which already has a bookmark and a page
     const QString store = tmp.path() + s("/store.sqlite");
     makeDb(store, {

@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -512,6 +513,49 @@ Data readBookmarksFile(const QString &file)
     return data;
 }
 
+static int writeItems(QString &out, const QVariantList &items, int depth)
+{
+    int count = 0;
+    const QString indent(depth * 4, QLatin1Char(' '));
+    for (const QVariant &v : items) {
+        const QVariantMap item = v.toMap();
+        if (item.contains(str("items"))) {
+            out += indent + str("<DT><H3>") + item.value(str("name")).toString().simplified().toHtmlEscaped() + str("</H3>\n")
+                    + indent + str("<DL><p>\n");
+            count += writeItems(out, item.value(str("items")).toList(), depth + 1);
+            out += indent + str("</DL><p>\n");
+            continue;
+        }
+        const QString url = item.value(str("url")).toString();
+        const QString title = item.value(str("title")).toString().simplified();
+        const qint64 added = item.value(str("added")).toLongLong() / 1000;
+        out += indent + str("<DT><A HREF=\"") + url.toHtmlEscaped() + QLatin1Char('"')
+                + (added > 0 ? str(" ADD_DATE=\"%1\"").arg(added) : QString()) + QLatin1Char('>')
+                + (title.isEmpty() ? url : title).toHtmlEscaped() + str("</A>\n");
+        ++count;
+    }
+    return count;
+}
+
+int writeBookmarksFile(const QString &file, const QVariantList &items, QString *error)
+{
+    // Other browsers put the folder marked as the toolbar's on their own.
+    QString out = str("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n"
+                      "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n"
+                      "<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n"
+                      "    <DT><H3 PERSONAL_TOOLBAR_FOLDER=\"true\">Bookmarks bar</H3>\n    <DL><p>\n");
+    const int count = writeItems(out, items, 2);
+    out += str("    </DL><p>\n</DL><p>\n");
+    // All of it or nothing: a file that's there stays if this goes wrong.
+    QSaveFile f(file);
+    const QByteArray bytes = out.toUtf8();
+    if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit()) {
+        *error = str("%1 can't be written: %2").arg(QFileInfo(file).fileName(), f.errorString());
+        return -1;
+    }
+    return count;
+}
+
 // ---- finding them
 
 QList<Source> findSources(const QString &home)
@@ -904,6 +948,14 @@ void Importer::startFile(const QString &fileOrUrl)
     const QUrl url(fileOrUrl);
     const QString path = url.isLocalFile() ? url.toLocalFile() : fileOrUrl;
     run(QFileInfo(path).fileName(), [path] { return Import::readBookmarksFile(path); }, true, false);
+}
+
+QVariantMap Importer::exportBookmarks(const QString &fileOrUrl, const QVariantList &items) const
+{
+    const QUrl url(fileOrUrl);
+    QString error;
+    const int count = Import::writeBookmarksFile(url.isLocalFile() ? url.toLocalFile() : fileOrUrl, items, &error);
+    return count < 0 ? QVariantMap { { QStringLiteral("error"), error } } : QVariantMap { { QStringLiteral("count"), count } };
 }
 
 void Importer::run(const QString &name, std::function<Import::Data()> read, bool bookmarks, bool history)
