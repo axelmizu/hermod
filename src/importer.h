@@ -131,6 +131,10 @@ Data readQutebrowser(const QString &configDir, const QString &dataDir);
 Data readEpiphany(const QString &dataDir);
 // An exported bookmarks file: Netscape HTML (every browser exports it) or XBEL.
 Data readBookmarksFile(const QString &file);
+// Writes one, in Netscape HTML, that every browser can import. items is what's
+// on the bookmarks bar (Store.bookmarkTree): { url, title, added } or
+// { name, items }. Returns how many bookmarks are in it, or -1 with *error.
+int writeBookmarksFile(const QString &file, const QVariantList &items, QString *error);
 
 struct Written
 {
@@ -167,6 +171,8 @@ public:
     Q_INVOKABLE void start(const QString &sourceId, bool bookmarks, bool history);
     // A bookmarks file the user picked (a path or file:// URL).
     Q_INVOKABLE void startFile(const QString &fileOrUrl);
+    // Import::writeBookmarksFile: { count } or { error }.
+    Q_INVOKABLE QVariantMap exportBookmarks(const QString &fileOrUrl, const QVariantList &items) const;
 
 signals:
     void busyChanged();

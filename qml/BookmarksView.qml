@@ -179,6 +179,20 @@ ColumnLayout {
             tip: "New folder here"
             onClicked: editor.newFolder(view.folder)
         }
+        IconButton {
+            implicitWidth: 28
+            implicitHeight: 28
+            icon: "menu"
+            iconSize: 14
+            tip: "Import or export"
+            onClicked: {
+                const p = mapToItem(null, 0, height + 2)
+                view.browser.showMenu(p.x - 240, p.y, [
+                    { text: "Export bookmarks to a file…", icon: "download", action: () => view.browser.exportBookmarks() },
+                    { text: "Import from another browser…", icon: "folder", action: () => { view.browser.panelPage = "import" } }
+                ])
+            }
+        }
     }
 
     // A Flickable and Repeater rather than a ListView: a row being dragged

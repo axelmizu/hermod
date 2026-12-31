@@ -405,6 +405,26 @@ Window {
         showMenu(x, y, items)
     }
     function showTabSearch() { tabSearch.show() }
+
+    // ---- bookmarks, saved as a file other browsers can import
+    function exportBookmarks() {
+        if (Store.bookmarks().length === 0) {
+            showNotice("There are no bookmarks to export yet", "", null, true)
+            return
+        }
+        bookmarksFile.currentName = "Hermod bookmarks " + Qt.formatDate(new Date(), "yyyy-MM-dd") + ".html"
+        bookmarksFile.open()
+    }
+    function saveBookmarks(file) {
+        const r = Importer.exportBookmarks(file, Store.bookmarkTree())
+        if (Backend.debugConsole())
+            console.log("[bookmarks] exported", JSON.stringify(r))
+        if (r.error)
+            showNotice(r.error)
+        else
+            showNotice("Saved " + (r.count === 1 ? "1 bookmark" : r.count + " bookmarks"), "Show in folder",
+                       () => Backend.showInFolder(decodeURIComponent(file.replace(/^file:\/\//, ""))), true)
+    }
     // New tabs in the colours (the + button's right click, the main menu).
     function showNewTabMenu(x, y) {
         const items = [{ text: "New tab", icon: "plus", action: () => win.newTab("") }]
@@ -1816,6 +1836,14 @@ Window {
                         id: findBar
                         browser: win
                     }
+                    FilePicker {
+                        id: bookmarksFile
+                        mode: "save"
+                        title: "Export bookmarks"
+                        nameFilters: ["Bookmarks files (*.html *.htm)"]
+                        defaultSuffix: "html"
+                        onAccepted: win.saveBookmarks(selectedFile.toString())
+                    }
                     ScreenshotOverlay {
                         id: screenshotOverlay
                         x: tab ? tab.x : 0
@@ -2324,6 +2352,8 @@ Window {
             app.newWindow(step.argument ? [step.argument] : [], false)
         } else if (action === "closeNormal") {
             app.windows.filter(w => !w.privateMode).forEach(w => w.close())
+        } else if (action === "saveBookmarks") {
+            target.saveBookmarks(step.argument)
         } else if (action === "closeOthers") {
             app.windows.filter(w => w !== win).forEach(w => w.close())
         } else if (action === "type") {

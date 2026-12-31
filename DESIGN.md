@@ -2005,3 +2005,11 @@ windows. In a window with only an empty tab the tabs open right there. With
 nothing to reopen (a window with only new tabs isn't kept), a notice says so. The
 menu and the tab search list them. A window that closed with its last tab
 brings back that tab.
+
+## Exporting bookmarks (0.3.15)
+
+The bookmarks panel's menu, or Settings, saves every bookmark as a Netscape
+HTML file (Import::writeBookmarksFile), the format all browsers import:
+folders, order and when each was added. What's on Hermod's bar is in the folder
+marked PERSONAL_TOOLBAR_FOLDER, which other browsers put on theirs. The desktop's file
+chooser asks where. The reading list isn't in it.

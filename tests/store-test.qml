@@ -77,6 +77,11 @@ QtObject {
         check(Store.moveBeside(mark("f"), mark("c"), false) && names(deeper) === "f c b e", "one moved among the others", names(deeper))
         check(Store.moveBeside(mark("b"), mark("e"), true) && names(deeper) === "f c e b", "and the rest keep their order", names(deeper))
 
+        // All of it, as it's exported.
+        const shape = items => items.map(i => i.items ? i.name + "(" + shape(i.items) + ")" : i.title).join(" ")
+        const flat = id => Store.folderItems(id).map(i => i.kind === "folder" ? i.name + "(" + flat(i.id) + ")" : i.title).join(" ")
+        check(shape(Store.bookmarkTree()) === flat(0) && shape(Store.bookmarkTree()).indexOf("f c e b") >= 0, "the whole tree, in order", shape(Store.bookmarkTree()))
+
         // The session: each window's tabs, with their groups, split views and colours.
         const work = { id: 3, name: "Wo\"rk", color: "green", collapsed: true }
         const tab = (name, group, pinned, split, container) => ({ url: "https://" + name + ".example/", title: name, pinned: !!pinned, active: name === "b", group: group,

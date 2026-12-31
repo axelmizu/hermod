@@ -622,6 +622,22 @@ Flickable {
                 onClicked: view.browser.panelPage = "import"
             }
         }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: "Save your bookmarks as a file, to keep or to import in another browser."
+                color: Theme.text
+                font.pixelSize: Theme.px(13)
+            }
+            Btn {
+                text: "Export"
+                onClicked: view.browser.exportBookmarks()
+            }
+        }
 
         Heading { text: "Your other computers" }
         RowLayout {

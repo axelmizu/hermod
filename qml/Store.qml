@@ -316,6 +316,20 @@ QtObject {
         })
         return rows
     }
+    // All of it, for an exported file: { name, items } and { url, title,
+    // added }, in order.
+    function bookmarkTree() {
+        let folders = [], marks = []
+        db().readTransaction(function (tx) {
+            folders = _rows(tx.executeSql("SELECT id, name, parent, COALESCE(pos, 0) AS p FROM folders"))
+            marks = _rows(tx.executeSql("SELECT url, title, added, folder, COALESCE(pos, added) AS p FROM bookmarks"))
+        })
+        const inside = (id, depth) => folders.filter(f => f.parent === id && depth < 30)
+                .map(f => ({ p: f.p, item: { name: f.name, items: inside(f.id, depth + 1) } }))
+                .concat(marks.filter(m => (m.folder || 0) === id).map(m => ({ p: m.p, item: { url: m.url, title: m.title || "", added: m.added || 0 } })))
+                .sort((a, b) => a.p - b.p).map(x => x.item)
+        return inside(0, 0)
+    }
     // What's in a folder: { kind: "folder", id, name } and
     // { kind: "bookmark", url, title }, in order.
     function folderItems(folder) {
